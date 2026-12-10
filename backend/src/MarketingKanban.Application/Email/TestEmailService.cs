@@ -12,9 +12,6 @@ public sealed record TestEmailQueued(string To);
 public sealed class TestEmailService(IAppDbContext db, IAccessService access, ICurrentUser currentUser,
     EmailOutbox outbox, IEmailSender sender)
 {
-    /// <summary>Until workspace settings (#11) store a name.</summary>
-    public const string WorkspaceName = "Marketing Kanban";
-
     public async Task<TestEmailQueued> SendToSelfAsync(CancellationToken cancellationToken)
     {
         await access.RequireAsync(Permission.WorkspaceManageSettings, cancellationToken);
@@ -26,7 +23,7 @@ public sealed class TestEmailService(IAppDbContext db, IAccessService access, IC
         var email = await db.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync(cancellationToken)
             ?? throw new ConflictException("NO_EMAIL", "Your account has no email address.");
 
-        var content = EmailTemplate.Render(WorkspaceName, "Test email",
+        var content = EmailTemplate.Render(Branding.WorkspaceName, "Test email",
         [
             "This is a test email. If you can read it, email from this workspace works.",
         ]);

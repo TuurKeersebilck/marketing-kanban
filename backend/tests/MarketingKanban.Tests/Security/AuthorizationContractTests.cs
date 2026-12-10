@@ -32,6 +32,15 @@ public class AuthorizationContractTests
         // Idempotent: ends the session if there is one, so an expired cookie can still log out.
         ["POST /api/auth/logout"] = Anonymous,
         ["GET /api/auth/me"] = EndpointInventory.Authenticated,
+        // Forgotten password: always 202, never reveals whether the email exists. Rate-limited per IP.
+        ["POST /api/auth/forgot-password"] = Anonymous,
+        // Proof is the emailed one-hour token. Rate-limited per IP.
+        ["POST /api/auth/reset-password"] = Anonymous,
+        ["POST /api/boards/{boardId:guid}/invites"] = Requires(Permission.BoardInvite),
+        ["POST /api/invites"] = Requires(Permission.WorkspaceManageUsers),
+        // Proof is the emailed seven-day invite token. Rate-limited per IP.
+        ["POST /api/invites/accept"] = Anonymous,
+        ["POST /api/invites/lookup"] = Anonymous,
         ["POST /api/settings/email/test"] = Requires(Permission.WorkspaceManageSettings),
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,

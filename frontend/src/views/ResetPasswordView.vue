@@ -1,0 +1,99 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { CheckCircle2, Loader2 } from "@lucide/vue";
+import AuthCard from "@/components/auth/AuthCard.vue";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useApiCall } from "@/composables/useApiCall";
+import { useLinkToken } from "@/composables/useLinkToken";
+import { authService } from "@/services/auth";
+
+const token = useLinkToken();
+const password = ref("");
+const confirm = ref("");
+const touched = ref(false);
+const done = ref(false);
+
+const passwordError = computed(() =>
+  touched.value && password.value.length < 10 ? "Use at least 10 characters." : null,
+);
+const confirmError = computed(() =>
+  touched.value && confirm.value !== password.value ? "The passwords don't match." : null,
+);
+
+const { execute: reset, loading, error } = useApiCall((p: string) => authService.resetPassword(token, p));
+
+async function submit() {
+  touched.value = true;
+  if (passwordError.value || confirmError.value || loading.value) return;
+  await reset(password.value);
+  if (!error.value) done.value = true;
+}
+
+const fieldError = computed(() => error.value?.fieldErrors.password?.[0] ?? null);
+const formError = computed(() => (error.value && !fieldError.value ? error.value.message : null));
+</script>
+
+<template>
+  <AuthCard title="Choose a new password">
+    <div v-if="done" class="flex flex-col items-center gap-4 text-center" data-testid="reset-done">
+      <CheckCircle2 class="size-8 text-primary" />
+      <p class="text-sm text-muted-foreground">
+        Your password is changed. You were signed out everywhere; sign in with the new one.
+      </p>
+      <Button as-child class="w-full"><RouterLink to="/login">Sign in</RouterLink></Button>
+    </div>
+
+    <div v-else-if="!token" class="flex flex-col gap-4 text-center" data-testid="reset-invalid">
+      <p class="text-sm text-muted-foreground">
+        This link is incomplete. Open it again from the email, or ask for a new one.
+      </p>
+      <Button variant="outline" as-child><RouterLink to="/forgot-password">Ask for a new link</RouterLink></Button>
+    </div>
+
+    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+      <div
+        v-if="formError"
+        role="alert"
+        class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      >
+        {{ formError }}
+        <RouterLink v-if="error?.code === 'RESET_TOKEN_INVALID'" to="/forgot-password" class="mt-1 block underline"
+          >Ask for a new link</RouterLink
+        >
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <label for="password" class="text-sm font-medium">New password</label>
+        <Input
+          id="password"
+          v-model="password"
+          type="password"
+          autocomplete="new-password"
+          autofocus
+          :aria-invalid="!!(passwordError || fieldError)"
+        />
+        <p v-if="passwordError || fieldError" class="text-xs text-destructive">
+          {{ passwordError ?? fieldError }}
+        </p>
+        <p v-else class="text-xs text-muted-foreground">At least 10 characters.</p>
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <label for="confirm" class="text-sm font-medium">Repeat password</label>
+        <Input
+          id="confirm"
+          v-model="confirm"
+          type="password"
+          autocomplete="new-password"
+          :aria-invalid="!!confirmError"
+        />
+        <p v-if="confirmError" class="text-xs text-destructive">
+          {{ confirmError }}
+        </p>
+      </div>
+      <Button type="submit" class="w-full" :disabled="loading" data-testid="reset-submit">
+        <Loader2 v-if="loading" class="size-4 animate-spin" />
+        Save password
+      </Button>
+    </form>
+  </AuthCard>
+</template>

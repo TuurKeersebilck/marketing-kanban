@@ -1,5 +1,6 @@
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace MarketingKanban.Application.Abstractions;
 
@@ -15,6 +16,11 @@ public interface IAppDbContext
     DbSet<BoardMember> BoardMembers { get; }
     DbSet<UserSession> UserSessions { get; }
     DbSet<EmailMessage> EmailMessages { get; }
+    DbSet<Invite> Invites { get; }
+    DbSet<PasswordResetToken> PasswordResetTokens { get; }
+
+    /// <summary>For explicit transactions, when an atomic claim (ExecuteUpdate) and tracked changes must commit together.</summary>
+    DatabaseFacade Database { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -13,6 +13,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Permission model: roles map to permissions in one table, one access service decides (401 / 404 for boards you can't see / 403), endpoints declare `[RequiresPermission]` and a filter checks the service really required it; users, boards and board members tables (#6)
 - Sign in and out: encrypted HttpOnly session cookie backed by a sessions table (logout and disabling a user end sessions at once), login rate-limited per IP and per email, first Workspace Admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`, login page, route guards and sign-out in the profile menu (#7)
 - Email outbox: mail is queued in the same transaction as its cause, sent by a background worker over SMTP (TLS required) with retries and backoff, deduplicated by key; "Send test email" in Settings for admins (#8)
+- Invites and password reset: admins invite anyone, board admins invite to their own board with a role; an existing account is added to the board directly. Accept page to choose a name and password, forgot/reset password pages. Tokens are single-use, hashed, and travel in the link's fragment; a reset signs out every device. New required setting `APP_URL` (#9)
 
 ### Security
 - Pin System.Text.Json 11.0.1 (GHSA-jhxf-6qff-p2jg in 11.0.0) (#4)

@@ -52,19 +52,25 @@ public sealed class AuthService(
         }
 
         throttle.Reset(normalized);
-        var now = time.GetUtcNow();
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
             user.PasswordHash = hasher.HashPassword(user, password);
 
+        return await StartSessionAsync(user.Id, cancellationToken);
+    }
+
+    /// <summary>Opens a session for a user whose identity is already proven (password, accepted invite).</summary>
+    public async Task<SignedIn> StartSessionAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
         // Housekeeping: drop this user's sessions that have expired anyway.
         await db.UserSessions
-            .Where(s => s.UserId == user.Id && s.LastSeenAt < now - SessionIdleLifetime)
+            .Where(s => s.UserId == userId && s.LastSeenAt < now - SessionIdleLifetime)
             .ExecuteDeleteAsync(cancellationToken);
 
-        var session = new UserSession { Id = Guid.NewGuid(), UserId = user.Id, CreatedAt = now, LastSeenAt = now };
+        var session = new UserSession { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now, LastSeenAt = now };
         db.UserSessions.Add(session);
         await db.SaveChangesAsync(cancellationToken);
-        return new SignedIn(user.Id, session.Id);
+        return new SignedIn(userId, session.Id);
     }
 
     /// <summary>Ends one session. Unknown ids are ignored, so logout is always safe to repeat.</summary>
