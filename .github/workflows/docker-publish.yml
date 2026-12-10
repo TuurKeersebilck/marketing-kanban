@@ -39,7 +39,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # A version tag is immutable once published: if this version already exists (no bump since),
-      # only :latest and :<sha> are pushed, so pinning IMAGE_TAG=<version> keeps meaning one build.
+      # only :latest and :<sha> are pushed, so a version tag always means one build.
       - name: Decide version tags
         run: |
           for image in backend frontend; do

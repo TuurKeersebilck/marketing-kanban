@@ -49,9 +49,11 @@ try
     // Client IP and scheme come from X-Forwarded-* set by the proxies in front of the API. Each
     // proxy appends one X-Forwarded-For entry, so the limit must equal the number of proxies
     // exactly: one more and a client can spoof its IP by sending its own X-Forwarded-For.
-    // Default 3 = Cloudflare -> host nginx -> frontend nginx. The API container publishes no port,
-    // so only those proxies reach it, which is why any proxy address is accepted.
-    var trustedProxyHops = builder.Configuration.GetValue("TRUSTED_PROXY_HOPS", 3);
+    // Exactly 3 = Cloudflare -> host nginx -> frontend nginx: one fewer gives a proxy IP, one more
+    // lets clients spoof theirs (the per-IP login rate limit depends on it). Change it only if that
+    // chain changes. The API container publishes no port, so only those proxies reach it, which is
+    // why any proxy address is accepted.
+    const int trustedProxyHops = 3;
     builder.Services.Configure<ForwardedHeadersOptions>(o =>
     {
         o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
