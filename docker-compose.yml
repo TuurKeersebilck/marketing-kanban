@@ -34,7 +34,7 @@ services:
 
   backend:
     <<: *defaults
-    image: ghcr.io/tuurkeersebilck/marketing-kanban-backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/tuurkeersebilck/marketing-kanban-backend:latest
     build: ./backend
     depends_on:
       db:
@@ -44,7 +44,6 @@ services:
         required: false
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-3}
       CONNECTION_STRING: Host=db;Port=5432;Database=${POSTGRES_DB:-marketing_kanban};Username=${POSTGRES_USER:-marketing_kanban};Password=${POSTGRES_PASSWORD}
     volumes:
       - attachments:/data/attachments
@@ -55,7 +54,7 @@ services:
 
   frontend:
     <<: *defaults
-    image: ghcr.io/tuurkeersebilck/marketing-kanban-frontend:${IMAGE_TAG:-latest}
+    image: ghcr.io/tuurkeersebilck/marketing-kanban-frontend:latest
     build: ./frontend
     depends_on:
       - backend
