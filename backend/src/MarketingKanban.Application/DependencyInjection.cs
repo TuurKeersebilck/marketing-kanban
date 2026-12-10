@@ -36,6 +36,7 @@ public static class DependencyInjection
         services.AddScoped<WorkspaceService>();
         services.AddScoped<BoardService>();
         services.AddScoped<BoardMemberService>();
+        services.AddScoped<ColumnService>();
         return services;
     }
 }

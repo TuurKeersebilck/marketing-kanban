@@ -94,7 +94,8 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         return await ReadAsync(boardId, ct);
     }
 
-    private async Task<BoardDto> ReadAsync(Guid boardId, CancellationToken ct)
+    /// <summary>The board as the API returns it; for services that changed it (columns). No permission check.</summary>
+    internal async Task<BoardDto> ReadAsync(Guid boardId, CancellationToken ct)
     {
         var board = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
             .Select(b => new

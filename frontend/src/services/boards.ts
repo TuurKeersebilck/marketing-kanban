@@ -57,6 +57,29 @@ export const boardMemberService = {
   },
 };
 
+/** Board settings → Columns. Every call returns the whole board with its columns in order. */
+export const columnService = {
+  async add(boardId: string, name: string, category: ColumnCategory): Promise<Board> {
+    return (await api.post<Board>(`/boards/${boardId}/columns`, { name, category })).data;
+  },
+  async update(boardId: string, columnId: string, name: string, category: ColumnCategory): Promise<Board> {
+    return (await api.put<Board>(`/boards/${boardId}/columns/${columnId}`, { name, category })).data;
+  },
+  /** Puts the column right after `afterId`; null puts it first (after the Backlog column). */
+  async move(boardId: string, columnId: string, afterId: string | null): Promise<Board> {
+    return (await api.post<Board>(`/boards/${boardId}/columns/${columnId}/move`, { afterId })).data;
+  },
+  async remove(boardId: string, columnId: string): Promise<Board> {
+    return (await api.delete<Board>(`/boards/${boardId}/columns/${columnId}`)).data;
+  },
+};
+
+export const COLUMN_CATEGORY_LABELS: Record<Exclude<ColumnCategory, "Backlog">, string> = {
+  Unstarted: "To do",
+  Started: "In progress",
+  Done: "Done",
+};
+
 export const boardService = {
   async list(): Promise<BoardSummary[]> {
     return (await api.get<BoardSummary[]>("/boards")).data;
