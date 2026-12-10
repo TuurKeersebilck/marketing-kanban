@@ -45,13 +45,16 @@ try
     builder.Services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = ctx =>
         new BadRequestObjectResult(ModelStateErrors.ToErrorResponse(ctx.ModelState)));
 
-    // Behind the frontend nginx (and the host's nginx/Cloudflare in front of it): take the client IP
-    // and scheme from X-Forwarded-*. The API container publishes no port, so only those proxies
-    // can reach it, which is why any proxy address is accepted.
+    // Client IP and scheme come from X-Forwarded-* set by the proxies in front of the API. Each
+    // proxy appends one X-Forwarded-For entry, so the limit must equal the number of proxies
+    // exactly: one more and a client can spoof its IP by sending its own X-Forwarded-For.
+    // Default 3 = Cloudflare -> host nginx -> frontend nginx. The API container publishes no port,
+    // so only those proxies reach it, which is why any proxy address is accepted.
+    var trustedProxyHops = builder.Configuration.GetValue("TRUSTED_PROXY_HOPS", 3);
     builder.Services.Configure<ForwardedHeadersOptions>(o =>
     {
         o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-        o.ForwardLimit = 2;
+        o.ForwardLimit = trustedProxyHops;
         o.KnownIPNetworks.Clear();
         o.KnownProxies.Clear();
     });
