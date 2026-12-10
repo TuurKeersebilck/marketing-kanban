@@ -15,7 +15,7 @@ public sealed class PostgresFixture : IAsyncLifetime
 {
     private const string TemplateDb = "mk_template";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:16-alpine")
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("postgres")
         .WithUsername("postgres")
         .WithPassword("postgres")

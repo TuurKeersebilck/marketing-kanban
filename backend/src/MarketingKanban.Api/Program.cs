@@ -8,6 +8,7 @@ using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Infrastructure;
 using MarketingKanban.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
@@ -44,6 +45,17 @@ try
     builder.Services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = ctx =>
         new BadRequestObjectResult(ModelStateErrors.ToErrorResponse(ctx.ModelState)));
 
+    // Behind the frontend nginx (and the host's nginx/Cloudflare in front of it): take the client IP
+    // and scheme from X-Forwarded-*. The API container publishes no port, so only those proxies
+    // can reach it, which is why any proxy address is accepted.
+    builder.Services.Configure<ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        o.ForwardLimit = 2;
+        o.KnownIPNetworks.Clear();
+        o.KnownProxies.Clear();
+    });
+
     builder.Services.AddOpenApi();
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
@@ -59,6 +71,8 @@ try
         using var scope = app.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
     }
+
+    app.UseForwardedHeaders();
 
     // Request logging sits outside the exception middleware so it logs the final status code;
     // inside it, every domain error would also be logged as an Error with status 500.
