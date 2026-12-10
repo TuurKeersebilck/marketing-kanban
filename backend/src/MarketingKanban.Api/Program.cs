@@ -123,6 +123,7 @@ try
     // Empty 4xx responses under /api (unknown route, wrong method, and later 401/403 from auth)
     // get the standard error shape.
     app.UseStatusCodePages(ctx => ApiStatusCodeResponses.WriteAsync(ctx.HttpContext));
+    app.UseMiddleware<RequireAjaxHeaderMiddleware>();
 
     app.UseAuthentication();
     app.UseAuthorization();

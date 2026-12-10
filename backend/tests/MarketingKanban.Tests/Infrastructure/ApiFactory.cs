@@ -27,4 +27,11 @@ public class ApiFactory(string connectionString, string environment = "Developme
         // Tests run outbox passes themselves, deterministically.
         builder.UseSetting("EMAIL_WORKER_ENABLED", "false");
     }
+
+    /// <summary>Like the SPA: every request carries the header RequireAjaxHeaderMiddleware asks for.</summary>
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
+    }
 }

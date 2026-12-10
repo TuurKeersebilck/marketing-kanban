@@ -17,6 +17,10 @@ function respondWith(status: number) {
 }
 
 describe("api client", () => {
+  it("sends X-Requested-With on every request (the API refuses changing requests without it)", () => {
+    expect(api.defaults.headers["X-Requested-With"]).toBe("XMLHttpRequest");
+  });
+
   afterEach(() => resetUnauthorizedHandler());
 
   it("sends credentials and targets /api", () => {

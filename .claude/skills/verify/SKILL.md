@@ -58,19 +58,23 @@ screenshots back to check them. Useful selectors: `[data-sidebar='trigger']`, `[
 ## Verify the Docker stack
 
 ```bash
-E=<scratchpad>/compose.env
+E=<scratchpad>/compose.env; O=<scratchpad>/compose.override.yml
 printf 'POSTGRES_PASSWORD=%s\nFRONTEND_PORT=18091\n' "$(openssl rand -hex 16)" > $E
-docker compose -p mk-verify --env-file $E up -d --build
+# --env-file only fills ${...} in the compose file; the backend reads its settings from the repo's
+# .env (env_file), which may not exist. It refuses to start without APP_URL, so pass them here.
+printf 'services:\n  backend:\n    environment:\n      APP_URL: http://localhost:18091\n      ADMIN_EMAIL: ann@example.test\n      ADMIN_PASSWORD: verify-pass-123\n      ADMIN_NAME: Ann\n' > $O
+docker compose -p mk-verify --env-file $E -f docker-compose.yml -f $O up -d --build
 curl -sI http://127.0.0.1:18091/ ; curl -s http://127.0.0.1:18091/api/health
 ```
 
 Always clean up, also when a step failed (the env file holds a generated password):
 
 ```bash
-docker compose -p mk-verify --env-file $E down -v; rm -f $E
+docker compose -p mk-verify --env-file $E -f docker-compose.yml -f $O down -v; rm -f $E $O
 ```
 
 - Check security headers on `/`, `/assets/*` and `/api/*` (nginx drops inherited headers per location)
+- Changing API calls need `X-Requested-With: XMLHttpRequest` (curl too), or they get `403 CSRF_CHECK_FAILED`
 - Backend IP change (nginx must resolve at request time): remove the backend, start
   `docker run -d --rm --name mk-ipthief --network mk-verify_frontend-backend --ip <old ip> alpine sleep 120`,
   start the backend again, then `/api/health` through nginx must still answer 200
