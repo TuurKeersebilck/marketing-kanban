@@ -31,7 +31,9 @@ public static class RolePermissions
     };
 
     /// <summary>
-    /// Whether a user with these roles has the permission. <paramref name="boardRole"/> is the user's
+    /// Whether a user with these roles has the permission. AccessService.VisibleBoardsAsync repeats the
+    /// BoardView rule as a query (admins: all boards, others: boards they are on); change both together.
+    /// AccessServiceTests.Visible_boards_agree_with_BoardView_for_every_caller fails if they drift. <paramref name="boardRole"/> is the user's
     /// role on the board being accessed, or null when they aren't a member (or for workspace scope).
     /// A Workspace Admin has every permission on every board, member or not. On an archived board
     /// only viewing and restoring remain.

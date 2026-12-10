@@ -69,10 +69,12 @@ public class PermissionDeclarationTests(PostgresFixture fixture) : DatabaseTestB
         Assert.Equal("INTERNAL_ERROR", await CodeOf(response));
     }
 
-    [Fact]
-    public async Task Declared_but_not_checked_is_only_logged_in_production()
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task Declared_but_not_checked_is_only_logged_outside_development(string environment)
     {
-        var (client, admin, _) = await ArrangeAsync("Production");
+        var (client, admin, _) = await ArrangeAsync(environment);
 
         var response = await client.As(admin).PostAsync("/api/permission-test/unchecked", null);
 
@@ -90,14 +92,16 @@ public class PermissionDeclarationTests(PostgresFixture fixture) : DatabaseTestB
         Assert.Equal("FORBIDDEN", await CodeOf(response));
     }
 
-    [Fact]
-    public async Task A_failed_action_isnt_reported_as_drift()
+    [Theory]
+    [InlineData("not-found", HttpStatusCode.NotFound)]
+    [InlineData("problem", HttpStatusCode.Conflict)]
+    public async Task A_failed_action_isnt_reported_as_drift(string action, HttpStatusCode expected)
     {
         var (client, admin, _) = await ArrangeAsync();
 
-        var response = await client.As(admin).PostAsync("/api/permission-test/not-found", null);
+        var response = await client.As(admin).PostAsync($"/api/permission-test/{action}", null);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]
@@ -139,4 +143,9 @@ public sealed class PermissionTestController(IAccessService access) : ApiControl
     [HttpPost("not-found")]
     [RequiresPermission(Permission.BoardCreate)]
     public IActionResult NotFoundWithoutCheck() => NotFound();
+
+    /// <summary>ProblemDetails carrying a 4xx while the result's own StatusCode stays null.</summary>
+    [HttpPost("problem")]
+    [RequiresPermission(Permission.BoardCreate)]
+    public IActionResult ProblemWithoutCheck() => new ObjectResult(new ProblemDetails { Status = 409 });
 }

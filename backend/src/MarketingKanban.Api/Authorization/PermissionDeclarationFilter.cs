@@ -7,8 +7,9 @@ namespace MarketingKanban.Api.Authorization;
 
 /// <summary>
 /// After a successful action, every permission in its [RequiresPermission] must have been granted
-/// by IAccessService.RequireAsync during the request. Outside Production a mismatch fails the
-/// request (500), so tests catch it; in Production it is logged as an error and the response stands.
+/// by IAccessService.RequireAsync during the request. In Development (local runs and the tests) a
+/// mismatch fails the request (500), so tests catch it; everywhere else it is logged as an error and
+/// the response stands, because the action's side effects have already happened.
 /// Failed actions (4xx, exceptions) are skipped: a check that threw is a check that ran.
 /// </summary>
 public sealed class PermissionDeclarationFilter(
@@ -37,7 +38,7 @@ public sealed class PermissionDeclarationFilter(
             "but succeeded without IAccessService.RequireAsync granting it. Check the permission in the service, " +
             "or fix the declaration.";
 
-        if (!environment.IsProduction())
+        if (environment.IsDevelopment())
             throw new InvalidOperationException(message);
 
         logger.LogError("Permission declaration drift: {Message}", message);
@@ -46,6 +47,8 @@ public sealed class PermissionDeclarationFilter(
     private static bool IsSuccess(IActionResult? result) => result switch
     {
         IStatusCodeActionResult { StatusCode: >= 400 } => false,
+        // Problem() / ValidationProblem() can leave StatusCode unset and carry it in the body.
+        ObjectResult { StatusCode: null, Value: ProblemDetails { Status: >= 400 } } => false,
         _ => true,
     };
 }

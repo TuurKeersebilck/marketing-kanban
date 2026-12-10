@@ -12,6 +12,8 @@ namespace MarketingKanban.Application.Authorization;
 /// so ids of other boards reveal nothing.</item>
 /// <item>The caller can see the board (or it is a workspace permission) but lacks the permission: 403 <c>FORBIDDEN</c>.</item>
 /// </list>
+/// The caller and each board are cached for the request: check before changing roles, memberships,
+/// archive state or the user's status, not after.
 /// </summary>
 public interface IAccessService
 {
