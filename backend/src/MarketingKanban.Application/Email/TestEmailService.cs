@@ -10,7 +10,7 @@ public sealed record TestEmailQueued(string To);
 
 /// <summary>Lets a workspace admin check the SMTP settings: queues a test mail to themselves.</summary>
 public sealed class TestEmailService(IAppDbContext db, IAccessService access, ICurrentUser currentUser,
-    EmailOutbox outbox, IEmailSender sender)
+    EmailOutbox outbox, IEmailSender sender, Branding branding)
 {
     public async Task<TestEmailQueued> SendToSelfAsync(CancellationToken cancellationToken)
     {
@@ -23,7 +23,7 @@ public sealed class TestEmailService(IAppDbContext db, IAccessService access, IC
         var email = await db.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync(cancellationToken)
             ?? throw new ConflictException("NO_EMAIL", "Your account has no email address.");
 
-        var content = EmailTemplate.Render(Branding.WorkspaceName, "Test email",
+        var content = EmailTemplate.Render(await branding.GetAsync(cancellationToken), "Test email",
         [
             "This is a test email. If you can read it, email from this workspace works.",
         ]);

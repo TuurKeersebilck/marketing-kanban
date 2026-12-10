@@ -12,6 +12,7 @@ public sealed class PasswordResetService(
     EmailOutbox outbox,
     AppLinks links,
     IPasswordHasher<User> hasher,
+    Branding branding,
     TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
@@ -40,7 +41,7 @@ public sealed class PasswordResetService(
         {
             Id = Guid.NewGuid(), UserId = user.Id, TokenHash = SecureTokens.Hash(token), CreatedAt = now, ExpiresAt = now + Lifetime,
         };
-        var content = EmailTemplate.Render(Branding.WorkspaceName, "Reset your password",
+        var content = EmailTemplate.Render(await branding.GetAsync(ct), "Reset your password",
         [
             "Someone asked to reset the password of your account. If that was you, choose a new password with the button below. The link works once, for one hour.",
         ],

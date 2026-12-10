@@ -2,6 +2,7 @@
 import { Loader2, Mail, Settings } from "@lucide/vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import SettingsTabs from "@/components/settings/SettingsTabs.vue";
+import WorkspaceSettingsSection from "@/components/settings/WorkspaceSettingsSection.vue";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/auth";
 import { useApiCall } from "@/composables/useApiCall";
@@ -22,6 +23,7 @@ async function sendTestEmail() {
 <template>
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
     <SettingsTabs />
+    <WorkspaceSettingsSection v-if="auth.can('WorkspaceManageSettings')" />
     <section
       v-if="auth.can('WorkspaceManageSettings')"
       class="rounded-xl border bg-card p-5"

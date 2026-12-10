@@ -2,8 +2,11 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "reka-ui";
 import { useTheme } from "@/composables/useTheme";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 const { isDark } = useTheme();
+// Name and logo show everywhere, the login page included.
+void useWorkspaceStore().loadInfo();
 </script>
 
 <template>

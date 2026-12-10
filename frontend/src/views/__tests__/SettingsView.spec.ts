@@ -8,6 +8,16 @@ import { settingsService } from "@/services/settings";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 vi.mock("@/services/settings", () => ({ settingsService: { sendTestEmail: vi.fn() } }));
+vi.mock("@/services/workspace", async (orig) => ({
+  ...(await orig<typeof import("@/services/workspace")>()),
+  workspaceService: {
+    info: vi.fn(),
+    settings: vi.fn().mockResolvedValue({ name: "Acme", timeZone: "Europe/Brussels", logoUrl: null }),
+    update: vi.fn(),
+    uploadLogo: vi.fn(),
+    removeLogo: vi.fn(),
+  },
+}));
 const success = vi.fn();
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error: vi.fn() }) }));
 

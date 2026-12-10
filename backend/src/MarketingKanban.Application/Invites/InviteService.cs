@@ -29,6 +29,7 @@ public sealed class InviteService(
     EmailOutbox outbox,
     AppLinks links,
     IPasswordHasher<User> hasher,
+    Branding branding,
     TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
@@ -77,8 +78,9 @@ public sealed class InviteService(
         invite.CreatedAt = now;
         invite.ExpiresAt = now + Lifetime;
 
-        var where = boardName is null ? Branding.WorkspaceName : $"the {boardName} board in {Branding.WorkspaceName}";
-        var content = EmailTemplate.Render(Branding.WorkspaceName, $"{inviter} invited you to {Branding.WorkspaceName}",
+        var brand = await branding.GetAsync(ct);
+        var where = boardName is null ? brand.Name : $"the {boardName} board in {brand.Name}";
+        var content = EmailTemplate.Render(brand, $"{inviter} invited you to {brand.Name}",
         [
             $"{inviter} invited you to join {where}.",
             "Choose your name and a password to get started. This invitation is valid for 7 days.",
@@ -104,7 +106,7 @@ public sealed class InviteService(
 
         if (!user.IsDisabled)
         {
-            var content = EmailTemplate.Render(Branding.WorkspaceName, $"You were added to {boardName}",
+            var content = EmailTemplate.Render(await branding.GetAsync(ct), $"You were added to {boardName}",
                 [$"{inviter} added you to the {boardName} board."],
                 new EmailAction("Open the board", links.Home()));
             await outbox.EnqueueAsync($"board-added:{boardId}:{user.Id}:{time.GetUtcNow().ToUnixTimeSeconds()}", user.Email!, content, ct);
@@ -121,7 +123,7 @@ public sealed class InviteService(
         var boards = await db.Invites
             .Where(i => i.NormalizedEmail == invite.NormalizedEmail && i.AcceptedAt == null && i.ExpiresAt > time.GetUtcNow() && i.Board != null)
             .Select(i => i.Board!.Name).OrderBy(n => n).ToListAsync(ct);
-        return new InviteDetails(invite.Email, Branding.WorkspaceName, boards);
+        return new InviteDetails(invite.Email, (await branding.GetAsync(ct)).Name, boards);
     }
 
     /// <summary>Creates the account, applies every open invite for this email, returns the new user id.</summary>

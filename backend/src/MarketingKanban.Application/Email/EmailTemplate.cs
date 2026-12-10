@@ -13,17 +13,25 @@ public sealed record EmailAction(string Label, string Url);
 /// The one base layout for every email: workspace name as header, short paragraphs, optional
 /// button, footer. All text is HTML-encoded here, so callers pass plain strings (user names,
 /// ticket titles) and can't inject markup. Inline styles only: mail clients ignore stylesheets.
-/// The workspace logo joins the header with workspace settings (#11).
+/// The header shows the workspace logo when there is one (an absolute URL to our logo endpoint).
 /// </summary>
 public static class EmailTemplate
 {
     public static EmailContent Render(string workspaceName, string subject, IReadOnlyList<string> paragraphs,
+        EmailAction? action = null, string? footer = null) =>
+        Render(new EmailBranding(workspaceName, null), subject, paragraphs, action, footer);
+
+    public static EmailContent Render(EmailBranding brand, string subject, IReadOnlyList<string> paragraphs,
         EmailAction? action = null, string? footer = null)
     {
         static string E(string s) => WebUtility.HtmlEncode(s);
+        static bool IsHttpUrl(string url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp);
+        var workspaceName = brand.Name;
+        if (brand.LogoUrl is not null && !IsHttpUrl(brand.LogoUrl))
+            throw new ArgumentException($"The logo URL must be an absolute http(s) URL, got '{brand.LogoUrl}'.", nameof(brand));
 
-        if (action is not null
-            && !(Uri.TryCreate(action.Url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)))
+        if (action is not null && !IsHttpUrl(action.Url))
             throw new ArgumentException($"Email links must be absolute http(s) URLs, got '{action.Url}'.", nameof(action));
 
         var html = new StringBuilder();
@@ -32,8 +40,10 @@ public static class EmailTemplate
             .Append("<title>").Append(E(subject)).Append("</title></head>")
             .Append("<body style=\"margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#18181b;\">")
             .Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;\">")
-            .Append("<tr><td style=\"padding:20px 28px;border-bottom:1px solid #e4e4e7;font-weight:600;font-size:15px;\">")
-            .Append(E(workspaceName)).Append("</td></tr>")
+            .Append("<tr><td style=\"padding:20px 28px;border-bottom:1px solid #e4e4e7;font-weight:600;font-size:15px;\">");
+        if (brand.LogoUrl is not null)
+            html.Append("<img src=\"").Append(E(brand.LogoUrl)).Append("\" alt=\"\" height=\"28\" style=\"height:28px;max-width:140px;vertical-align:middle;margin-right:10px;border:0;\">");
+        html.Append(E(workspaceName)).Append("</td></tr>")
             .Append("<tr><td style=\"padding:24px 28px;font-size:15px;line-height:1.6;\">");
 
         foreach (var p in paragraphs)
