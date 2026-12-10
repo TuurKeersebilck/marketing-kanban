@@ -42,6 +42,9 @@ public class AuthorizationContractTests
         ["PUT /api/boards/{boardId:guid}"] = Requires(Permission.BoardManage),
         ["POST /api/boards/{boardId:guid}/archive"] = Requires(Permission.BoardArchive),
         ["POST /api/boards/{boardId:guid}/invites"] = Requires(Permission.BoardInvite),
+        ["GET /api/boards/{boardId:guid}/members"] = Requires(Permission.BoardView),
+        ["PUT /api/boards/{boardId:guid}/members/{userId:guid}"] = Requires(Permission.BoardManageMembers),
+        ["DELETE /api/boards/{boardId:guid}/members/{userId:guid}"] = Requires(Permission.BoardManageMembers),
         ["POST /api/boards/{boardId:guid}/restore"] = Requires(Permission.BoardArchive),
         ["POST /api/invites"] = Requires(Permission.WorkspaceManageUsers),
         // Proof is the emailed seven-day invite token. Rate-limited per IP.
@@ -53,6 +56,7 @@ public class AuthorizationContractTests
         ["DELETE /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),
         ["PUT /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),
         ["GET /api/users"] = Requires(Permission.WorkspaceManageUsers),
+        ["GET /api/users/lookup"] = EndpointInventory.Authenticated,
         ["POST /api/users/{userId:guid}/disable"] = Requires(Permission.WorkspaceManageUsers),
         ["POST /api/users/{userId:guid}/enable"] = Requires(Permission.WorkspaceManageUsers),
         ["PUT /api/users/{userId:guid}/role"] = Requires(Permission.WorkspaceManageUsers),

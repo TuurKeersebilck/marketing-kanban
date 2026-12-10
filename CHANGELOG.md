@@ -17,6 +17,8 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - User management in Settings → Users: list everyone with their workspace role, boards and status, invite by email, change workspace roles inline, disable and enable. Disabling ends every session; mail to a disabled account is never sent, also when it was queued earlier. The last active Workspace Admin can't be demoted or disabled (#10)
 - Workspace settings: name, timezone (searchable list) and logo in Settings → General for admins. Sidebar, sign-in page and every email show the name and logo. The logo is a PNG, JPEG or WebP up to 2 MB, checked by its bytes and stored in the database (#11)
 - Boards: create from the sidebar (name plus a suggested prefix), board page with its columns, board settings to rename and change the prefix until the first ticket, archive and restore (Workspace Admins) with an Archived list in the sidebar. New boards get the default columns and their creator as Board Admin. Members only ever see their own boards (#12)
+- Board members: Board settings → Members lists who is on the board; Board Admins add people by exact email (existing accounts are added, others invited), change roles and remove people. A board keeps at least one Board Admin unless a Workspace Admin takes the last one away. User lookups only return people who share a board with you (#13)
+- Toasts are now styled and float at the bottom right: the vue-sonner stylesheet was never imported, so every toast rendered unstyled below the page (#13)
 
 ### Security
 - Pin System.Text.Json 11.0.1 (GHSA-jhxf-6qff-p2jg in 11.0.0) (#4)

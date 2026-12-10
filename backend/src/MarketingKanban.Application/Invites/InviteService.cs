@@ -45,6 +45,7 @@ public sealed class InviteService(
     public async Task<InviteResult> InviteToBoardAsync(Guid boardId, string email, BoardRole role, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardInvite, boardId, ct);
+        Boards.BoardMemberService.EnsureDefined(role);
         return await InviteAsync(email, boardId, role, ct);
     }
 

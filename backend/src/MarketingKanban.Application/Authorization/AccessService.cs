@@ -83,6 +83,22 @@ public sealed class AccessService(IAppDbContext db, ICurrentUser currentUser) : 
             : db.Boards.Where(b => b.Members.Any(m => m.UserId == caller.Id));
     }
 
+    public async Task<IQueryable<User>> VisibleUsersAsync(CancellationToken cancellationToken = default)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        if (RolePermissions.Grants(caller.Role, null, Permission.BoardView))
+            return db.Users;
+        var myBoards = db.BoardMembers.Where(m => m.UserId == caller.Id).Select(m => m.BoardId);
+        return db.Users.Where(u => u.Id == caller.Id || db.BoardMembers.Any(m => m.UserId == u.Id && myBoards.Contains(m.BoardId)));
+    }
+
+    public async Task<bool> HasOnEveryBoardAsync(Permission permission, CancellationToken cancellationToken = default)
+    {
+        EnsureScope(permission, PermissionScope.Board);
+        var caller = await LoadCallerAsync(cancellationToken);
+        return caller is not null && RolePermissions.Grants(caller.Role, null, permission);
+    }
+
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await LoadCallerAsync(cancellationToken)
         ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
