@@ -17,9 +17,6 @@ const title = computed(() => (route.meta.title as string | undefined) ?? "");
         <SidebarTrigger />
         <Separator orientation="vertical" class="mr-1 data-[orientation=vertical]:h-4" />
         <h1 class="truncate text-sm font-medium" data-testid="page-title">{{ title }}</h1>
-        <div class="ml-auto flex items-center gap-2">
-          <slot name="header-actions" />
-        </div>
       </header>
       <main class="min-h-0 flex-1 overflow-auto">
         <RouterView />

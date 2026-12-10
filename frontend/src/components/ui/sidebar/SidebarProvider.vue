@@ -2,7 +2,6 @@
 import type { HTMLAttributes, Ref } from "vue"
 import { defaultDocument, useEventListener, useMediaQuery, useVModel } from "@vueuse/core"
 import { cn } from "cn"
-import { TooltipProvider } from "reka-ui"
 import { computed, ref } from "vue"
 import { provideSidebarContext, SIDEBAR_COOKIE_MAX_AGE, SIDEBAR_COOKIE_NAME, SIDEBAR_KEYBOARD_SHORTCUT, SIDEBAR_MOBILE_BREAKPOINT, SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON } from "./utils"
 
@@ -66,7 +65,7 @@ provideSidebarContext({
 </script>
 
 <template>
-  <TooltipProvider :delay-duration="0">
+  <!-- No TooltipProvider here (shadcn adds one with delay 0): App.vue has the single provider, so tooltip timing is the same everywhere. -->
     <div
       data-slot="sidebar-wrapper"
       :style="{
@@ -78,5 +77,4 @@ provideSidebarContext({
     >
       <slot />
     </div>
-  </TooltipProvider>
 </template>

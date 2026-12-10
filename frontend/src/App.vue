@@ -7,7 +7,8 @@ const { isDark } = useTheme();
 </script>
 
 <template>
-  <TooltipProvider :delay-duration="300">
+  <!-- The only TooltipProvider: one delay for the whole app (see SidebarProvider). -->
+  <TooltipProvider :delay-duration="200">
     <RouterView />
   </TooltipProvider>
   <Toaster :theme="isDark ? 'dark' : 'light'" position="bottom-right" rich-colors close-button />

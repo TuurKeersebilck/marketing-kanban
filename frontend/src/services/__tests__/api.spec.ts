@@ -1,6 +1,6 @@
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, resetUnauthorizedHandler, setUnauthorizedHandler } from "@/services/api";
+import { api, isAuthEndpoint, resetUnauthorizedHandler, setUnauthorizedHandler } from "@/services/api";
 
 /** Makes every request through `api` fail with the given status, without a network. */
 function respondWith(status: number) {
@@ -40,6 +40,23 @@ describe("api client", () => {
 
     await expect(api.post("/auth/login", {})).rejects.toBeInstanceOf(AxiosError);
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each(["/auth/login", "auth/login", "http://localhost:3000/api/auth/me"])(
+    "recognises %s as an auth endpoint",
+    (url) => expect(isAuthEndpoint(url)).toBe(true),
+  );
+
+  it.each(["/boards", "boards/auth", "/authors", "http://localhost:3000/auth/login", undefined])("does not treat %s as an auth endpoint", (url) =>
+    expect(isAuthEndpoint(url)).toBe(false),
+  );
+
+  it("does not navigate on a 401 before an auth handler is registered", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    respondWith(401);
+
+    await expect(api.get("/boards")).rejects.toBeInstanceOf(AxiosError);
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("ignores other error statuses", async () => {

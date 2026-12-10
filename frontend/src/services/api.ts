@@ -15,23 +15,33 @@ export const api = axios.create({
 
 type UnauthorizedHandler = () => void;
 
-/** Default: send the user to the login page and come back afterwards. */
-const redirectToLogin: UnauthorizedHandler = () => {
-  const here = window.location.pathname + window.location.search;
-  if (here.startsWith("/login")) return;
-  window.location.assign(here === "/" ? "/login" : `/login?redirect=${encodeURIComponent(here)}`);
-};
+/**
+ * Does nothing until the auth layer (#7) installs its handler (clear the session, go to the login
+ * page). Redirecting before a login page exists would only land on "Not found".
+ */
+const noop: UnauthorizedHandler = () => {};
 
-let onUnauthorized: UnauthorizedHandler = redirectToLogin;
+let onUnauthorized: UnauthorizedHandler = noop;
 
-/** Lets the auth layer replace the 401 behaviour (e.g. clear the session store first). */
+/** The auth layer registers what a 401 means (clear the session store, redirect to login). */
 export function setUnauthorizedHandler(handler: UnauthorizedHandler) {
   onUnauthorized = handler;
 }
 
 /** Restores the default 401 behaviour. For tests. */
 export function resetUnauthorizedHandler() {
-  onUnauthorized = redirectToLogin;
+  onUnauthorized = noop;
+}
+
+/**
+ * True for calls to /api/auth/*. Mirrors how Axios builds the URL: a relative URL is appended to
+ * the "/api" baseURL whether or not it starts with "/" ("/auth/login" and "auth/login" both become
+ * "/api/auth/login"); an absolute URL is used as is.
+ */
+export function isAuthEndpoint(url: string | undefined): boolean {
+  if (!url) return false;
+  const path = /^[a-z][a-z\d+.-]*:\/\//i.test(url) ? new URL(url).pathname : `/api/${url.replace(/^\/+/, "")}`;
+  return path.startsWith("/api/auth/");
 }
 
 // The single global 401 handler. Auth endpoints are skipped: a failed login is a normal error
@@ -39,8 +49,7 @@ export function resetUnauthorizedHandler() {
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    const url = error.config?.url ?? "";
-    if (error.response?.status === 401 && !url.startsWith("/auth/")) onUnauthorized();
+    if (error.response?.status === 401 && !isAuthEndpoint(error.config?.url)) onUnauthorized();
     return Promise.reject(error);
   },
 );
