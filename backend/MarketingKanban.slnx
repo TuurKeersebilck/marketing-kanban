@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MarketingKanban.Api/MarketingKanban.Api.csproj" />
+    <Project Path="src/MarketingKanban.Application/MarketingKanban.Application.csproj" />
+    <Project Path="src/MarketingKanban.Domain/MarketingKanban.Domain.csproj" />
+    <Project Path="src/MarketingKanban.Infrastructure/MarketingKanban.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MarketingKanban.Tests/MarketingKanban.Tests.csproj" />
+  </Folder>
+</Solution>
