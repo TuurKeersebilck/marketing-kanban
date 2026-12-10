@@ -1,0 +1,75 @@
+---
+name: verify
+description: How to run and drive Marketing Kanban locally to verify a change end to end (API, UI in headless Chromium, Docker stack). Use before opening a PR for anything user-visible or deployment-related.
+---
+
+# Verifying changes in Marketing Kanban
+
+Report what was verified and what was NOT (real phones, production data, the server). Use throwaway
+databases and the `mk-verify` compose project so nothing touches real data.
+
+## Build and test
+
+```bash
+export PATH=$PATH:~/.dotnet DOTNET_ROOT=~/.dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1
+cd backend && dotnet build && dotnet test          # Docker must be running
+cd frontend && npm run build && npm test           # build includes the vue-tsc type check
+```
+
+A cached restore hides NuGet vulnerability warnings. Before a PR that touches packages:
+`dotnet list package --vulnerable --include-transitive` (from `backend/`).
+
+## Run the API against a throwaway Postgres
+
+```bash
+docker run -d --rm --name mk-verify-pg -e POSTGRES_PASSWORD=devpass -e POSTGRES_DB=marketing_kanban \
+  -p 127.0.0.1:55432:5432 postgres:18-alpine
+until docker exec mk-verify-pg pg_isready -q; do sleep 1; done
+cd backend/src/MarketingKanban.Api
+ASPNETCORE_ENVIRONMENT=Development \
+CONNECTION_STRING="Host=127.0.0.1;Port=55432;Database=marketing_kanban;Username=postgres;Password=devpass" \
+  dotnet run --no-launch-profile --urls http://127.0.0.1:5199 &
+curl -s http://127.0.0.1:5199/api/health
+```
+
+- `--environment` on `dotnet run` does not reach the app: set `ASPNETCORE_ENVIRONMENT` instead
+- Inspect data: `docker exec mk-verify-pg psql -U postgres -d marketing_kanban -c "..."`
+- Stop: kill the background job, `docker stop mk-verify-pg`
+
+## Drive the UI in headless Chromium
+
+```bash
+cd frontend && API_PROXY_TARGET=http://127.0.0.1:5199 npx vite --port 5191 --strictPort &
+```
+
+Playwright's Chromium is cached; install only `playwright-core` in the scratchpad (never in the repo):
+
+```bash
+cd <scratchpad> && npm init -y && npm i playwright-core
+CHROME=$(find ~/.cache/ms-playwright -name headless_shell -type f | head -1)
+```
+
+In the script: `chromium.launch({ executablePath: CHROME })`, collect `console` errors and `pageerror`,
+screenshot at 1440x900, 1024x768 and 390x844, and in dark mode (`colorScheme: "dark"`). Read the
+screenshots back to check them. Useful selectors: `[data-sidebar='trigger']`, `[data-testid=...]`.
+
+## Verify the Docker stack
+
+```bash
+E=<scratchpad>/compose.env
+printf 'POSTGRES_PASSWORD=%s\nFRONTEND_PORT=18091\n' "$(openssl rand -hex 16)" > $E
+docker compose -p mk-verify --env-file $E up -d --build
+curl -sI http://127.0.0.1:18091/ ; curl -s http://127.0.0.1:18091/api/health
+docker compose -p mk-verify --env-file $E down -v && rm $E
+```
+
+- Check security headers on `/`, `/assets/*` and `/api/*` (nginx drops inherited headers per location)
+- Backend IP change (nginx must resolve at request time): remove the backend, start
+  `docker run -d --rm --name mk-ipthief --network mk-verify_frontend-backend --ip <old ip> alpine sleep 120`,
+  start the backend again, then `/api/health` through nginx must still answer 200
+- Persistence: write a row and a file in `/data/attachments`, then `down`/`up` and `--force-recreate`
+
+## Gotchas
+
+- `pkill -f <pattern>` can match the shell running the command itself (exit 144). Kill by PID from `pgrep`
+- The user's own dev servers may hold 5080/5173: use 5199/5191 for verification

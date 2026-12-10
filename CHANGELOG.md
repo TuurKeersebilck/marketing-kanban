@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to this project. Versions follow `frontend/package.json`.
+
+## Unreleased
+
+### Added
+- Backend scaffold: clean architecture layers on .NET 10, EF Core 10 and PostgreSQL, one error shape `{ code, message, errors? }`, health endpoint (#1)
+- Frontend scaffold: Vue 3, TypeScript, Tailwind 4, shadcn-vue app shell with sidebar, theme switch and empty/loading/error states (#2)
+- Test infrastructure: real Postgres per test via Testcontainers, API test host, authorization contract test (#3)
+- CI on every pull request, Docker images, compose stack and GHCR publishing (#4)
+- Repo conventions: CLAUDE.md, verify skill, this changelog (#5)
+
+### Security
+- Pin System.Text.Json 11.0.1 (GHSA-jhxf-6qff-p2jg in 11.0.0) (#4)

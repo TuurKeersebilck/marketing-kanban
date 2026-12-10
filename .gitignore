@@ -24,3 +24,6 @@ coverage/
 # Logs
 logs/
 *.log
+
+# Claude Code: personal settings and hooks stay local; .claude/skills is shared
+.claude/settings.local.json
