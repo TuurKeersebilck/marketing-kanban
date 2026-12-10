@@ -14,8 +14,11 @@ const token = useLinkToken();
 
 const { execute: lookup, loading: looking, error: lookupError } = useApiCall((t: string) => inviteService.lookup(t));
 const details = ref<Awaited<ReturnType<typeof inviteService.lookup>> | null>(null);
+// True until the lookup has answered, so the first render shows loading, not "invalid link".
+const checking = ref(!!token);
 onMounted(async () => {
   if (token) details.value = (await lookup(token)) ?? null;
+  checking.value = false;
 });
 
 const name = ref("");
@@ -52,7 +55,7 @@ const formError = computed(() =>
 
 <template>
   <AuthCard title="Join your team" :subtitle="details ? `${details.email}` : undefined">
-    <LoadingState v-if="looking" />
+    <LoadingState v-if="checking || looking" />
 
     <div
       v-else-if="!token || lookupError || !details"

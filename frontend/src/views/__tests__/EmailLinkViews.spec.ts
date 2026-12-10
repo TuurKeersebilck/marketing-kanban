@@ -84,6 +84,18 @@ describe("AcceptInviteView", () => {
     expect(wrapper.find("form").exists()).toBe(false);
   });
 
+  it("shows loading, not the invalid-link panel, while the link is checked", async () => {
+    vi.mocked(inviteService.lookup).mockReturnValue(new Promise(() => {}));
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push("/invite#tok123");
+
+    const wrapper = mount(AcceptInviteView, { global: { plugins: [pinia, router] } });
+
+    expect(wrapper.find("[data-testid=invite-invalid]").exists()).toBe(false);
+  });
+
   it("without a token it doesn't call the server", async () => {
     const { wrapper } = await mountAt(AcceptInviteView, "/invite");
 

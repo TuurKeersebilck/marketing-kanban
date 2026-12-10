@@ -231,15 +231,57 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
     }
 
     [Fact]
-    public async Task Without_APP_URL_in_production_no_invite_goes_out()
+    public void Without_APP_URL_production_refuses_to_start()
+    {
+        var factory = CreateApi(cs => new AppUrlFactory(cs, ""));
+
+        var error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("APP_URL", error.ToString());
+    }
+
+    private sealed class AppUrlFactory(string cs, string appUrl) : ApiFactory(cs, "Production")
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("APP_URL", appUrl);
+        }
+    }
+
+    [Fact]
+    public async Task A_double_submit_creates_one_account()
     {
         var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
-        var client = CreateApi(cs => new Factory(cs, "Production")).CreateClient().As(admin.Id);
+        var board = await AddBoardAsync("MKT");
+        await As(admin).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "new@example.test", role = "Member" });
+        var token = await TokenFromMailAsync("new@example.test", "invite");
 
-        var response = await client.PostAsJsonAsync("/api/invites", new { email = "new@example.test" });
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Accept(token)));
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("APP_URL_NOT_CONFIGURED", await Code(response));
-        Assert.False(await NewContext().Invites.AnyAsync());
+        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
+        Assert.All(responses.Where(r => r.StatusCode != HttpStatusCode.OK),
+            r => Assert.True(r.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict, r.StatusCode.ToString()));
+        Assert.Equal(1, await NewContext().Users.CountAsync(u => u.NormalizedEmail == "NEW@EXAMPLE.TEST"));
+        Assert.Equal(1, await NewContext().BoardMembers.CountAsync(m => m.BoardId == board.Id));
+    }
+
+    [Fact]
+    public async Task Two_invites_for_one_email_accepted_at_once_create_one_account()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var mkt = await AddBoardAsync("MKT");
+        var web = await AddBoardAsync("WEB");
+        await As(admin).PostAsJsonAsync($"/api/boards/{mkt.Id}/invites", new { email = "new@example.test", role = "Member" });
+        var first = await TokenFromMailAsync("new@example.test", "invite");
+        await Task.Delay(10);
+        await As(admin).PostAsJsonAsync($"/api/boards/{web.Id}/invites", new { email = "new@example.test", role = "Member" });
+        var second = await TokenFromMailAsync("new@example.test", "invite");
+
+        var responses = await Task.WhenAll(Accept(first), Accept(second));
+
+        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
+        Assert.DoesNotContain(responses, r => r.StatusCode == HttpStatusCode.InternalServerError);
+        Assert.Equal(1, await NewContext().Users.CountAsync(u => u.NormalizedEmail == "NEW@EXAMPLE.TEST"));
     }
 }

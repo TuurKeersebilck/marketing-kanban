@@ -74,9 +74,13 @@ try
     builder.Services.AddAuthorization();
     builder.Services.AddRateLimiter(LoginRateLimit.Configure);
 
-    // Links in emails. Required in Production; locally the Vite dev server.
-    builder.Services.AddSingleton(new AppLinks(
-        builder.Configuration["APP_URL"] ?? (builder.Environment.IsDevelopment() ? "http://localhost:5173" : null)));
+    // Links in emails. Required outside Development (checked here, so a missing value stops the
+    // start instead of failing the first invite); locally the Vite dev server.
+    var appUrl = builder.Configuration["APP_URL"];
+    var appLinks = new AppLinks(string.IsNullOrWhiteSpace(appUrl) && builder.Environment.IsDevelopment() ? "http://localhost:5173" : appUrl);
+    if (!appLinks.IsConfigured)
+        throw new InvalidOperationException("APP_URL must be the app's absolute http(s) address, e.g. https://kanban.example.com.");
+    builder.Services.AddSingleton(appLinks);
 
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();

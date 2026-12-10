@@ -113,6 +113,19 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
     }
 
     [Fact]
+    public async Task A_link_used_twice_at_once_works_once()
+    {
+        await TestUsers.AddAsync(Db, "member@example.test");
+        await Forgot("member@example.test");
+        var token = await TokenFromMailAsync("member@example.test", "reset-password");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(i => Reset(token, $"new password number {i}")));
+
+        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.NoContent));
+        Assert.Equal(4, responses.Count(r => r.StatusCode == HttpStatusCode.BadRequest));
+    }
+
+    [Fact]
     public async Task A_short_new_password_is_refused_and_the_link_stays_usable()
     {
         await TestUsers.AddAsync(Db, "member@example.test");

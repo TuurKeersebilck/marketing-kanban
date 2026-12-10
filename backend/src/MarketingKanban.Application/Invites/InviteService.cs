@@ -134,10 +134,25 @@ public sealed class InviteService(
             throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
                 new Dictionary<string, string[]> { ["displayName"] = ["Use 1 to 100 characters."] });
 
+        var userExists = new ConflictException("USER_EXISTS", "This email already has an account. Sign in instead.");
         if (await db.Users.AnyAsync(u => u.NormalizedEmail == invite.NormalizedEmail, ct))
-            throw new ConflictException("USER_EXISTS", "This email already has an account. Sign in instead.");
+            throw userExists;
 
         var now = time.GetUtcNow();
+        // Every open invite of this email (other boards too) is accepted together.
+        var ids = await db.Invites
+            .Where(i => i.NormalizedEmail == invite.NormalizedEmail && i.AcceptedAt == null && i.ExpiresAt > now)
+            .Select(i => i.Id).ToListAsync(ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Atomic claim of all of them in one statement: of two concurrent accepts (a double click, or
+        // two invite mails opened at once) one gets every row, the other waits and then gets none.
+        // Claiming one invite at a time would let two requests lock each other's rows (deadlock).
+        var claimed = await db.Invites.Where(i => ids.Contains(i.Id) && i.AcceptedAt == null && i.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, now), ct);
+        if (claimed != ids.Count || !ids.Contains(invite.Id))
+            throw InviteInvalid();
+
         var user = new User
         {
             Id = Guid.NewGuid(),
@@ -153,18 +168,31 @@ public sealed class InviteService(
         user.PasswordHash = hasher.HashPassword(user, password);
         db.Users.Add(user);
 
-        var open = await db.Invites
-            .Where(i => i.NormalizedEmail == invite.NormalizedEmail && i.AcceptedAt == null && i.ExpiresAt > now)
-            .ToListAsync(ct);
-        foreach (var i in open)
-        {
-            i.AcceptedAt = now;
-            if (i.BoardId is { } boardId && i.BoardRole is { } role)
-                db.BoardMembers.Add(new BoardMember { BoardId = boardId, UserId = user.Id, Role = role, AddedAt = now });
-        }
+        var boards = await db.Invites.AsNoTracking().Where(i => ids.Contains(i.Id) && i.BoardId != null)
+            .Select(i => new { BoardId = i.BoardId!.Value, i.BoardRole }).ToListAsync(ct);
+        foreach (var b in boards)
+            db.BoardMembers.Add(new BoardMember { BoardId = b.BoardId, UserId = user.Id, Role = b.BoardRole!.Value, AddedAt = now });
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Two invites for one email accepted at the same moment: the unique email index let one win.
+            if (await EmailTakenAsync(invite.NormalizedEmail))
+                throw userExists;
+            throw;
+        }
+        await tx.CommitAsync(ct);
         return user.Id;
+    }
+
+    /// <summary>Checked outside the failed transaction, which can't run queries anymore.</summary>
+    private async Task<bool> EmailTakenAsync(string normalizedEmail)
+    {
+        await db.Database.RollbackTransactionAsync();
+        return await db.Users.AsNoTracking().AnyAsync(u => u.NormalizedEmail == normalizedEmail);
     }
 
     private async Task<Invite> FindOpenAsync(string token, CancellationToken ct)
@@ -172,6 +200,9 @@ public sealed class InviteService(
         var hash = SecureTokens.Hash(token);
         return await db.Invites.AsNoTracking().SingleOrDefaultAsync(
                    i => i.TokenHash == hash && i.AcceptedAt == null && i.ExpiresAt > time.GetUtcNow(), ct)
-               ?? throw new ValidationException("INVITE_INVALID", "This invitation link is invalid or has expired. Ask for a new one.");
+               ?? throw InviteInvalid();
     }
+
+    private static ValidationException InviteInvalid() =>
+        new("INVITE_INVALID", "This invitation link is invalid or has expired. Ask for a new one.");
 }
