@@ -1,0 +1,36 @@
+import { api } from "./api";
+
+export type WorkspaceRole = "Admin" | "Member";
+export type BoardRole = "Admin" | "Member";
+
+export interface UserBoard {
+  id: string;
+  name: string;
+  role: BoardRole;
+}
+
+export interface WorkspaceUser {
+  id: string;
+  displayName: string;
+  email: string;
+  workspaceRole: WorkspaceRole;
+  isDisabled: boolean;
+  boards: UserBoard[];
+  createdAt: string;
+}
+
+/** Settings → Users (Workspace Admins). Inviting goes through inviteService.inviteToWorkspace. */
+export const userService = {
+  async list(): Promise<WorkspaceUser[]> {
+    return (await api.get<WorkspaceUser[]>("/users")).data;
+  },
+  async changeRole(id: string, role: WorkspaceRole): Promise<WorkspaceUser> {
+    return (await api.put<WorkspaceUser>(`/users/${id}/role`, { role })).data;
+  },
+  async disable(id: string): Promise<WorkspaceUser> {
+    return (await api.post<WorkspaceUser>(`/users/${id}/disable`)).data;
+  },
+  async enable(id: string): Promise<WorkspaceUser> {
+    return (await api.post<WorkspaceUser>(`/users/${id}/enable`)).data;
+  },
+};
