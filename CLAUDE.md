@@ -47,7 +47,8 @@ docker compose up -d --build
 ### Branching and PRs
 - Branch from `staging` before editing anything: `feat/<name>`, `fix/<name>`, `docs/<name>`. Never commit to `staging` or `main` directly
 - One issue per branch and PR, PR into `staging` with `Closes #N` (`staging` is the default branch)
-- Before opening a PR: build, both test suites, the `verify` skill for anything user-visible, the feature checklist, vault docs updated
+- Before opening a PR: build, both test suites, the `verify` skill for anything user-visible, the feature checklist, vault docs updated. CI does **not** run on PRs into `staging` (only on the release PR into `main`), so the local run is the check: put the test counts in the PR body
+- After touching packages: `dotnet list package --vulnerable --include-transitive` and `npm audit`; a cached local restore hides what a fresh CI restore would fail on
 - After opening: run the `code-review` skill, fix or argue each finding, post the outcome as a PR comment. Merge only when Tuur asks
 - Merge commits (not squash), like TimeManagement
 - No `Co-Authored-By` trailers and no Claude/Anthropic footer in commits or PRs
