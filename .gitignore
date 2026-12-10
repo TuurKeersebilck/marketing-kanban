@@ -24,3 +24,8 @@ coverage/
 # Logs
 logs/
 *.log
+
+# Claude Code: only .claude/skills is shared; everything else under .claude/ (local settings,
+# memory hooks, personal hook scripts) stays on the machine
+.claude/*
+!.claude/skills/
