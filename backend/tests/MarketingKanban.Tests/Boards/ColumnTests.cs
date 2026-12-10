@@ -209,6 +209,25 @@ public class ColumnTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Long_keys_from_many_moves_are_rebalanced_keeping_the_order()
+    {
+        var (admin, board) = await BoardWithAdminAsync();
+        // As if hundreds of moves happened between In Progress and Review: neighbours 50 characters long.
+        var db = NewContext();
+        var cols = await db.Columns.Where(c => c.BoardId == board.Id).ToDictionaryAsync(c => c.Name);
+        cols["In Progress"].Position = "a2" + new string('z', 47) + "1";
+        cols["Review"].Position = "a2" + new string('z', 47) + "2";
+        await db.SaveChangesAsync();
+
+        var response = await Move(As(admin), board, await ColumnId(board, "Done"), cols["In Progress"].Id);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["Backlog", "To Do", "In Progress", "Done", "Review"], await Order(board));
+        var positions = await NewContext().Columns.Where(c => c.BoardId == board.Id).Select(c => c.Position).ToListAsync();
+        Assert.All(positions, p => Assert.True(p.Length <= 2, p));
+    }
+
+    [Fact]
     public async Task Two_moves_to_the_same_spot_at_once_get_different_positions()
     {
         var (admin, board) = await BoardWithAdminAsync();

@@ -11,11 +11,14 @@ namespace MarketingKanban.Application.Boards;
 /// <summary>
 /// Board settings → Columns (business-rules#Columns). Every change returns the whole board, so the
 /// page shows the columns in their new order. Changes to one board's columns run one at a time: each
-/// starts by locking the board's column rows, so the "at least one Done" check and the neighbours a
-/// new position is computed from can't change underneath it.
+/// starts by locking the board row, so the "at least one Done" check and the neighbours a new
+/// position is computed from can't change underneath it.
 /// </summary>
 public sealed class ColumnService(IAppDbContext db, IAccessService access, BoardService boards)
 {
+    /// <summary>A moved column's key longer than this triggers fresh keys for the whole board.</summary>
+    public const int RebalanceLength = 50;
+
     public async Task<BoardDto> AddAsync(Guid boardId, string name, ColumnCategory category, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
@@ -90,6 +93,17 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         var before = others[anchor].Position;
         var after = anchor + 1 < others.Count ? others[anchor + 1].Position : null;
         column.Position = FractionalIndex.Between(before, after);
+        if (column.Position.Length > RebalanceLength)
+        {
+            // Hundreds of moves between the same neighbours grow keys towards the 100-character
+            // limit: hand out fresh short keys to every column, in the new order.
+            var order = others.Select(c => c.Id).ToList();
+            order.Insert(anchor + 1, columnId);
+            var all = await db.Columns.Where(c => c.BoardId == boardId).ToDictionaryAsync(c => c.Id, ct);
+            string? previous = null;
+            foreach (var id in order)
+                previous = all[id].Position = FractionalIndex.Between(previous, null);
+        }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await boards.ReadAsync(boardId, ct);
@@ -113,10 +127,13 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         return await boards.ReadAsync(boardId, ct);
     }
 
-    /// <summary>A no-op update that takes row locks on every column of the board until the transaction ends.</summary>
+    /// <summary>
+    /// A no-op update of the board row, held until the transaction ends. One row, so two requests
+    /// can't lock in different orders and deadlock (locking every column row could).
+    /// </summary>
     private Task LockColumnsAsync(Guid boardId, CancellationToken ct) =>
-        db.Columns.Where(c => c.BoardId == boardId)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Position, c => c.Position), ct);
+        db.Boards.Where(b => b.Id == boardId)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
 
     private async Task<Column> FindAsync(Guid boardId, Guid columnId, CancellationToken ct) =>
         await db.Columns.SingleOrDefaultAsync(c => c.Id == columnId && c.BoardId == boardId, ct)

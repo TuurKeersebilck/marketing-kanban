@@ -65,10 +65,20 @@ function run(action: () => Promise<Board>): Promise<Board | undefined> {
 
 const nameError = (id: string) => (drafts[id]?.trim() ? null : "Enter a name.");
 
+/** The column as the latest answer has it: queued actions run later than the click that made them. */
+const current = (id: string) => props.board.columns.find((c) => c.id === id);
+
 async function rename(column: Column) {
   const sent = drafts[column.id]?.trim() ?? "";
-  if (!sent || sent === column.name) return;
-  const board = await run(() => columnService.update(props.board.id, column.id, sent, column.category));
+  if (!sent) {
+    drafts[column.id] = column.name; // a column always has a name: put the saved one back
+    return;
+  }
+  if (sent === column.name) return;
+  const board = await run(async () => {
+    const latest = current(column.id) ?? column;
+    return columnService.update(props.board.id, column.id, sent, latest.category);
+  });
   const saved = board?.columns.find((c) => c.id === column.id);
   // Keep whatever was typed while the request was on its way.
   if (saved && drafts[column.id]?.trim() === sent) drafts[column.id] = saved.name;
@@ -77,18 +87,22 @@ async function rename(column: Column) {
 async function recategorise(column: Column, value: unknown) {
   const category = value as ColumnCategory;
   if (category === column.category) return;
-  const board = await run(() => columnService.update(props.board.id, column.id, column.name, category));
+  const board = await run(async () => {
+    const latest = current(column.id) ?? column;
+    return columnService.update(props.board.id, column.id, latest.name, category);
+  });
   if (board) toast.success(`${column.name} is now ${COLUMN_CATEGORY_LABELS[category as keyof typeof COLUMN_CATEGORY_LABELS]}`);
 }
 
-function move(index: number, direction: -1 | 1) {
-  const list = columns.value;
-  const column = list[index];
-  if (!column) return;
-  // Up: after the column two above (or first). Down: after the next one.
-  const afterId = direction === -1 ? (list[index - 2]?.id ?? null) : (list[index + 1]?.id ?? null);
-  if (direction === 1 && !afterId) return;
-  void run(() => columnService.move(props.board.id, column.id, afterId));
+function move(columnId: string, direction: -1 | 1) {
+  void run(async () => {
+    // Worked out when the request goes, from the latest order: earlier clicks may have moved things.
+    const list = columns.value;
+    const index = list.findIndex((c) => c.id === columnId);
+    if (index < 0 || (direction === -1 && index === 0) || (direction === 1 && index === list.length - 1)) return props.board;
+    const afterId = direction === -1 ? (list[index - 2]?.id ?? null) : list[index + 1]!.id;
+    return columnService.move(props.board.id, columnId, afterId);
+  });
 }
 
 /** Kept apart from the open flag: AlertDialogAction closes the dialog before its click handler runs. */
@@ -183,7 +197,7 @@ async function add() {
             :disabled="index === 0"
             :aria-label="`Move ${column.name} up`"
             data-testid="column-up"
-            @click="move(index, -1)"
+            @click="move(column.id, -1)"
           >
             <ArrowUp class="size-4" />
           </Button>
@@ -194,7 +208,7 @@ async function add() {
             :disabled="index === columns.length - 1"
             :aria-label="`Move ${column.name} down`"
             data-testid="column-down"
-            @click="move(index, 1)"
+            @click="move(column.id, 1)"
           >
             <ArrowDown class="size-4" />
           </Button>
@@ -243,7 +257,7 @@ async function add() {
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ deleteTarget?.name }}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Only empty columns can be deleted. A board always keeps its Backlog and at least one Done column.
+            A board always keeps its Backlog column and at least one Done column.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

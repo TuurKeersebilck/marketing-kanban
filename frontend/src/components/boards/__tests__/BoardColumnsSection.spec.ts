@@ -61,6 +61,56 @@ describe("BoardColumnsSection", () => {
     wrapper.unmount();
   });
 
+  it("works out each move from the order it has when the request goes", async () => {
+    // A, B, C: "down" on A twice must end with A last.
+    const abc: Board = { ...board, columns: [board.columns[0]!, col("a", "A", "Started", "a1"), col("b", "B", "Started", "a2"), col("c", "C", "Done", "a3")] };
+    vi.mocked(columnService.move)
+      .mockResolvedValueOnce({ ...abc, columns: [abc.columns[0]!, col("b", "B", "Started", "a2"), col("a", "A", "Started", "a2V"), col("c", "C", "Done", "a3")] })
+      .mockResolvedValueOnce(abc);
+    const wrapper = mountSection(abc);
+
+    const down = wrapper.get("[data-testid=column-row-A] [data-testid=column-down]");
+    await down.trigger("click");
+    await down.trigger("click");
+    await flushPromises();
+
+    expect(vi.mocked(columnService.move).mock.calls).toEqual([["b1", "a", "b"], ["b1", "a", "c"]]);
+    wrapper.unmount();
+  });
+
+  it("a queued rename sends the category chosen meanwhile, not the old one", async () => {
+    let resolveCategory!: (b: Board) => void;
+    vi.mocked(columnService.update)
+      .mockReturnValueOnce(new Promise((r) => (resolveCategory = r)))
+      .mockResolvedValueOnce(board);
+    const wrapper = mountSection();
+    const vm = wrapper.vm as unknown as { recategorise: (c: Column, v: unknown) => Promise<void> };
+    void vm.recategorise(board.columns[1]!, "Started");
+    const input = wrapper.get("[data-testid='column-row-To Do'] [data-testid=column-name]");
+    await input.setValue("Ready");
+    await flushPromises();
+    await input.trigger("blur");
+
+    resolveCategory({ ...board, columns: board.columns.map((c) => (c.id === "todo" ? { ...c, category: "Started" } : c)) });
+    await flushPromises();
+
+    expect(columnService.update).toHaveBeenLastCalledWith("b1", "todo", "Ready", "Started");
+    wrapper.unmount();
+  });
+
+  it("puts the saved name back when the field is left empty", async () => {
+    const wrapper = mountSection();
+    const input = wrapper.get("[data-testid='column-row-To Do'] [data-testid=column-name]");
+    await input.setValue("");
+    await flushPromises();
+    await input.trigger("blur");
+    await flushPromises();
+
+    expect((input.element as HTMLInputElement).value).toBe("To Do");
+    expect(columnService.update).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it("sends one request at a time, in order", async () => {
     let resolveFirst!: (b: Board) => void;
     vi.mocked(columnService.move)
