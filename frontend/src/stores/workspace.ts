@@ -44,6 +44,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
   }
 
+  /** Forget the boards: they belong to whoever was signed in. */
+  function resetBoards() {
+    allBoards.value = [];
+    boardsLoaded.value = false;
+  }
+
   /** After a create, rename, archive or restore: keeps the sidebar in step without a reload. */
   function upsertBoard(board: BoardSummary) {
     const summary = { id: board.id, name: board.name, prefix: board.prefix, isArchived: board.isArchived };
@@ -55,6 +61,6 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   return {
     name, logoUrl, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded,
-    loadInfo, setInfo, loadBoards, upsertBoard, boardByPrefix,
+    loadInfo, setInfo, loadBoards, resetBoards, upsertBoard, boardByPrefix,
   };
 });

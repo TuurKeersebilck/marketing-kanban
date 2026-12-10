@@ -22,26 +22,40 @@ export function useBoard(prefix: Ref<string>) {
     await reload();
   }
 
+  /** Answers to an older request (the user moved to another board meanwhile) are dropped. */
+  let latest = 0;
+
   async function reload() {
+    const request = ++latest;
+    const wanted = prefix.value.toUpperCase();
+    if (board.value?.prefix !== wanted) board.value = null;
     loading.value = true;
     notFound.value = false;
     error.value = null;
     try {
       if (!workspace.boardsLoaded) await workspace.loadBoards();
-      const summary = workspace.boardByPrefix(prefix.value);
+      if (request !== latest) return;
+      if (!workspace.boardsLoaded) {
+        error.value = { code: "BOARDS_UNAVAILABLE", message: "Couldn't load your boards. Try again.", fieldErrors: {} };
+        return;
+      }
+      const summary = workspace.boardByPrefix(wanted);
       if (!summary) {
         board.value = null;
         notFound.value = true;
         return;
       }
-      board.value = await boardService.get(summary.id);
+      const loaded = await boardService.get(summary.id);
+      if (request !== latest) return;
+      board.value = loaded;
     } catch (err) {
+      if (request !== latest) return;
       const apiError = toApiError(err);
       if (apiError.status === 404) notFound.value = true;
       else error.value = apiError;
       board.value = null;
     } finally {
-      loading.value = false;
+      if (request === latest) loading.value = false;
     }
   }
 

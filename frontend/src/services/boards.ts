@@ -59,7 +59,7 @@ export const boardService = {
 export function suggestPrefix(name: string): string {
   const words = name
     .normalize("NFD")
-    .replace(/[^A-Za-z\s]/g, "")
+    .replace(/[^A-Za-z\s]/g, "") // after NFD: accents are split off and dropped here
     .split(/\s+/)
     .filter(Boolean);
   const raw = words.length >= 2 ? words.map((w) => w[0]).join("") : (words[0] ?? "").slice(0, 3);

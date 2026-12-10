@@ -40,7 +40,8 @@ watch(name, (value) => {
 
 function onPrefixInput(value: string | number) {
   prefixEdited.value = true;
-  prefix.value = String(value).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 6);
+  // Letters A to Z only, removed before uppercasing: "ı".toUpperCase() would turn into "I".
+  prefix.value = String(value).replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 6);
 }
 
 const nameError = computed(() => {

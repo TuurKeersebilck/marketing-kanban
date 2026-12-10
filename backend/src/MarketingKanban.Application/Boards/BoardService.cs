@@ -112,11 +112,14 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     private static (string Name, string Prefix) Validate(string name, string prefix)
     {
         name = name.Trim();
-        prefix = prefix.Trim().ToUpperInvariant();
+        prefix = prefix.Trim();
+        // Checked before uppercasing: ToUpperInvariant maps some non-ASCII letters into A-Z ("ı" to "I").
+        var asciiLetters = prefix.All(char.IsAsciiLetter);
+        prefix = prefix.ToUpperInvariant();
         var errors = new Dictionary<string, string[]>();
         if (name.Length is 0 or > Board.MaxNameLength)
             errors["name"] = [$"Use 1 to {Board.MaxNameLength} characters."];
-        if (!Board.IsValidPrefix(prefix))
+        if (!asciiLetters || !Board.IsValidPrefix(prefix))
             errors["prefix"] = ["Use 2 to 6 letters, A to Z."];
         if (errors.Count > 0)
             throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.", errors);

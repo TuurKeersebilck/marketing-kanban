@@ -72,6 +72,8 @@ public class BoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     [InlineData("MK1")]
     [InlineData("MK-T")]
     [InlineData("MKÉ")]
+    [InlineData("mkı")] // dotless i: ToUpperInvariant would make it "MKI"
+    [InlineData("ſoc")] // long s: would become "SOC"
     [InlineData("")]
     public async Task A_prefix_must_be_2_to_6_letters(string prefix)
     {
@@ -82,6 +84,17 @@ public class BoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True((await Json(response)).GetProperty("errors").TryGetProperty("prefix", out _));
         Assert.False(await NewContext().Boards.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Whitespace_around_a_valid_name_and_prefix_is_trimmed_not_refused()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+
+        var response = await Create(As(admin), new string('x', 100) + "  ", "  mkt    ");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("MKT", (await Json(response)).GetProperty("prefix").GetString());
     }
 
     [Fact]

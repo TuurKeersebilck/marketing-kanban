@@ -8,9 +8,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MarketingKanban.Api.Controllers;
 
+/// <summary>The lengths here only stop oversized bodies; the real rules run after trimming in BoardService.</summary>
 public sealed record BoardRequest(
-    [Required, MaxLength(Board.MaxNameLength)] string? Name,
-    [Required, MaxLength(6)] string? Prefix);
+    [Required, MaxLength(Board.MaxNameLength * 2)] string? Name,
+    [Required, MaxLength(64)] string? Prefix);
 
 [Route("api/boards")]
 public sealed class BoardsController(BoardService boards) : ApiControllerBase

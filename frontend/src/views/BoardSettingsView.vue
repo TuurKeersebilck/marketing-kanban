@@ -54,7 +54,7 @@ const prefixError = computed(() => {
 });
 
 function onPrefixInput(value: string | number) {
-  prefix.value = String(value).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 6);
+  prefix.value = String(value).replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 6);
 }
 
 /**
@@ -71,9 +71,15 @@ async function saveGeneral() {
     return;
   }
   const sent = { name: name.value.trim(), prefix: prefix.value };
-  if (sent.name === b.name && sent.prefix === b.prefix) return;
+  if (sent.name === b.name && sent.prefix === b.prefix) {
+    saveError.value = null; // back to what is saved: an old "prefix taken" no longer applies
+    return;
+  }
   const updated = await save(b.id, sent.name, sent.prefix);
-  if (!updated) return;
+  if (!updated) {
+    saveAgain = false;
+    return;
+  }
   apply(updated);
   if (name.value.trim() === sent.name) name.value = updated.name;
   if (prefix.value === sent.prefix) prefix.value = updated.prefix;
