@@ -1,4 +1,7 @@
+using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Authorization;
+using MarketingKanban.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Application;
@@ -12,6 +15,12 @@ public static class DependencyInjection
         services.AddScoped<AccessService>();
         services.AddScoped<IAccessService>(sp => sp.GetRequiredService<AccessService>());
         services.AddScoped<IPermissionAudit>(sp => sp.GetRequiredService<AccessService>());
+
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<LoginThrottle>();
+        services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+        services.AddScoped<AuthService>();
+        services.AddScoped<AdminBootstrapper>();
         return services;
     }
 }

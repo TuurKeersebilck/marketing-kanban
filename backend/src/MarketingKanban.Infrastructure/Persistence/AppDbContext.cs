@@ -1,5 +1,6 @@
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Entities;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -8,13 +9,16 @@ namespace MarketingKanban.Infrastructure.Persistence;
 
 /// <summary>
 /// Identity's user tables (no Identity roles: workspace and board roles are our own columns) plus
-/// the domain. Exposed to Application as <see cref="IAppDbContext"/>.
+/// the domain. Exposed to Application as <see cref="IAppDbContext"/>. Also holds the Data
+/// Protection keys that encrypt the auth cookie, so sign-ins survive restarts and redeploys.
 /// </summary>
 public class AppDbContext(DbContextOptions<AppDbContext> options)
-    : IdentityUserContext<User, Guid>(options), IAppDbContext
+    : IdentityUserContext<User, Guid>(options), IAppDbContext, IDataProtectionKeyContext
 {
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<BoardMember> BoardMembers => Set<BoardMember>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

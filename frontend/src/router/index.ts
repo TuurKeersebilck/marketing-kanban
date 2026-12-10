@@ -1,14 +1,23 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
+import { installAuthGuard } from "./guards";
 
 declare module "vue-router" {
   interface RouteMeta {
     /** Shown in the page header and the browser tab. */
     title?: string;
+    /** Reachable without signing in. Everything else requires a session. */
+    public?: boolean;
   }
 }
 
 export const routes: RouteRecordRaw[] = [
+  {
+    path: "/login",
+    name: "login",
+    component: () => import("@/views/LoginView.vue"),
+    meta: { title: "Sign in", public: true },
+  },
   {
     path: "/",
     component: AppLayout,
@@ -24,6 +33,7 @@ export const APP_NAME = "Marketing Kanban";
 
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(), routes });
+  installAuthGuard(router);
   router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
   });

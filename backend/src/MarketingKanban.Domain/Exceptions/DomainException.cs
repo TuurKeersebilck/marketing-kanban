@@ -28,5 +28,8 @@ public sealed class ConflictException(string code, string message) : DomainExcep
 /// <summary>401. No usable signed-in user (not signed in, or the account is disabled).</summary>
 public sealed class UnauthorizedException(string code, string message) : DomainException(code, message);
 
+/// <summary>429. Too many attempts (login throttling).</summary>
+public sealed class TooManyRequestsException(string code, string message) : DomainException(code, message);
+
 /// <summary>403. The caller can see the resource but lacks the permission for this action.</summary>
 public sealed class ForbiddenException(string code, string message) : DomainException(code, message);

@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { routes } from "@/router";
+import { browser, installAuthGuard, loginUrl, safeRedirect } from "@/router/guards";
+import { authService } from "@/services/auth";
+import { api, resetUnauthorizedHandler } from "@/services/api";
+import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
+import { useAuthStore } from "@/stores/auth";
+
+vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
+
+const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [] };
+
+function makeRouter() {
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  installAuthGuard(router);
+  return router;
+}
+
+describe("auth guard", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.resetAllMocks();
+    resetUnauthorizedHandler();
+  });
+
+  it("sends a signed-out user to login and remembers the page", async () => {
+    vi.mocked(authService.me).mockRejectedValue(new Error("401"));
+    const router = makeRouter();
+
+    await router.push("/settings");
+
+    expect(router.currentRoute.value.name).toBe("login");
+    expect(router.currentRoute.value.query.redirect).toBe("/settings");
+  });
+
+  it("lets a signed-in user through and keeps them off the login page", async () => {
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+
+    await router.push("/settings");
+    expect(router.currentRoute.value.path).toBe("/settings");
+
+    await router.push("/login?redirect=/settings");
+    expect(router.currentRoute.value.path).toBe("/settings");
+  });
+
+  it("asks the server only once per page load", async () => {
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+
+    await router.push("/settings");
+    await router.push("/");
+
+    expect(authService.me).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 401 from any API call signs out and reloads into login", async () => {
+    const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+    await router.push("/settings");
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
+      Promise.reject(new AxiosError("fail", "ERR", config, {}, {
+        status: 401, data: {}, statusText: "", headers: {}, config: { ...config, headers: new AxiosHeaders() },
+      }));
+
+    await api.get("/boards").catch(() => {});
+
+    expect(useAuthStore().user).toBeNull();
+    expect(assign).toHaveBeenCalledWith("/login?redirect=%2Fsettings");
+  });
+
+  it("loginUrl leaves out the home page", () => {
+    expect(loginUrl("/")).toBe("/login");
+    expect(loginUrl()).toBe("/login");
+  });
+});
+
+describe("safeRedirect", () => {
+  it.each([
+    ["/boards/MKT", "/boards/MKT"],
+    ["//evil.example", "/"],
+    ["/\\evil.example", "/"],
+    ["https://evil.example", "/"],
+    [undefined, "/"],
+    [["/a"], "/"],
+  ])("%s -> %s", (input, expected) => {
+    expect(safeRedirect(input)).toBe(expected);
+  });
+});

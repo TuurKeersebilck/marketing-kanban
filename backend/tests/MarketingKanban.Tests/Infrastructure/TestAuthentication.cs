@@ -19,7 +19,14 @@ public static class TestAuthentication
 
     public static IServiceCollection AddTestAuthentication(this IServiceCollection services)
     {
-        services.AddAuthentication(Scheme).AddScheme<AuthenticationSchemeOptions, Handler>(Scheme, _ => { });
+        services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, Handler>(Scheme, _ => { });
+        // Replaces the app's cookie as the default, whatever order the registrations ran in.
+        services.PostConfigure<AuthenticationOptions>(o =>
+        {
+            o.DefaultScheme = Scheme;
+            o.DefaultAuthenticateScheme = Scheme;
+            o.DefaultChallengeScheme = Scheme;
+        });
         return services;
     }
 
