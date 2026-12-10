@@ -64,6 +64,7 @@ docker compose up -d --build
 
 ### Libraries
 - Look up current docs (Context7) before writing code against a library API. Tailwind 4, shadcn-vue, EF Core 10 and Vue Router 5 changed a lot from older versions
+- New shadcn-vue components: find them with the `shadcn` MCP server (`.mcp.json`, pinned to one shadcn-vue version, bump it on purpose) and run the add command it gives from `frontend/`
 
 ### Writing
 - English everywhere (UI, emails, code, docs)
