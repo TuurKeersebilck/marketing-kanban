@@ -40,6 +40,19 @@ public interface IAccessService
     /// further. Every board list starts here.
     /// </summary>
     Task<IQueryable<Board>> VisibleBoardsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The users the caller may see in lookups: everyone who shares a board with them (themselves
+    /// included), or every user for callers who see every board. Disabled users included; filter
+    /// them where they mustn't be offered. Every user lookup starts here.
+    /// </summary>
+    Task<IQueryable<User>> VisibleUsersAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether the caller has this board permission on every board through their workspace role
+    /// alone, without a board membership (today: Workspace Admins).
+    /// </summary>
+    Task<bool> HasOnEveryBoardAsync(Permission permission, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The permissions RequireAsync granted during this request; read by the API's drift check.</summary>

@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { BoardRole } from "./users";
 
 export type ColumnCategory = "Backlog" | "Unstarted" | "Started" | "Done";
 
@@ -33,6 +34,28 @@ export interface Board extends BoardSummary {
   /** What the signed-in user may do here: for showing actions only, the server checks each one. */
   permissions: BoardPermission[];
 }
+
+export interface BoardMember {
+  userId: string;
+  displayName: string;
+  email: string;
+  role: BoardRole;
+  isDisabled: boolean;
+  addedAt: string;
+}
+
+/** Board settings → Members. Adding someone goes through inviteService.inviteToBoard. */
+export const boardMemberService = {
+  async list(boardId: string): Promise<BoardMember[]> {
+    return (await api.get<BoardMember[]>(`/boards/${boardId}/members`)).data;
+  },
+  async changeRole(boardId: string, userId: string, role: BoardRole): Promise<BoardMember> {
+    return (await api.put<BoardMember>(`/boards/${boardId}/members/${userId}`, { role })).data;
+  },
+  async remove(boardId: string, userId: string): Promise<void> {
+    await api.delete(`/boards/${boardId}/members/${userId}`);
+  },
+};
 
 export const boardService = {
   async list(): Promise<BoardSummary[]> {

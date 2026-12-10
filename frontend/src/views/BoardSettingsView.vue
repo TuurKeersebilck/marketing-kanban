@@ -22,6 +22,8 @@ import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
+import BoardMembersSection from "@/components/boards/BoardMembersSection.vue";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { boardService, isValidPrefix } from "@/services/boards";
 
 const route = useRoute();
@@ -91,6 +93,15 @@ async function saveGeneral() {
   }
 }
 
+const workspace = useWorkspaceStore();
+
+/** After stepping down or leaving: reload what this user may still do, or go home if the board is gone for them. */
+async function onSelfChanged() {
+  await workspace.loadBoards();
+  if (workspace.boardByPrefix(prefixParam.value)) await load();
+  else await router.push("/");
+}
+
 async function onArchive() {
   const b = board.value;
   confirmArchive.value = false;
@@ -115,7 +126,7 @@ async function onArchive() {
       </RouterLink>
 
       <EmptyState
-        v-if="!can('BoardManage') && !can('BoardArchive')"
+        v-if="!can('BoardManage') && !can('BoardManageMembers') && !can('BoardArchive')"
         :icon="Lock"
         title="Read-only"
         :description="board.isArchived ? 'This board is archived.' : 'Only board admins can change this board.'"
@@ -163,6 +174,14 @@ async function onArchive() {
           </div>
         </div>
       </section>
+
+      <BoardMembersSection
+        v-if="can('BoardManageMembers')"
+        :key="board.id"
+        :board-id="board.id"
+        :board-name="board.name"
+        @self-changed="onSelfChanged"
+      />
 
       <section
         v-if="can('BoardArchive') && !board.isArchived"
