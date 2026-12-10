@@ -55,6 +55,7 @@ public static class EndpointInventory
             {
                 string.IsNullOrWhiteSpace(a.Policy) ? null : $"Policy:{a.Policy}",
                 string.IsNullOrWhiteSpace(a.Roles) ? null : $"Roles:{a.Roles}",
+                string.IsNullOrWhiteSpace(a.AuthenticationSchemes) ? null : $"Schemes:{a.AuthenticationSchemes}",
             })
             .OfType<string>()
             .Distinct()
