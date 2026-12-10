@@ -23,7 +23,9 @@ public sealed class AuthController(AuthService auth) : ApiControllerBase
     public async Task<ActionResult<MeDto>> Login(LoginRequest request, CancellationToken ct)
     {
         var signedIn = await auth.LoginAsync(request.Email!, request.Password!, ct);
-        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn));
+        // Persistent: the cookie outlives a browser restart for its sliding 14 days, like the session row.
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn),
+            new AuthenticationProperties { IsPersistent = true });
 
         // The new cookie only arrives with the next request; read the profile for this user directly.
         HttpContext.User = AuthCookie.Principal(signedIn);

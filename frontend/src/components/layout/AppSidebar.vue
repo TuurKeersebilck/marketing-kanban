@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { KanbanSquare, Laptop, LogOut, Moon, Settings, Sun } from "@lucide/vue";
 import {
   Sidebar,
@@ -31,13 +31,13 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import WorkspaceLogo from "./WorkspaceLogo.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
+import { browser, loginUrl } from "@/router/guards";
 import { useTheme, type ThemePreference } from "@/composables/useTheme";
 
 const workspace = useWorkspaceStore();
 const { name, logoUrl, boards, boardsLoading } = storeToRefs(workspace);
 const { preference, setTheme } = useTheme();
 const route = useRoute();
-const router = useRouter();
 const auth = useAuthStore();
 
 const initials = computed(() => {
@@ -45,9 +45,15 @@ const initials = computed(() => {
   return (words.length > 1 ? words[0]![0]! + words[words.length - 1]![0]! : (words[0] ?? "?").slice(0, 2)).toUpperCase();
 });
 
+/** Always ends on the login page, also when the logout request fails (the store is cleared anyway). */
 async function signOut() {
-  await auth.logout();
-  await router.push({ name: "login" });
+  try {
+    await auth.logout();
+  } catch {
+    // Signed out locally; the server session expires on its own.
+  } finally {
+    browser.assign(loginUrl());
+  }
 }
 
 const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);

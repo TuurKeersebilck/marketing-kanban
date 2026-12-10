@@ -89,10 +89,18 @@ try
 
     if (app.Configuration.GetValue("BOOTSTRAP_ADMIN", true))
     {
-        using var scope = app.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AdminBootstrapper>().RunAsync(
-            app.Configuration["ADMIN_EMAIL"], app.Configuration["ADMIN_PASSWORD"], app.Configuration["ADMIN_NAME"],
-            CancellationToken.None);
+        // A bad ADMIN_* value is logged, not fatal: a crash loop would take the whole app down.
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AdminBootstrapper>().RunAsync(
+                app.Configuration["ADMIN_EMAIL"], app.Configuration["ADMIN_PASSWORD"], app.Configuration["ADMIN_NAME"],
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Could not create the first Workspace Admin; fix ADMIN_EMAIL/ADMIN_PASSWORD and restart");
+        }
     }
 
     app.UseForwardedHeaders();

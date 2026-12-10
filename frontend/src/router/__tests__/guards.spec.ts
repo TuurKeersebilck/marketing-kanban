@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { routes } from "@/router";
-import { installAuthGuard, safeRedirect } from "@/router/guards";
+import { browser, installAuthGuard, loginUrl, safeRedirect } from "@/router/guards";
 import { authService } from "@/services/auth";
 import { api, resetUnauthorizedHandler } from "@/services/api";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
@@ -56,7 +56,8 @@ describe("auth guard", () => {
     expect(authService.me).toHaveBeenCalledTimes(1);
   });
 
-  it("a 401 from any API call signs out and goes to login", async () => {
+  it("a 401 from any API call signs out and reloads into login", async () => {
+    const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
     await router.push("/settings");
@@ -66,10 +67,14 @@ describe("auth guard", () => {
       }));
 
     await api.get("/boards").catch(() => {});
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("login"));
 
     expect(useAuthStore().user).toBeNull();
-    expect(router.currentRoute.value.query.redirect).toBe("/settings");
+    expect(assign).toHaveBeenCalledWith("/login?redirect=%2Fsettings");
+  });
+
+  it("loginUrl leaves out the home page", () => {
+    expect(loginUrl("/")).toBe("/login");
+    expect(loginUrl()).toBe("/login");
   });
 });
 

@@ -12,6 +12,21 @@ export function safeRedirect(value: unknown): string {
     : "/";
 }
 
+/**
+ * Full page loads, not router pushes: they drop every store, so nothing of the previous user
+ * (boards, permissions) survives into the next sign-in on the same tab. An object so tests can spy on it.
+ */
+export const browser = {
+  assign(url: string) {
+    window.location.assign(url);
+  },
+};
+
+/** The login URL, remembering where the user was unless that is the home page. */
+export function loginUrl(returnTo?: string): string {
+  return returnTo && returnTo !== "/" ? `/login?redirect=${encodeURIComponent(returnTo)}` : "/login";
+}
+
 /** Sends signed-out users to /login (remembering where they were going), and signed-in users away from it. */
 export function installAuthGuard(router: Router) {
   router.beforeEach(async (to) => {
@@ -23,11 +38,10 @@ export function installAuthGuard(router: Router) {
     return { name: "login", query: to.fullPath === "/" ? {} : { redirect: to.fullPath } };
   });
 
-  // An expired or ended session on any API call: forget the user and go to the login page.
+  // An expired or ended session on any API call: forget the user and reload into the login page.
   setUnauthorizedHandler(() => {
     useAuthStore().clear();
     const current = router.currentRoute.value;
-    if (current.name !== "login")
-      void router.push({ name: "login", query: current.fullPath === "/" ? {} : { redirect: current.fullPath } });
+    if (current.name !== "login") browser.assign(loginUrl(current.fullPath));
   });
 }
