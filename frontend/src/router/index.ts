@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import { installAuthGuard } from "./guards";
+import { APP_NAME } from "./title";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -38,12 +39,25 @@ export const routes: RouteRecordRaw[] = [
       { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
       { path: "settings", name: "settings", component: () => import("@/views/SettingsView.vue"), meta: { title: "Settings" } },
       { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
+      { path: "b/:prefix", name: "board", component: () => import("@/views/BoardView.vue"), meta: { title: "Board" } },
+      {
+        path: "b/:prefix/settings",
+        name: "board-settings",
+        component: () => import("@/views/BoardSettingsView.vue"),
+        meta: { title: "Board settings" },
+      },
+      {
+        path: "boards/archived",
+        name: "archived-boards",
+        component: () => import("@/views/ArchivedBoardsView.vue"),
+        meta: { title: "Archived boards" },
+      },
       { path: ":pathMatch(.*)*", name: "not-found", component: () => import("@/views/NotFoundView.vue"), meta: { title: "Not found" } },
     ],
   },
 ];
 
-export const APP_NAME = "Marketing Kanban";
+export { APP_NAME };
 
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(), routes });

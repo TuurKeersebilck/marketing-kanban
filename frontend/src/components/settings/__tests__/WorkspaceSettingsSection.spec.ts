@@ -66,6 +66,29 @@ describe("WorkspaceSettingsSection", () => {
     wrapper.unmount();
   });
 
+  it("keeps a name typed while a save is on its way, and saves it next", async () => {
+    let resolveFirst!: (v: typeof current) => void;
+    vi.mocked(workspaceService.update)
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce({ ...current, name: "Acme Marketing Team" });
+    const wrapper = await mountSection();
+    const input = wrapper.get("[data-testid=workspace-name-input]");
+
+    await input.setValue("Acme Marketing");
+    await flushPromises();
+    await input.trigger("blur");
+    await input.setValue("Acme Marketing Team"); // typed while the first save is in flight
+    await flushPromises();
+    await input.trigger("blur");
+    resolveFirst({ ...current, name: "Acme Marketing" });
+    await flushPromises();
+
+    expect((input.element as HTMLInputElement).value).toBe("Acme Marketing Team");
+    expect(workspaceService.update).toHaveBeenNthCalledWith(2, "Acme Marketing Team", "Europe/Brussels");
+    expect(useWorkspaceStore().name).toBe("Acme Marketing Team");
+    wrapper.unmount();
+  });
+
   it("doesn't save an empty or unchanged name", async () => {
     const wrapper = await mountSection();
     const input = wrapper.get("[data-testid=workspace-name-input]");

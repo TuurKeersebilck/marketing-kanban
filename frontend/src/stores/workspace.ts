@@ -1,22 +1,21 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { workspaceService, type WorkspaceInfo } from "@/services/workspace";
+import { boardService, type BoardSummary } from "@/services/boards";
 
-export interface BoardSummary {
-  id: string;
-  name: string;
-  prefix: string;
-}
+export type { BoardSummary } from "@/services/boards";
 
-/**
- * Workspace branding (also before signing in) and the boards the user can access, as shown in
- * the sidebar. Boards are placeholder data until boards (#12) exist.
- */
+/** Workspace branding (also before signing in) and the boards the user can see, for the sidebar. */
 export const useWorkspaceStore = defineStore("workspace", () => {
   const name = ref("Marketing Kanban");
   const logoUrl = ref<string | null>(null);
-  const boards = ref<BoardSummary[]>([]);
+  /** Every board the user can see, archived ones included. */
+  const allBoards = ref<BoardSummary[]>([]);
   const boardsLoading = ref(false);
+  const boardsLoaded = ref(false);
+
+  const boards = computed(() => allBoards.value.filter((b) => !b.isArchived));
+  const archivedBoards = computed(() => allBoards.value.filter((b) => b.isArchived));
 
   /** Never throws: on failure the default name stays, which is fine for branding. */
   async function loadInfo() {
@@ -32,5 +31,30 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     logoUrl.value = info.logoUrl;
   }
 
-  return { name, logoUrl, boards, boardsLoading, loadInfo, setInfo };
+  /** Never throws: the sidebar shows what it has. */
+  async function loadBoards() {
+    boardsLoading.value = true;
+    try {
+      allBoards.value = await boardService.list();
+      boardsLoaded.value = true;
+    } catch {
+      // Keep the current list.
+    } finally {
+      boardsLoading.value = false;
+    }
+  }
+
+  /** After a create, rename, archive or restore: keeps the sidebar in step without a reload. */
+  function upsertBoard(board: BoardSummary) {
+    const summary = { id: board.id, name: board.name, prefix: board.prefix, isArchived: board.isArchived };
+    const rest = allBoards.value.filter((b) => b.id !== board.id);
+    allBoards.value = [...rest, summary].sort((a, b) => a.name.localeCompare(b.name) || a.prefix.localeCompare(b.prefix));
+  }
+
+  const boardByPrefix = (prefix: string) => allBoards.value.find((b) => b.prefix === prefix.toUpperCase());
+
+  return {
+    name, logoUrl, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded,
+    loadInfo, setInfo, loadBoards, upsertBoard, boardByPrefix,
+  };
 });

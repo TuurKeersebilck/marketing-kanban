@@ -30,6 +30,12 @@ public interface IAccessService
     Task<bool> HasAsync(Permission permission, Guid? boardId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Every board permission the caller has on this board, read fresh (not from the request cache),
+    /// so it is right after an archive or restore in the same request. For showing actions only.
+    /// </summary>
+    Task<IReadOnlyList<Permission>> BoardPermissionsAsync(Guid boardId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The boards the caller can see (BoardView), archived ones included, as a query to compose
     /// further. Every board list starts here.
     /// </summary>

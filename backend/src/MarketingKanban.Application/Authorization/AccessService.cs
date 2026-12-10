@@ -58,6 +58,20 @@ public sealed class AccessService(IAppDbContext db, ICurrentUser currentUser) : 
         return board is not null && RolePermissions.Grants(caller.Role, board.Role, permission, board.Archived);
     }
 
+    public async Task<IReadOnlyList<Permission>> BoardPermissionsAsync(Guid boardId, CancellationToken cancellationToken = default)
+    {
+        var caller = await LoadCallerAsync(cancellationToken);
+        if (caller is null)
+            return [];
+        _boards.Remove(boardId);
+        var board = await LoadBoardAsync(caller, boardId, cancellationToken);
+        if (board is null)
+            return [];
+        return Enum.GetValues<Permission>()
+            .Where(p => p.Scope() == PermissionScope.Board && RolePermissions.Grants(caller.Role, board.Role, p, board.Archived))
+            .ToList();
+    }
+
     public async Task<IQueryable<Board>> VisibleBoardsAsync(CancellationToken cancellationToken = default)
     {
         var caller = await RequireCallerAsync(cancellationToken);

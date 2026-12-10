@@ -9,6 +9,14 @@ import { authService } from "@/services/auth";
 import { useAuthStore } from "@/stores/auth";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
+vi.mock("@/services/boards", async (orig) => ({
+  ...(await orig<typeof import("@/services/boards")>()),
+  boardService: { list: vi.fn(() => Promise.resolve([])) },
+}));
+vi.mock("@/services/workspace", async (orig) => ({
+  ...(await orig<typeof import("@/services/workspace")>()),
+  workspaceService: { info: vi.fn(() => Promise.resolve({ name: "Marketing Kanban", logoUrl: null })) },
+}));
 
 const me = { id: "1", email: "ann@example.test", displayName: "Ann Smith", workspaceRole: "Member" as const, workspacePermissions: [] };
 

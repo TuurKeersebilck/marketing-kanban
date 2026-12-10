@@ -6,6 +6,15 @@ import App from "@/App.vue";
 import { routes } from "@/router";
 import { useWorkspaceStore } from "@/stores/workspace";
 
+vi.mock("@/services/boards", async (orig) => ({
+  ...(await orig<typeof import("@/services/boards")>()),
+  boardService: { list: vi.fn().mockResolvedValue([]) },
+}));
+vi.mock("@/services/workspace", async (orig) => ({
+  ...(await orig<typeof import("@/services/workspace")>()),
+  workspaceService: { info: vi.fn().mockResolvedValue({ name: "Marketing Kanban", logoUrl: null }) },
+}));
+
 async function mountAt(path: string) {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -33,7 +42,7 @@ describe("app shell", () => {
 
   it("lists boards from the store instead of the empty state", async () => {
     const { wrapper } = await mountAt("/");
-    useWorkspaceStore().boards = [{ id: "1", name: "Social Media", prefix: "SOC" }];
+    useWorkspaceStore().allBoards = [{ id: "1", name: "Social Media", prefix: "SOC", isArchived: false }];
     await flushPromises();
 
     expect(wrapper.text()).toContain("Social Media");

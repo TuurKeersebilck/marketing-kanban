@@ -34,9 +34,10 @@ async function load() {
 onMounted(load);
 
 /** Keeps the sidebar and login page in step with what the server now has. */
-function apply(result: WorkspaceSettings) {
+function apply(result: WorkspaceSettings, sentName?: string) {
   settings.value = result;
-  name.value = result.name;
+  // Don't overwrite a name typed while this request was on its way.
+  if (sentName === undefined || name.value.trim() === sentName) name.value = result.name;
   workspace.setInfo(result);
 }
 
@@ -47,27 +48,43 @@ const nameError = computed(() => {
 });
 
 /**
- * Fields save themselves: the name on blur or Enter, the timezone when picked. One save at a time:
- * each sends both fields from `settings`, which is stale until the previous answer arrives.
+ * Fields save themselves: the name on blur or Enter, the timezone when picked. One save at a time,
+ * because each sends both fields from `settings`, which is stale until the previous answer arrives.
+ * The name stays editable meanwhile; a name changed during a save is saved right after it.
  */
+let saveNameAgain = false;
 async function saveName() {
-  if (saving.value || !settings.value || nameError.value || name.value.trim() === settings.value.name) return;
-  const result = await save(name.value.trim(), settings.value.timeZone);
+  if (!settings.value || nameError.value || name.value.trim() === settings.value.name) return;
+  if (saving.value) {
+    saveNameAgain = true;
+    return;
+  }
+  const sent = name.value.trim();
+  const result = await save(sent, settings.value.timeZone);
   if (result) {
-    apply(result);
+    apply(result, sent);
     toast.success("Workspace name saved");
   }
+  await flushQueuedName();
+}
+
+async function flushQueuedName() {
+  if (!saveNameAgain) return;
+  saveNameAgain = false;
+  await saveName();
 }
 
 async function saveTimeZone(timeZone: string) {
   if (saving.value || !settings.value || timeZone === settings.value.timeZone) return;
-  const result = await save(settings.value.name, timeZone);
+  const sentName = settings.value.name;
+  const result = await save(sentName, timeZone);
   if (result) {
-    apply(result);
+    apply(result, sentName);
     toast.success(`Timezone set to ${timeZone.replaceAll("_", " ")}`);
   } else if (saveError.value) {
     toast.error(saveError.value.fieldErrors.timeZone?.[0] ?? saveError.value.message);
   }
+  await flushQueuedName();
 }
 
 async function onFile(event: Event) {
@@ -116,7 +133,6 @@ async function onRemoveLogo() {
             v-model="name"
             maxlength="100"
             class="sm:w-72"
-            :disabled="saving"
             :aria-invalid="!!nameError"
             data-testid="workspace-name-input"
             @blur="saveName"

@@ -36,7 +36,13 @@ public class AuthorizationContractTests
         ["POST /api/auth/forgot-password"] = Anonymous,
         // Proof is the emailed one-hour token. Rate-limited per IP.
         ["POST /api/auth/reset-password"] = Anonymous,
+        ["GET /api/boards"] = EndpointInventory.Authenticated,
+        ["POST /api/boards"] = Requires(Permission.BoardCreate),
+        ["GET /api/boards/{boardId:guid}"] = Requires(Permission.BoardView),
+        ["PUT /api/boards/{boardId:guid}"] = Requires(Permission.BoardManage),
+        ["POST /api/boards/{boardId:guid}/archive"] = Requires(Permission.BoardArchive),
         ["POST /api/boards/{boardId:guid}/invites"] = Requires(Permission.BoardInvite),
+        ["POST /api/boards/{boardId:guid}/restore"] = Requires(Permission.BoardArchive),
         ["POST /api/invites"] = Requires(Permission.WorkspaceManageUsers),
         // Proof is the emailed seven-day invite token. Rate-limited per IP.
         ["POST /api/invites/accept"] = Anonymous,
