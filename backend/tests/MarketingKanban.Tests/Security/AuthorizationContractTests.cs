@@ -1,6 +1,7 @@
-using MarketingKanban.Tests.Api;
+using MarketingKanban.Api.Controllers;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Tests.Security;
@@ -11,6 +12,8 @@ namespace MarketingKanban.Tests.Security;
 /// decision, never inherited by accident from the controller an action was pasted into.
 /// Board-level permissions are checked in services; when the permission model (#6) adds endpoint
 /// metadata for them, the Access strings here gain the permission names.
+/// The inventory reads per-endpoint metadata only: if auth (#7) adds a global FallbackPolicy or
+/// RequireAuthorization() on MapControllers, teach EndpointInventory.AccessOf about it first.
 /// </summary>
 public class AuthorizationContractTests
 {
@@ -57,13 +60,13 @@ public class AuthorizationContractTests
     [Fact]
     public void An_unprotected_new_endpoint_is_caught()
     {
-        // The test-only controller in ApiPipelineTests has no [Authorize]/[AllowAnonymous]:
-        // exactly the mistake these tests exist to catch.
+        // UnprotectedTestController has no [Authorize]/[AllowAnonymous]: exactly the mistake
+        // these tests exist to catch.
         using var factory = new FactoryWithTestController();
 
         var inventory = EndpointInventory.Read(factory);
 
-        var testEndpoint = Assert.Single(inventory, e => e.Route == "GET /api/pipeline-test/missing");
+        var testEndpoint = Assert.Single(inventory, e => e.Route == "GET /api/contract-test/unprotected");
         Assert.Equal(EndpointInventory.Undeclared, testEndpoint.Access);
         Assert.DoesNotContain(testEndpoint.Route, Contract.Keys);
     }
@@ -74,7 +77,15 @@ public class AuthorizationContractTests
         {
             base.ConfigureWebHost(builder);
             builder.ConfigureServices(services =>
-                services.AddControllers().AddApplicationPart(typeof(PipelineTestController).Assembly));
+                services.AddControllers().AddApplicationPart(typeof(UnprotectedTestController).Assembly));
         }
     }
+}
+
+/// <summary>Deliberately declares no access: the contract tests must flag it.</summary>
+[Route("api/contract-test")]
+public sealed class UnprotectedTestController : ApiControllerBase
+{
+    [HttpGet("unprotected")]
+    public IActionResult Unprotected() => NoContent();
 }

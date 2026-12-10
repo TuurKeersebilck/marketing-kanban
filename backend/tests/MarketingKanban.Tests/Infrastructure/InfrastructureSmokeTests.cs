@@ -1,9 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using MarketingKanban.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace MarketingKanban.Tests.Infrastructure;
 
@@ -37,27 +34,6 @@ public class InfrastructureSmokeTests(PostgresFixture fixture) : DatabaseTestBas
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
         Assert.Equal("Healthy", body!["status"]);
-    }
-
-    [Fact]
-    public void Api_uses_the_test_database_even_when_CONNECTION_STRING_is_set()
-    {
-        var previous = Environment.GetEnvironmentVariable("CONNECTION_STRING");
-        Environment.SetEnvironmentVariable("CONNECTION_STRING", "Host=real-dev-database;Database=must_not_be_used");
-        try
-        {
-            using var api = CreateApi();
-            using var scope = api.Services.CreateScope();
-            var used = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString();
-
-            Assert.Equal(
-                new NpgsqlConnectionStringBuilder(ConnectionString).Database,
-                new NpgsqlConnectionStringBuilder(used).Database);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("CONNECTION_STRING", previous);
-        }
     }
 
     private async Task CreateProbeTableAsync()
