@@ -23,5 +23,7 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("MIGRATE_ON_STARTUP", "false");
         // Tests create their own users; the bootstrap would also query databases that don't exist.
         builder.UseSetting("BOOTSTRAP_ADMIN", "false");
+        // Tests run outbox passes themselves, deterministically.
+        builder.UseSetting("EMAIL_WORKER_ENABLED", "false");
     }
 }
