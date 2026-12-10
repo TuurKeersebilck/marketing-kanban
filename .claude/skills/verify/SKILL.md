@@ -12,8 +12,8 @@ databases and the `mk-verify` compose project so nothing touches real data.
 
 ```bash
 export PATH=$PATH:~/.dotnet DOTNET_ROOT=~/.dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1
-cd backend && dotnet build && dotnet test          # Docker must be running
-cd frontend && npm run build && npm test           # build includes the vue-tsc type check
+(cd backend && dotnet build && dotnet test)        # Docker must be running
+(cd frontend && npm run build && npm test)         # build includes the vue-tsc type check
 ```
 
 A cached restore hides NuGet vulnerability warnings. Before a PR that touches packages:
@@ -25,16 +25,18 @@ A cached restore hides NuGet vulnerability warnings. Before a PR that touches pa
 docker run -d --rm --name mk-verify-pg -e POSTGRES_PASSWORD=devpass -e POSTGRES_DB=marketing_kanban \
   -p 127.0.0.1:55432:5432 postgres:18-alpine
 until docker exec mk-verify-pg pg_isready -q; do sleep 1; done
-cd backend/src/MarketingKanban.Api
-ASPNETCORE_ENVIRONMENT=Development \
-CONNECTION_STRING="Host=127.0.0.1;Port=55432;Database=marketing_kanban;Username=postgres;Password=devpass" \
-  dotnet run --no-launch-profile --urls http://127.0.0.1:5199 &
-curl -s http://127.0.0.1:5199/api/health
+(cd backend && dotnet build src/MarketingKanban.Api)
+# Run the built dll directly (not `dotnet run`), so the background PID is the API itself.
+(cd backend/src/MarketingKanban.Api && ASPNETCORE_ENVIRONMENT=Development \
+  CONNECTION_STRING="Host=127.0.0.1;Port=55432;Database=marketing_kanban;Username=postgres;Password=devpass" \
+  exec dotnet bin/Debug/net10.0/MarketingKanban.Api.dll --urls http://127.0.0.1:5199) &
+API_PID=$!
+until curl -sf http://127.0.0.1:5199/api/health; do sleep 1; done
 ```
 
 - `--environment` on `dotnet run` does not reach the app: set `ASPNETCORE_ENVIRONMENT` instead
 - Inspect data: `docker exec mk-verify-pg psql -U postgres -d marketing_kanban -c "..."`
-- Stop: kill the background job, `docker stop mk-verify-pg`
+- Stop: `kill $API_PID` (or `pgrep -f "MarketingKanban.Api.dll"` then kill that PID), `docker stop mk-verify-pg`
 
 ## Drive the UI in headless Chromium
 
@@ -60,7 +62,12 @@ E=<scratchpad>/compose.env
 printf 'POSTGRES_PASSWORD=%s\nFRONTEND_PORT=18091\n' "$(openssl rand -hex 16)" > $E
 docker compose -p mk-verify --env-file $E up -d --build
 curl -sI http://127.0.0.1:18091/ ; curl -s http://127.0.0.1:18091/api/health
-docker compose -p mk-verify --env-file $E down -v && rm $E
+```
+
+Always clean up, also when a step failed (the env file holds a generated password):
+
+```bash
+docker compose -p mk-verify --env-file $E down -v; rm -f $E
 ```
 
 - Check security headers on `/`, `/assets/*` and `/api/*` (nginx drops inherited headers per location)

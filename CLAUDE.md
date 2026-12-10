@@ -4,9 +4,9 @@ Guidance for Claude Code in this repository.
 
 ## Read first
 
-Project docs live in the Obsidian vault, not in this repo:
+Project docs live in the Obsidian vault, not in this repo, under `Projects/MarketingKanban/` (on the Pi: `/home/tuurk/ObsidianVaults/Obsidian/`; on other machines the vault is wherever Syncthing puts it, ask if you can't find it). If the vault isn't available, say so instead of guessing at the rules in it.
 
-- `/home/tuurk/ObsidianVaults/Obsidian/Projects/MarketingKanban/ai-context.md`: critical patterns and pitfalls. Read it at the start of every session
+- `ai-context.md`: critical patterns and pitfalls. Read it at the start of every session
 - `MarketingKanban.md` (stack, phases, deployment, gotchas), `business-rules.md` (every domain rule), `security.md`
 - `feature-checklist.md` before every PR, `testing-plan.md` when writing tests, `technical-debt.md` for known tradeoffs
 - Project memory: `memory/MEMORY.md` (tripwires for mistakes we already made once)
