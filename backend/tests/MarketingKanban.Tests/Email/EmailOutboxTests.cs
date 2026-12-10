@@ -49,6 +49,38 @@ public class EmailOutboxTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
     private Task<EmailMessage> Single() => NewContext().EmailMessages.SingleAsync();
 
     [Fact]
+    public async Task Mail_to_a_disabled_account_is_skipped_not_sent()
+    {
+        await TestUsers.AddAsync(Db, "Gone@Example.test", disabled: true);
+        await TestUsers.AddAsync(Db, "here@example.test");
+        // Queued while the account was enabled, or by a feature that forgot to check: either way never sent.
+        await QueueAsync("k1", "gone@example.TEST");
+        await QueueAsync("k2", "here@example.test");
+
+        Assert.Equal(1, await PassAsync());
+
+        Assert.Equal([("here@example.test", "Hello")], _sender.Sent);
+        var skipped = await NewContext().EmailMessages.SingleAsync(m => m.DedupeKey == "k1");
+        Assert.Equal(EmailStatus.Skipped, skipped.Status);
+        Assert.Equal(0, skipped.Attempts);
+        Assert.Equal("", skipped.HtmlBody); // no personal data or tokens kept
+        Assert.Equal("", skipped.TextBody);
+    }
+
+    [Fact]
+    public async Task Skipped_mail_is_deleted_after_the_retention_period()
+    {
+        await TestUsers.AddAsync(Db, "gone@example.test", disabled: true);
+        await QueueAsync("k1", "gone@example.test");
+        await PassAsync();
+
+        _time.Advance(EmailOutboxProcessor.KeepFor + TimeSpan.FromMinutes(1));
+        await PassAsync();
+
+        Assert.False(await NewContext().EmailMessages.AnyAsync());
+    }
+
+    [Fact]
     public async Task Queued_mail_is_sent_on_the_next_pass()
     {
         await QueueAsync("k1");

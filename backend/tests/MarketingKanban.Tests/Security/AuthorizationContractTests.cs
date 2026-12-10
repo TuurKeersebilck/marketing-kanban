@@ -42,6 +42,10 @@ public class AuthorizationContractTests
         ["POST /api/invites/accept"] = Anonymous,
         ["POST /api/invites/lookup"] = Anonymous,
         ["POST /api/settings/email/test"] = Requires(Permission.WorkspaceManageSettings),
+        ["GET /api/users"] = Requires(Permission.WorkspaceManageUsers),
+        ["POST /api/users/{userId:guid}/disable"] = Requires(Permission.WorkspaceManageUsers),
+        ["POST /api/users/{userId:guid}/enable"] = Requires(Permission.WorkspaceManageUsers),
+        ["PUT /api/users/{userId:guid}/role"] = Requires(Permission.WorkspaceManageUsers),
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,
     };

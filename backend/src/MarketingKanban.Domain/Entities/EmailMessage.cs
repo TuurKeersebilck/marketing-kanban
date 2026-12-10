@@ -6,6 +6,8 @@ public enum EmailStatus
     Sent,
     /// <summary>Gave up after the maximum number of attempts.</summary>
     Failed,
+    /// <summary>Not sent because the recipient's account is disabled when it was due.</summary>
+    Skipped,
 }
 
 /// <summary>

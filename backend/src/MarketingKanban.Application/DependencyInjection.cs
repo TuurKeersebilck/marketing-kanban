@@ -2,6 +2,7 @@ using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Email;
 using MarketingKanban.Application.Invites;
+using MarketingKanban.Application.Users;
 using MarketingKanban.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<TestEmailService>();
         services.AddScoped<InviteService>();
         services.AddScoped<PasswordResetService>();
+        services.AddScoped<UserManagementService>();
         return services;
     }
 }

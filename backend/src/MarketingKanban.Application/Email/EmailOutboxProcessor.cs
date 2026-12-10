@@ -1,4 +1,5 @@
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Auth;
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -8,7 +9,8 @@ namespace MarketingKanban.Application.Email;
 /// <summary>
 /// One pass of the outbox worker: send what is due, back off on failure, give up after
 /// <see cref="MaxAttempts"/> (or at once on a <see cref="PermanentEmailFailure"/>), and delete sent
-/// and failed mail after <see cref="KeepFor"/>. A failed message loses its bodies straight away:
+/// and failed mail after <see cref="KeepFor"/>. Mail to a disabled account is never sent, also when it
+/// was queued before the account was disabled: it is marked Skipped. A failed or skipped message loses its bodies straight away:
 /// they can hold personal data and links with tokens. Assumes one API instance.
 /// Delivery is at least once: if the database fails right after the SMTP server accepted a mail,
 /// the row stays Pending and the mail is sent again on a later pass.
@@ -40,7 +42,7 @@ public sealed class EmailOutboxProcessor(
         // Retention first: it must also happen while SMTP isn't configured.
         await db.EmailMessages
             .Where(m => (m.Status == EmailStatus.Sent && m.SentAt < now - KeepFor)
-                        || (m.Status == EmailStatus.Failed && m.CreatedAt < now - KeepFor))
+                        || ((m.Status == EmailStatus.Failed || m.Status == EmailStatus.Skipped) && m.CreatedAt < now - KeepFor))
             .ExecuteDeleteAsync(cancellationToken);
 
         if (!sender.IsConfigured)
@@ -52,9 +54,27 @@ public sealed class EmailOutboxProcessor(
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
 
+        var recipients = due.Select(m => PasswordRules.Normalize(m.To)).Distinct().ToList();
+        var disabled = (await db.Users.AsNoTracking()
+                .Where(u => u.IsDisabled && recipients.Contains(u.NormalizedEmail!))
+                .Select(u => u.NormalizedEmail!)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
         var sent = 0;
         foreach (var message in due)
         {
+            if (disabled.Contains(PasswordRules.Normalize(message.To)))
+            {
+                message.Status = EmailStatus.Skipped;
+                message.HtmlBody = "";
+                message.TextBody = "";
+                message.LastError = "The recipient's account is disabled.";
+                logger.LogInformation("Skipped email {EmailId} ({DedupeKey}): recipient is disabled", message.Id, message.DedupeKey);
+                await db.SaveChangesAsync(cancellationToken);
+                continue;
+            }
+
             message.Attempts++;
             try
             {
