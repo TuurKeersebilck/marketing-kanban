@@ -12,6 +12,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
+    <!-- Pinned: Serilog.Settings.Configuration and EF Core Design pull in 11.0.0, which has GHSA-jhxf-6qff-p2jg (high). Drop once they depend on a patched version. -->
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MarketingKanban.Tests" />
