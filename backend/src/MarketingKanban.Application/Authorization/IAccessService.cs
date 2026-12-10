@@ -1,0 +1,41 @@
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+
+namespace MarketingKanban.Application.Authorization;
+
+/// <summary>
+/// The one place that decides whether the current user may do something. Services call this, never
+/// compare role names. Outcomes, in this order:
+/// <list type="bullet">
+/// <item>No signed-in, enabled user: 401 <c>UNAUTHORIZED</c> (same code as the pipeline's bodiless 401).</item>
+/// <item>Board scope, and the board doesn't exist or the caller can't see it: 404 <c>BOARD_NOT_FOUND</c>,
+/// so ids of other boards reveal nothing.</item>
+/// <item>The caller can see the board (or it is a workspace permission) but lacks the permission: 403 <c>FORBIDDEN</c>.</item>
+/// </list>
+/// </summary>
+public interface IAccessService
+{
+    /// <summary>Requires a workspace-scope permission (e.g. BoardCreate).</summary>
+    Task RequireAsync(Permission permission, CancellationToken cancellationToken = default);
+
+    /// <summary>Requires a board-scope permission on <paramref name="boardId"/>.</summary>
+    Task RequireAsync(Permission permission, Guid boardId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether the caller has the permission, for showing or hiding actions. Never throws for a
+    /// missing permission or board. Doesn't count as a check for [RequiresPermission].
+    /// </summary>
+    Task<bool> HasAsync(Permission permission, Guid? boardId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The boards the caller can see (BoardView), archived ones included, as a query to compose
+    /// further. Every board list starts here.
+    /// </summary>
+    Task<IQueryable<Board>> VisibleBoardsAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>The permissions RequireAsync granted during this request; read by the API's drift check.</summary>
+public interface IPermissionAudit
+{
+    IReadOnlyCollection<Permission> Granted { get; }
+}

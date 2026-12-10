@@ -10,6 +10,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Test infrastructure: real Postgres per test via Testcontainers, API test host, authorization contract test (#3)
 - CI on every pull request, Docker images, compose stack and GHCR publishing (#4)
 - Repo conventions: CLAUDE.md, verify skill, this changelog (#5)
+- Permission model: roles map to permissions in one table, one access service decides (401 / 404 for boards you can't see / 403), endpoints declare `[RequiresPermission]` and a filter checks the service really required it; users, boards and board members tables (#6)
 
 ### Security
 - Pin System.Text.Json 11.0.1 (GHSA-jhxf-6qff-p2jg in 11.0.0) (#4)

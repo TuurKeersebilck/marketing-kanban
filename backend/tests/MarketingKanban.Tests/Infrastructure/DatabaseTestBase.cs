@@ -37,9 +37,12 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
     }
 
     /// <summary>The real API over this test's database, for endpoint tests.</summary>
-    protected ApiFactory CreateApi()
+    protected ApiFactory CreateApi() => CreateApi(cs => new ApiFactory(cs));
+
+    /// <summary>A customised API (extra test controllers, test sign-in) over this test's database; disposed with the test.</summary>
+    protected TFactory CreateApi<TFactory>(Func<string, TFactory> create) where TFactory : ApiFactory
     {
-        var factory = new ApiFactory(ConnectionString);
+        var factory = create(ConnectionString);
         _factories.Add(factory);
         return factory;
     }

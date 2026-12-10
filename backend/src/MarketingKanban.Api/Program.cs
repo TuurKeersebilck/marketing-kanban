@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using MarketingKanban.Api.Authorization;
 using MarketingKanban.Api.Configuration;
 using MarketingKanban.Api.Contracts;
 using MarketingKanban.Api.Middleware;
@@ -36,7 +37,7 @@ try
         ?? throw new InvalidOperationException("CONNECTION_STRING must be set (see .env.template).");
 
     builder.Services
-        .AddControllers()
+        .AddControllers(o => o.Filters.Add<PermissionDeclarationFilter>())
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     // Same settings for everything written outside MVC (middleware, minimal endpoints).
     builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -60,6 +61,12 @@ try
     });
 
     builder.Services.AddOpenApi();
+    // The pipeline exists so [Authorize]/[RequiresPermission] endpoints can run; the auth cookie
+    // scheme itself (and with it the default scheme) arrives with login (#7). Permissions are
+    // checked in services through IAccessService, not with authorization policies.
+    builder.Services.AddAuthentication();
+    builder.Services.AddAuthorization();
+
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 
@@ -85,6 +92,9 @@ try
     // Empty 4xx responses under /api (unknown route, wrong method, and later 401/403 from auth)
     // get the standard error shape.
     app.UseStatusCodePages(ctx => ApiStatusCodeResponses.WriteAsync(ctx.HttpContext));
+
+    app.UseAuthentication();
+    app.UseAuthorization();
 
     if (app.Environment.IsDevelopment())
         app.MapOpenApi();
