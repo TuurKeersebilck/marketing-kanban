@@ -27,6 +27,11 @@ public class AuthorizationContractTests
     /// <summary>Every endpoint and its access. Keep sorted by route. Explain each Anonymous entry.</summary>
     private static readonly Dictionary<string, string> Contract = new()
     {
+        // Signing in can't require being signed in. Rate-limited per IP and per email.
+        ["POST /api/auth/login"] = Anonymous,
+        // Idempotent: ends the session if there is one, so an expired cookie can still log out.
+        ["POST /api/auth/logout"] = Anonymous,
+        ["GET /api/auth/me"] = EndpointInventory.Authenticated,
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,
     };

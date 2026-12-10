@@ -5,9 +5,11 @@ using MarketingKanban.Api.Contracts;
 using MarketingKanban.Api.Middleware;
 using MarketingKanban.Api.Services;
 using MarketingKanban.Application;
+using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Infrastructure;
 using MarketingKanban.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
@@ -61,11 +63,14 @@ try
     });
 
     builder.Services.AddOpenApi();
-    // The pipeline exists so [Authorize]/[RequiresPermission] endpoints can run; the auth cookie
-    // scheme itself (and with it the default scheme) arrives with login (#7). Permissions are
-    // checked in services through IAccessService, not with authorization policies.
-    builder.Services.AddAuthentication();
+    // Sign-in is an encrypted, HttpOnly cookie holding the user id and a session id. Every request
+    // checks the session row (AuthCookie.ValidateAsync), so logout and disabling a user take effect
+    // at once. Permissions are checked in services through IAccessService, not with policies.
+    builder.Services
+        .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+        .AddCookie(AuthCookie.Configure);
     builder.Services.AddAuthorization();
+    builder.Services.AddRateLimiter(LoginRateLimit.Configure);
 
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
@@ -82,6 +87,14 @@ try
         scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
     }
 
+    if (app.Configuration.GetValue("BOOTSTRAP_ADMIN", true))
+    {
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AdminBootstrapper>().RunAsync(
+            app.Configuration["ADMIN_EMAIL"], app.Configuration["ADMIN_PASSWORD"], app.Configuration["ADMIN_NAME"],
+            CancellationToken.None);
+    }
+
     app.UseForwardedHeaders();
 
     // Request logging sits outside the exception middleware so it logs the final status code;
@@ -95,6 +108,7 @@ try
 
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseRateLimiter();
 
     if (app.Environment.IsDevelopment())
         app.MapOpenApi();
@@ -107,7 +121,7 @@ try
 
     app.MapControllers();
 
-    app.Run();
+    await app.RunAsync();
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {

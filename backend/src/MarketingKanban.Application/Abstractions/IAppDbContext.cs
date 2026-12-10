@@ -13,6 +13,7 @@ public interface IAppDbContext
     DbSet<User> Users { get; }
     DbSet<Board> Boards { get; }
     DbSet<BoardMember> BoardMembers { get; }
+    DbSet<UserSession> UserSessions { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

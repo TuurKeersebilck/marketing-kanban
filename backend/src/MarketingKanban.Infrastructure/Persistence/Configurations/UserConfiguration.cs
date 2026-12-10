@@ -10,5 +10,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
     {
         builder.Property(u => u.DisplayName).HasMaxLength(100).IsRequired();
         builder.Property(u => u.WorkspaceRole).HasConversion<string>().HasMaxLength(20);
+        // Identity's EmailIndex, made unique: one account per email (invites rely on it).
+        builder.HasIndex(u => u.NormalizedEmail).HasDatabaseName("EmailIndex").IsUnique();
     }
 }

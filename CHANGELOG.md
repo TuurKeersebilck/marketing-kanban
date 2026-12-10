@@ -11,6 +11,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - CI on every pull request, Docker images, compose stack and GHCR publishing (#4)
 - Repo conventions: CLAUDE.md, verify skill, this changelog (#5)
 - Permission model: roles map to permissions in one table, one access service decides (401 / 404 for boards you can't see / 403), endpoints declare `[RequiresPermission]` and a filter checks the service really required it; users, boards and board members tables (#6)
+- Sign in and out: encrypted HttpOnly session cookie backed by a sessions table (logout and disabling a user end sessions at once), login rate-limited per IP and per email, first Workspace Admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD`, login page, route guards and sign-out in the profile menu (#7)
 
 ### Security
 - Pin System.Text.Json 11.0.1 (GHSA-jhxf-6qff-p2jg in 11.0.0) (#4)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { useRoute } from "vue-router";
+import { computed } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { KanbanSquare, Laptop, LogOut, Moon, Settings, Sun } from "@lucide/vue";
 import {
   Sidebar,
@@ -29,12 +30,25 @@ import {
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import WorkspaceLogo from "./WorkspaceLogo.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useAuthStore } from "@/stores/auth";
 import { useTheme, type ThemePreference } from "@/composables/useTheme";
 
 const workspace = useWorkspaceStore();
 const { name, logoUrl, boards, boardsLoading } = storeToRefs(workspace);
 const { preference, setTheme } = useTheme();
 const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+
+const initials = computed(() => {
+  const words = (auth.user?.displayName ?? "").trim().split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words[0]![0]! + words[words.length - 1]![0]! : (words[0] ?? "?").slice(0, 2)).toUpperCase();
+});
+
+async function signOut() {
+  await auth.logout();
+  await router.push({ name: "login" });
+}
 
 const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
 </script>
@@ -99,9 +113,12 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton size="lg" tooltip="Your profile" data-testid="profile-menu">
                 <Avatar class="size-8 rounded-md">
-                  <AvatarFallback class="rounded-md text-xs">?</AvatarFallback>
+                  <AvatarFallback class="rounded-md text-xs">{{ initials }}</AvatarFallback>
                 </Avatar>
-                <span class="truncate text-sm">Your profile</span>
+                <div class="grid min-w-0 text-left leading-tight">
+                  <span class="truncate text-sm font-medium">{{ auth.user?.displayName ?? "Your profile" }}</span>
+                  <span class="truncate text-xs text-muted-foreground">{{ auth.user?.email }}</span>
+                </div>
               </SidebarMenuButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start" class="w-56">
@@ -112,8 +129,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
                 <DropdownMenuRadioItem value="system"><Laptop class="size-4" /> System</DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
-              <!-- Sign out arrives with authentication (#7). -->
-              <DropdownMenuItem disabled><LogOut class="size-4" /> Sign out</DropdownMenuItem>
+              <DropdownMenuItem data-testid="sign-out" @select="signOut"><LogOut class="size-4" /> Sign out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </SidebarMenuItem>
