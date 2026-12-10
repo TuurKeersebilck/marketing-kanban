@@ -46,9 +46,12 @@ const nameError = computed(() => {
   return saveError.value?.fieldErrors.name?.[0] ?? null;
 });
 
-/** Fields save themselves: the name on blur or Enter, the timezone when picked. */
+/**
+ * Fields save themselves: the name on blur or Enter, the timezone when picked. One save at a time:
+ * each sends both fields from `settings`, which is stale until the previous answer arrives.
+ */
 async function saveName() {
-  if (!settings.value || nameError.value || name.value.trim() === settings.value.name) return;
+  if (saving.value || !settings.value || nameError.value || name.value.trim() === settings.value.name) return;
   const result = await save(name.value.trim(), settings.value.timeZone);
   if (result) {
     apply(result);
@@ -57,7 +60,7 @@ async function saveName() {
 }
 
 async function saveTimeZone(timeZone: string) {
-  if (!settings.value || timeZone === settings.value.timeZone) return;
+  if (saving.value || !settings.value || timeZone === settings.value.timeZone) return;
   const result = await save(settings.value.name, timeZone);
   if (result) {
     apply(result);
@@ -113,6 +116,7 @@ async function onRemoveLogo() {
             v-model="name"
             maxlength="100"
             class="sm:w-72"
+            :disabled="saving"
             :aria-invalid="!!nameError"
             data-testid="workspace-name-input"
             @blur="saveName"

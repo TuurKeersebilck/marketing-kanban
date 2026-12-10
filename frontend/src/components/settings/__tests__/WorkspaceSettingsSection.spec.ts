@@ -49,6 +49,23 @@ describe("WorkspaceSettingsSection", () => {
     wrapper.unmount();
   });
 
+  it("saves once when Enter is followed by blur", async () => {
+    let resolve!: (v: typeof current) => void;
+    vi.mocked(workspaceService.update).mockReturnValue(new Promise((r) => (resolve = r)));
+    const wrapper = await mountSection();
+
+    const input = wrapper.get("[data-testid=workspace-name-input]");
+    await input.setValue("Acme Marketing");
+    await flushPromises();
+    await input.trigger("keydown", { key: "Enter" });
+    await input.trigger("blur");
+    resolve({ ...current, name: "Acme Marketing" });
+    await flushPromises();
+
+    expect(workspaceService.update).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it("doesn't save an empty or unchanged name", async () => {
     const wrapper = await mountSection();
     const input = wrapper.get("[data-testid=workspace-name-input]");
