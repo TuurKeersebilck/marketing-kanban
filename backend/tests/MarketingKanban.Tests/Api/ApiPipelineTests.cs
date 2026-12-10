@@ -82,6 +82,21 @@ public class ApiPipelineTests(ApiPipelineTests.Factory factory) : IClassFixture<
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
+    [Fact]
+    public async Task Client_ip_is_taken_exactly_three_proxy_hops_back_so_it_cannot_be_spoofed()
+    {
+        // What the API receives through Cloudflare -> host nginx -> frontend nginx, from a client
+        // that sent its own forged X-Forwarded-For: forged, real client, Cloudflare edge, host nginx.
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/pipeline-test/client");
+        request.Headers.Add("X-Forwarded-For", "6.6.6.6, 203.0.113.7, 198.51.100.1, 172.18.0.1");
+        request.Headers.Add("X-Forwarded-Proto", "https");
+
+        var body = await ReadJson(await _client.SendAsync(request));
+
+        Assert.Equal("203.0.113.7", body.GetProperty("ip").GetString());
+        Assert.Equal("https", body.GetProperty("scheme").GetString());
+    }
+
     private static async Task<JsonElement> ReadJson(HttpResponseMessage response)
     {
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -104,6 +119,13 @@ public sealed class PipelineTestController : ApiControllerBase
 {
     [HttpGet("missing")]
     public IActionResult Missing() => throw new NotFoundException("TICKET_NOT_FOUND", "Ticket not found.");
+
+    [HttpGet("client")]
+    public IActionResult Client() => Ok(new
+    {
+        ip = HttpContext.Connection.RemoteIpAddress?.ToString(),
+        scheme = HttpContext.Request.Scheme,
+    });
 
     [HttpPost("validate")]
     public IActionResult Validate(ValidateRequest request) => NoContent();
