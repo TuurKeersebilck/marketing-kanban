@@ -1,0 +1,131 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { Loader2 } from "@lucide/vue";
+import AuthCard from "@/components/auth/AuthCard.vue";
+import LoadingState from "@/components/common/LoadingState.vue";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useApiCall } from "@/composables/useApiCall";
+import { useLinkToken } from "@/composables/useLinkToken";
+import { inviteService } from "@/services/invites";
+import { browser } from "@/router/guards";
+
+const token = useLinkToken();
+
+const { execute: lookup, loading: looking, error: lookupError } = useApiCall((t: string) => inviteService.lookup(t));
+const details = ref<Awaited<ReturnType<typeof inviteService.lookup>> | null>(null);
+onMounted(async () => {
+  if (token) details.value = (await lookup(token)) ?? null;
+});
+
+const name = ref("");
+const password = ref("");
+const confirm = ref("");
+const touched = ref(false);
+
+const nameError = computed(() => (touched.value && !name.value.trim() ? "Enter your name." : null));
+const passwordError = computed(() =>
+  touched.value && password.value.length < 10 ? "Use at least 10 characters." : null,
+);
+const confirmError = computed(() =>
+  touched.value && confirm.value !== password.value ? "The passwords don't match." : null,
+);
+
+const {
+  execute: accept,
+  loading: accepting,
+  error,
+} = useApiCall((n: string, p: string) => inviteService.accept(token, n, p));
+
+async function submit() {
+  touched.value = true;
+  if (nameError.value || passwordError.value || confirmError.value || accepting.value) return;
+  // A full page load: the app starts fresh as the new user.
+  if (await accept(name.value.trim(), password.value)) browser.assign("/");
+}
+
+const fieldError = (field: string) => error.value?.fieldErrors[field]?.[0] ?? null;
+const formError = computed(() =>
+  error.value && Object.keys(error.value.fieldErrors).length === 0 ? error.value.message : null,
+);
+</script>
+
+<template>
+  <AuthCard title="Join your team" :subtitle="details ? `${details.email}` : undefined">
+    <LoadingState v-if="looking" />
+
+    <div
+      v-else-if="!token || lookupError || !details"
+      class="flex flex-col gap-4 text-center"
+      data-testid="invite-invalid"
+    >
+      <p class="text-sm text-muted-foreground">
+        {{ lookupError?.message ?? "This invitation link is incomplete. Open it again from the email." }}
+      </p>
+      <Button variant="outline" as-child><RouterLink to="/login">Go to sign in</RouterLink></Button>
+    </div>
+
+    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+      <p class="text-center text-sm text-muted-foreground" data-testid="invite-boards">
+        <template v-if="details.boards.length">You'll get access to {{ details.boards.join(", ") }}.</template>
+        <template v-else>Choose your name and a password to get started.</template>
+      </p>
+
+      <p
+        v-if="formError"
+        role="alert"
+        class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      >
+        {{ formError }}
+      </p>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="name" class="text-sm font-medium">Your name</label>
+        <Input
+          id="name"
+          v-model="name"
+          autocomplete="name"
+          autofocus
+          :aria-invalid="!!(nameError || fieldError('displayName'))"
+        />
+        <p v-if="nameError || fieldError('displayName')" class="text-xs text-destructive">
+          {{ nameError ?? fieldError("displayName") }}
+        </p>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="password" class="text-sm font-medium">Password</label>
+        <Input
+          id="password"
+          v-model="password"
+          type="password"
+          autocomplete="new-password"
+          :aria-invalid="!!(passwordError || fieldError('password'))"
+        />
+        <p v-if="passwordError || fieldError('password')" class="text-xs text-destructive">
+          {{ passwordError ?? fieldError("password") }}
+        </p>
+        <p v-else class="text-xs text-muted-foreground">At least 10 characters. A short sentence works well.</p>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="confirm" class="text-sm font-medium">Repeat password</label>
+        <Input
+          id="confirm"
+          v-model="confirm"
+          type="password"
+          autocomplete="new-password"
+          :aria-invalid="!!confirmError"
+        />
+        <p v-if="confirmError" class="text-xs text-destructive">
+          {{ confirmError }}
+        </p>
+      </div>
+
+      <Button type="submit" class="mt-2 w-full" :disabled="accepting" data-testid="accept-submit">
+        <Loader2 v-if="accepting" class="size-4 animate-spin" />
+        Create account
+      </Button>
+    </form>
+  </AuthCard>
+</template>

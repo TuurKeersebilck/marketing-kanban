@@ -5,14 +5,14 @@ import { storeToRefs } from "pinia";
 import { Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import WorkspaceLogo from "@/components/layout/WorkspaceLogo.vue";
+import AuthCard from "@/components/auth/AuthCard.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useApiCall } from "@/composables/useApiCall";
 import { safeRedirect } from "@/router/guards";
 
 const auth = useAuthStore();
-const { name, logoUrl } = storeToRefs(useWorkspaceStore());
+const { name } = storeToRefs(useWorkspaceStore());
 const route = useRoute();
 const router = useRouter();
 
@@ -40,64 +40,63 @@ const formError = computed(() =>
 </script>
 
 <template>
-  <main class="flex min-h-svh items-center justify-center bg-muted/40 p-4">
-    <div class="w-full max-w-sm rounded-xl border bg-card p-6 shadow-sm sm:p-8">
-      <div class="mb-6 flex flex-col items-center gap-3 text-center">
-        <WorkspaceLogo :name="name" :logo-url="logoUrl" class="size-10" />
-        <div>
-          <h1 class="text-xl font-semibold tracking-tight">Sign in</h1>
-          <p class="text-sm text-muted-foreground">to {{ name }}</p>
-        </div>
+  <AuthCard title="Sign in" :subtitle="`to ${name}`">
+
+    <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+      <p
+        v-if="formError"
+        role="alert"
+        data-testid="login-error"
+        class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      >
+        {{ formError }}
+      </p>
+
+      <div class="flex flex-col gap-1.5">
+        <label for="email" class="text-sm font-medium">Email</label>
+        <Input
+          id="email"
+          v-model="email"
+          type="email"
+          autocomplete="username"
+          autofocus
+          :aria-invalid="!!(emailError || fieldError('email'))"
+        />
+        <p v-if="emailError || fieldError('email')" class="text-xs text-destructive">
+          {{ emailError ?? fieldError("email") }}
+        </p>
       </div>
 
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-        <p
-          v-if="formError"
-          role="alert"
-          data-testid="login-error"
-          class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {{ formError }}
-        </p>
-
-        <div class="flex flex-col gap-1.5">
-          <label for="email" class="text-sm font-medium">Email</label>
-          <Input
-            id="email"
-            v-model="email"
-            type="email"
-            autocomplete="username"
-            autofocus
-            :aria-invalid="!!(emailError || fieldError('email'))"
-          />
-          <p v-if="emailError || fieldError('email')" class="text-xs text-destructive">
-            {{ emailError ?? fieldError("email") }}
-          </p>
-        </div>
-
-        <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between">
           <label for="password" class="text-sm font-medium">Password</label>
-          <Input
-            id="password"
-            v-model="password"
-            type="password"
-            autocomplete="current-password"
-            :aria-invalid="!!(passwordError || fieldError('password'))"
-          />
-          <p v-if="passwordError || fieldError('password')" class="text-xs text-destructive">
-            {{ passwordError ?? fieldError("password") }}
-          </p>
+          <RouterLink
+            to="/forgot-password"
+            class="text-xs text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Forgot password?
+          </RouterLink>
         </div>
+        <Input
+          id="password"
+          v-model="password"
+          type="password"
+          autocomplete="current-password"
+          :aria-invalid="!!(passwordError || fieldError('password'))"
+        />
+        <p v-if="passwordError || fieldError('password')" class="text-xs text-destructive">
+          {{ passwordError ?? fieldError("password") }}
+        </p>
+      </div>
 
-        <Button type="submit" class="mt-2 w-full" :disabled="loading" data-testid="login-submit">
-          <Loader2 v-if="loading" class="size-4 animate-spin" />
-          Sign in
-        </Button>
-      </form>
+      <Button type="submit" class="mt-2 w-full" :disabled="loading" data-testid="login-submit">
+        <Loader2 v-if="loading" class="size-4 animate-spin" />
+        Sign in
+      </Button>
+    </form>
 
-      <p class="mt-6 text-center text-xs text-muted-foreground">
-        No account? Ask your workspace admin for an invite.
-      </p>
-    </div>
-  </main>
+    <p class="mt-6 text-center text-xs text-muted-foreground">
+      No account? Ask your workspace admin for an invite.
+    </p>
+  </AuthCard>
 </template>

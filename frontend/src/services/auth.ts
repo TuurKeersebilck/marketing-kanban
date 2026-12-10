@@ -19,6 +19,13 @@ export const authService = {
   async logout(): Promise<void> {
     await api.post("/auth/logout");
   },
+  /** Always succeeds: the server never says whether the email has an account. */
+  async forgotPassword(email: string): Promise<void> {
+    await api.post("/auth/forgot-password", { email });
+  },
+  async resetPassword(token: string, password: string): Promise<void> {
+    await api.post("/auth/reset-password", { token, password });
+  },
   async me(): Promise<Me> {
     return (await api.get<Me>("/auth/me")).data;
   },

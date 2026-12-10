@@ -74,6 +74,10 @@ try
     builder.Services.AddAuthorization();
     builder.Services.AddRateLimiter(LoginRateLimit.Configure);
 
+    // Links in emails. Required in Production; locally the Vite dev server.
+    builder.Services.AddSingleton(new AppLinks(
+        builder.Configuration["APP_URL"] ?? (builder.Environment.IsDevelopment() ? "http://localhost:5173" : null)));
+
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 

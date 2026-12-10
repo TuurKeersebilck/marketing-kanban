@@ -13,9 +13,15 @@ public sealed record LoginRequest(
     [Required, EmailAddress, MaxLength(256)] string? Email,
     [Required, MaxLength(PasswordRules.MaxLength)] string? Password);
 
+public sealed record ForgotPasswordRequest([Required, EmailAddress, MaxLength(256)] string? Email);
+
+public sealed record ResetPasswordRequest(
+    [Required, MaxLength(100)] string? Token,
+    [Required, MaxLength(PasswordRules.MaxLength)] string? Password);
+
 /// <summary>Sign in and out. There is deliberately no registration endpoint: accounts come from invites.</summary>
 [Route("api/auth")]
-public sealed class AuthController(AuthService auth) : ApiControllerBase
+public sealed class AuthController(AuthService auth, PasswordResetService resets) : ApiControllerBase
 {
     [HttpPost("login")]
     [AllowAnonymous]
@@ -39,6 +45,26 @@ public sealed class AuthController(AuthService auth) : ApiControllerBase
         if (AuthCookie.SessionId(User) is { } sessionId)
             await auth.LogoutAsync(sessionId, ct);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return NoContent();
+    }
+
+    /// <summary>Always 202, whether or not the email has an account.</summary>
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct)
+    {
+        await resets.RequestAsync(request.Email!, ct);
+        return Accepted();
+    }
+
+    /// <summary>Sets a new password and signs out every session; the user then signs in again.</summary>
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken ct)
+    {
+        await resets.ResetAsync(request.Token!, request.Password!, ct);
         return NoContent();
     }
 
