@@ -32,6 +32,7 @@ public class AuthorizationContractTests
         // Idempotent: ends the session if there is one, so an expired cookie can still log out.
         ["POST /api/auth/logout"] = Anonymous,
         ["GET /api/auth/me"] = EndpointInventory.Authenticated,
+        ["POST /api/settings/email/test"] = Requires(Permission.WorkspaceManageSettings),
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,
     };

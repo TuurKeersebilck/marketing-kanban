@@ -14,6 +14,7 @@ public interface IAppDbContext
     DbSet<Board> Boards { get; }
     DbSet<BoardMember> BoardMembers { get; }
     DbSet<UserSession> UserSessions { get; }
+    DbSet<EmailMessage> EmailMessages { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
