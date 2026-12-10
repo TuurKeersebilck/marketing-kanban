@@ -16,6 +16,8 @@ public enum ColumnCategory
 
 public class Column
 {
+    public const int MaxNameLength = 50;
+
     public Guid Id { get; set; }
     public Guid BoardId { get; set; }
     public string Name { get; set; } = "";

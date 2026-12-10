@@ -24,7 +24,7 @@ public sealed class ColumnConfiguration : IEntityTypeConfiguration<Column>
 {
     public void Configure(EntityTypeBuilder<Column> builder)
     {
-        builder.Property(c => c.Name).HasMaxLength(50).IsRequired();
+        builder.Property(c => c.Name).HasMaxLength(Column.MaxNameLength).IsRequired();
         builder.Property(c => c.Category).HasConversion<string>().HasMaxLength(20);
         // Fractional index keys must sort by bytes, not by the database's language rules.
         builder.Property(c => c.Position).HasMaxLength(100).UseCollation("C").IsRequired();
