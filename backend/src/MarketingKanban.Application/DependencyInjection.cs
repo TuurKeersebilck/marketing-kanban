@@ -1,4 +1,5 @@
 using MarketingKanban.Application.Auth;
+using MarketingKanban.Application.Boards;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Email;
 using MarketingKanban.Application.Invites;
@@ -33,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<UserManagementService>();
         services.AddScoped<Branding>();
         services.AddScoped<WorkspaceService>();
+        services.AddScoped<BoardService>();
         return services;
     }
 }

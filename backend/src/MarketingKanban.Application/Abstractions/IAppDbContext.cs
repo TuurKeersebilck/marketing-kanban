@@ -19,6 +19,7 @@ public interface IAppDbContext
     DbSet<Invite> Invites { get; }
     DbSet<PasswordResetToken> PasswordResetTokens { get; }
     DbSet<Workspace> Workspaces { get; }
+    DbSet<Column> Columns { get; }
 
     /// <summary>For explicit transactions, when an atomic claim (ExecuteUpdate) and tracked changes must commit together.</summary>
     DatabaseFacade Database { get; }

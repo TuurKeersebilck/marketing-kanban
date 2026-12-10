@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import { KanbanSquare, Laptop, LogOut, Moon, Settings, Sun } from "@lucide/vue";
+import { Archive, KanbanSquare, Laptop, LogOut, Moon, Plus, Settings, Sun } from "@lucide/vue";
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
@@ -29,13 +30,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import WorkspaceLogo from "./WorkspaceLogo.vue";
+import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { browser, loginUrl } from "@/router/guards";
 import { useTheme, type ThemePreference } from "@/composables/useTheme";
 
 const workspace = useWorkspaceStore();
-const { name, logoUrl, boards, boardsLoading } = storeToRefs(workspace);
+const { name, logoUrl, boards, archivedBoards, boardsLoading, boardsLoaded } = storeToRefs(workspace);
+const createOpen = ref(false);
 const { preference, setTheme } = useTheme();
 const route = useRoute();
 const auth = useAuthStore();
@@ -77,9 +80,17 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
     <SidebarContent>
       <SidebarGroup>
         <SidebarGroupLabel>Boards</SidebarGroupLabel>
+        <SidebarGroupAction
+          v-if="auth.can('BoardCreate')"
+          title="Create board"
+          data-testid="create-board"
+          @click="createOpen = true"
+        >
+          <Plus /> <span class="sr-only">Create board</span>
+        </SidebarGroupAction>
         <SidebarGroupContent>
           <SidebarMenu>
-            <template v-if="boardsLoading">
+            <template v-if="boardsLoading && !boardsLoaded">
               <SidebarMenuItem v-for="i in 3" :key="i">
                 <SidebarMenuSkeleton />
               </SidebarMenuItem>
@@ -89,6 +100,14 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
                 <RouterLink :to="`/b/${board.prefix}`">
                   <KanbanSquare />
                   <span class="truncate">{{ board.name }}</span>
+                </RouterLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem v-if="archivedBoards.length > 0">
+              <SidebarMenuButton as-child tooltip="Archived boards" :is-active="route.path === '/boards/archived'" size="sm">
+                <RouterLink to="/boards/archived" class="text-muted-foreground" data-testid="archived-boards-link">
+                  <Archive />
+                  <span>Archived ({{ archivedBoards.length }})</span>
                 </RouterLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -142,5 +161,6 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
       </SidebarMenu>
     </SidebarFooter>
     <SidebarRail />
+    <CreateBoardDialog v-model:open="createOpen" />
   </Sidebar>
 </template>

@@ -4,9 +4,13 @@ import { useRoute } from "vue-router";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import AppSidebar from "./AppSidebar.vue";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { pageTitleOverride } from "@/composables/usePageTitle";
 
 const route = useRoute();
-const title = computed(() => (route.meta.title as string | undefined) ?? "");
+// The layout only renders for signed-in users, so this is the moment to load their boards.
+void useWorkspaceStore().loadBoards();
+const title = computed(() => pageTitleOverride.value ?? (route.meta.title as string | undefined) ?? "");
 </script>
 
 <template>

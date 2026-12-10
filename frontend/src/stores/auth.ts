@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { useWorkspaceStore } from "./workspace";
 import { authService, type Me, type WorkspacePermission } from "@/services/auth";
 
 /** Who is signed in. `checked` is false until the first /auth/me answer, so guards can wait for it. */
@@ -8,6 +9,12 @@ export const useAuthStore = defineStore("auth", () => {
   const checked = ref(false);
 
   const isSignedIn = computed(() => user.value !== null);
+
+  // Sign-out and an expired session reload the page today, which empties every store; this also
+  // covers any future in-app switch of user, so nobody sees the previous user's boards.
+  watch(() => user.value?.id, (id, previous) => {
+    if (id !== previous) useWorkspaceStore().resetBoards();
+  });
 
   /** Asks the server whether the cookie is still a valid session. Never throws. */
   async function fetchMe() {

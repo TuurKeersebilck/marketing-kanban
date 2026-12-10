@@ -44,12 +44,20 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasMaxLength(6)
                         .HasColumnType("character varying(6)");
 
+                    b.Property<int>("TicketCounter")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Prefix")
                         .IsUnique();
 
-                    b.ToTable("Boards");
+                    b.ToTable("Boards", t =>
+                        {
+                            t.HasCheckConstraint("CK_Boards_Prefix", "\"Prefix\" ~ '^[A-Z]{2,6}$'");
+
+                            t.HasCheckConstraint("CK_Boards_TicketCounter", "\"TicketCounter\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.BoardMember", b =>
@@ -73,6 +81,43 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("BoardMembers");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.Column", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Position")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .UseCollation("C");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Columns_OneBacklogPerBoard")
+                        .HasFilter("\"Category\" = 'Backlog'");
+
+                    b.HasIndex("BoardId", "Position");
+
+                    b.ToTable("Columns");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.EmailMessage", b =>
@@ -474,6 +519,17 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.Column", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany("Columns")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Invite", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
@@ -539,6 +595,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Board", b =>
                 {
+                    b.Navigation("Columns");
+
                     b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
