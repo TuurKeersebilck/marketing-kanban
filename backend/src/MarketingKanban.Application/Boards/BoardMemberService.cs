@@ -35,6 +35,7 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access)
     public async Task<BoardMemberDto> ChangeRoleAsync(Guid boardId, Guid userId, BoardRole role, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManageMembers, boardId, ct);
+        EnsureDefined(role);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var member = await db.BoardMembers.SingleOrDefaultAsync(m => m.BoardId == boardId && m.UserId == userId, ct)
                      ?? throw MemberNotFound();
@@ -107,7 +108,8 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access)
             return;
         var admins = db.BoardMembers.Where(m => m.BoardId == boardId && ManagerRoles.Contains(m.Role));
         await admins.ExecuteUpdateAsync(s => s.SetProperty(m => m.Role, m => m.Role), ct);
-        if (!await admins.AnyAsync(m => m.UserId != userId, ct))
+        // A disabled admin can't sign in, so they don't keep the board manageable.
+        if (!await admins.AnyAsync(m => m.UserId != userId && !m.User.IsDisabled, ct))
             throw new ConflictException("LAST_BOARD_ADMIN",
                 "A board needs at least one Board Admin. Make someone else Board Admin first.");
     }
@@ -117,6 +119,14 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access)
             .Where(m => m.BoardId == boardId && m.UserId == userId)
             .Select(m => new BoardMemberDto(m.UserId, m.User.DisplayName, m.User.Email!, m.Role, m.User.IsDisabled, m.AddedAt))
             .SingleAsync(ct);
+
+    /// <summary>The JSON enum converter also accepts numbers, so {"role": 99} would bind.</summary>
+    internal static void EnsureDefined(BoardRole role)
+    {
+        if (!Enum.IsDefined(role))
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]> { ["role"] = ["Choose Admin or Member."] });
+    }
 
     private static NotFoundException MemberNotFound() =>
         new("MEMBER_NOT_FOUND", "This person isn't on this board.");

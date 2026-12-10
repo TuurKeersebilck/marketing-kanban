@@ -117,6 +117,35 @@ public class BoardMemberTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
     }
 
     [Fact]
+    public async Task A_disabled_board_admin_does_not_count_as_the_other_admin()
+    {
+        var ann = await TestUsers.AddAsync(Db, "ann@example.test");
+        var dave = await TestUsers.AddAsync(Db, "dave@example.test", disabled: true);
+        var board = await AddBoardAsync("MKT", false, (ann, BoardRole.Admin), (dave, BoardRole.Admin));
+
+        var demote = await SetRole(As(ann), board, ann, BoardRole.Member);
+
+        Assert.Equal(HttpStatusCode.Conflict, demote.StatusCode);
+        Assert.Equal("LAST_BOARD_ADMIN", await Code(demote));
+    }
+
+    [Fact]
+    public async Task An_undefined_role_number_is_refused()
+    {
+        var ann = await TestUsers.AddAsync(Db, "ann@example.test");
+        var bob = await TestUsers.AddAsync(Db, "bob@example.test");
+        var board = await AddBoardAsync("MKT", false, (ann, BoardRole.Admin), (bob, BoardRole.Member));
+
+        var change = await As(ann).PutAsJsonAsync($"/api/boards/{board.Id}/members/{bob.Id}", new { role = 99 });
+        var invite = await As(ann).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "x@example.test", role = 99 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, change.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invite.StatusCode);
+        Assert.Equal(BoardRole.Member, await RoleOf(board, bob));
+        Assert.False(await NewContext().Invites.AnyAsync());
+    }
+
+    [Fact]
     public async Task A_workspace_admin_can_take_away_the_last_board_admin()
     {
         var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);

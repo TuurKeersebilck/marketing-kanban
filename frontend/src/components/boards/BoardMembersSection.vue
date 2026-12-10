@@ -196,8 +196,8 @@ function onAdded(result: InviteResult) {
             {{ removeTarget && isSelf(removeTarget) ? `Leave ${boardName}?` : `Remove ${removeTarget?.displayName}?` }}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {{ removeTarget && isSelf(removeTarget) ? "You" : "They" }} lose access to this board and are taken off its
-            tickets as assignee and watcher. Adding them again later doesn't restore that.
+            {{ removeTarget && isSelf(removeTarget) ? "You lose" : "They lose" }} access to this board, unless
+            {{ removeTarget && isSelf(removeTarget) ? "you are" : "they are" }} a Workspace Admin.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -212,7 +212,8 @@ function onAdded(result: InviteResult) {
         <AlertDialogHeader>
           <AlertDialogTitle>Step down as Board Admin?</AlertDialogTitle>
           <AlertDialogDescription>
-            You can no longer change this board's settings or members unless another Board Admin makes you admin again.
+            Unless you are a Workspace Admin, you can no longer change this board's settings or members until another
+            Board Admin makes you admin again.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

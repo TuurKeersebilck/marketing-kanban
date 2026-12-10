@@ -43,7 +43,8 @@ public interface IAccessService
 
     /// <summary>
     /// The users the caller may see in lookups: everyone who shares a board with them (themselves
-    /// included), or every user for callers who see every board. Disabled users included; filter
+    /// included), or every user for callers who see every board. Archived boards count: their
+    /// members can still open them and list who is on them. Disabled users included; filter
     /// them where they mustn't be offered. Every user lookup starts here.
     /// </summary>
     Task<IQueryable<User>> VisibleUsersAsync(CancellationToken cancellationToken = default);
