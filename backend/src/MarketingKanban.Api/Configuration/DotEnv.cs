@@ -13,7 +13,8 @@ public static class DotEnv
 
         foreach (var (key, value) in Parse(File.ReadAllLines(path)))
         {
-            if (Environment.GetEnvironmentVariable(key) is null)
+            // An empty variable counts as unset: compose files often pass `KEY=${KEY}` through empty.
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
                 Environment.SetEnvironmentVariable(key, value);
         }
     }
@@ -37,8 +38,17 @@ public static class DotEnv
             var value = line[(eq + 1)..].Trim();
 
             // Values may contain '=' (connection strings, base64) and are only unquoted, never unescaped.
+            // Quoted values are taken literally; unquoted values end at an inline " #" comment.
             if (value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[^1] == value[0])
+            {
                 value = value[1..^1];
+            }
+            else
+            {
+                var comment = value.IndexOf(" #", StringComparison.Ordinal);
+                if (comment >= 0)
+                    value = value[..comment].TrimEnd();
+            }
 
             yield return (key, value);
         }

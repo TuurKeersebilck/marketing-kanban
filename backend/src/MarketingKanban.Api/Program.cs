@@ -38,14 +38,7 @@ try
 
     // Model-binding failures use the same ErrorResponse shape as domain validation errors.
     builder.Services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = ctx =>
-    {
-        var errors = ctx.ModelState
-            .Where(e => e.Value?.Errors.Count > 0)
-            .ToDictionary(
-                e => e.Key,
-                e => e.Value!.Errors.Select(x => string.IsNullOrEmpty(x.ErrorMessage) ? "Invalid value." : x.ErrorMessage).ToArray());
-        return new BadRequestObjectResult(new ErrorResponse("VALIDATION_FAILED", "One or more fields are invalid.", errors));
-    });
+        new BadRequestObjectResult(ModelStateErrors.ToErrorResponse(ctx.ModelState)));
 
     builder.Services.AddOpenApi();
     builder.Services.AddHttpContextAccessor();
@@ -63,8 +56,14 @@ try
         scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
     }
 
-    app.UseMiddleware<ExceptionHandlingMiddleware>();
+    // Request logging sits outside the exception middleware so it logs the final status code;
+    // inside it, every domain error would also be logged as an Error with status 500.
     app.UseSerilogRequestLogging();
+    app.UseMiddleware<ExceptionHandlingMiddleware>();
+
+    // Empty 4xx responses under /api (unknown route, wrong method, and later 401/403 from auth)
+    // get the standard error shape.
+    app.UseStatusCodePages(ctx => ApiStatusCodeResponses.WriteAsync(ctx.HttpContext));
 
     if (app.Environment.IsDevelopment())
         app.MapOpenApi();
@@ -76,11 +75,6 @@ try
     }).AllowAnonymous();
 
     app.MapControllers();
-
-    // Unknown API routes get the standard error shape instead of an empty 404.
-    app.MapFallback("/api/{**path}", (HttpContext ctx) =>
-        Results.Json(new ErrorResponse("NOT_FOUND", "This endpoint does not exist."), statusCode: StatusCodes.Status404NotFound))
-        .AllowAnonymous();
 
     app.Run();
 }

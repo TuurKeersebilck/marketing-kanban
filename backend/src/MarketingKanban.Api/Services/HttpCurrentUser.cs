@@ -3,7 +3,10 @@ using MarketingKanban.Application.Abstractions;
 
 namespace MarketingKanban.Api.Services;
 
-/// <summary>Reads the caller's id from the authenticated principal (the JWT "sub" claim, added in the auth issue).</summary>
+/// <summary>
+/// Reads the caller's id from the authenticated principal: the "sub" claim of the JWT in the auth cookie
+/// (the cookie and JWT validation arrive with the auth issue). JwtBearer maps "sub" to NameIdentifier by default.
+/// </summary>
 public sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
     public Guid? UserId
