@@ -42,10 +42,18 @@ public class AuthorizationContractTests
         ["POST /api/invites/accept"] = Anonymous,
         ["POST /api/invites/lookup"] = Anonymous,
         ["POST /api/settings/email/test"] = Requires(Permission.WorkspaceManageSettings),
+        ["GET /api/settings/workspace"] = Requires(Permission.WorkspaceManageSettings),
+        ["PUT /api/settings/workspace"] = Requires(Permission.WorkspaceManageSettings),
+        ["DELETE /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),
+        ["PUT /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),
         ["GET /api/users"] = Requires(Permission.WorkspaceManageUsers),
         ["POST /api/users/{userId:guid}/disable"] = Requires(Permission.WorkspaceManageUsers),
         ["POST /api/users/{userId:guid}/enable"] = Requires(Permission.WorkspaceManageUsers),
         ["PUT /api/users/{userId:guid}/role"] = Requires(Permission.WorkspaceManageUsers),
+        // Name and logo: shown on the login page before signing in, and in emails.
+        ["GET /api/workspace"] = Anonymous,
+        // Mail clients load the logo from emails without a session. Only png/jpeg/webp, nosniff.
+        ["GET /api/workspace/logo"] = Anonymous,
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,
     };

@@ -15,6 +15,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Email outbox: mail is queued in the same transaction as its cause, sent by a background worker over SMTP (TLS required) with retries and backoff, deduplicated by key; "Send test email" in Settings for admins (#8)
 - Invites and password reset: admins invite anyone, board admins invite to their own board with a role; an existing account is added to the board directly. Accept page to choose a name and password, forgot/reset password pages. Tokens are single-use, hashed, and travel in the link's fragment; a reset signs out every device. New required setting `APP_URL` (#9)
 - User management in Settings → Users: list everyone with their workspace role, boards and status, invite by email, change workspace roles inline, disable and enable. Disabling ends every session; mail to a disabled account is never sent, also when it was queued earlier. The last active Workspace Admin can't be demoted or disabled (#10)
+- Workspace settings: name, timezone (searchable list) and logo in Settings → General for admins. Sidebar, sign-in page and every email show the name and logo. The logo is a PNG, JPEG or WebP up to 2 MB, checked by its bytes and stored in the database (#11)
 
 ### Security
 - Pin System.Text.Json 11.0.1 (GHSA-jhxf-6qff-p2jg in 11.0.0) (#4)

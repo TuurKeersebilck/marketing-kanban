@@ -80,3 +80,5 @@ docker compose -p mk-verify --env-file $E down -v; rm -f $E
 
 - `pkill -f <pattern>` can match the shell running the command itself (exit 144). Kill by PID from `pgrep`
 - The user's own dev servers may hold 5080/5173: use 5199/5191 for verification
+- Vite listens on `localhost` (IPv6 here), not 127.0.0.1: point Playwright at `http://localhost:5191`
+- Stop servers with `ps -eo pid,args | grep "[M]arketingKanban.Api.dll"` (the `[M]` keeps grep and your own shell out of the match), then kill those PIDs
