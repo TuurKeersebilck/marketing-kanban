@@ -10,7 +10,18 @@ namespace MarketingKanban.Infrastructure.Email;
 public sealed record SmtpOptions(string? Host, int Port, string? User, string? Password, string? From, string FromName,
     SecureSocketOptions Security)
 {
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Host) && !string.IsNullOrWhiteSpace(From);
+    /// <summary>Why mail can't be sent with these settings, or null when it can.</summary>
+    public string? Problem =>
+        string.IsNullOrWhiteSpace(Host) || string.IsNullOrWhiteSpace(From) ? "SMTP is not configured (SMTP_HOST, SMTP_FROM)"
+        // Plain text would expose the SMTP password: only allowed against a local test server.
+        : Security == SecureSocketOptions.None && !IsLoopback(Host) ? "SMTP_SECURITY=none is only allowed for a localhost test server"
+        : null;
+
+    public bool IsConfigured => Problem is null;
+
+    private static bool IsLoopback(string host) =>
+        host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+        || (System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip));
 
     public static SmtpOptions FromConfiguration(IConfiguration config)
     {

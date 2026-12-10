@@ -7,8 +7,11 @@ namespace MarketingKanban.Application.Email;
 
 /// <summary>
 /// One pass of the outbox worker: send what is due, back off on failure, give up after
-/// <see cref="MaxAttempts"/>, and delete sent mail after <see cref="KeepSentFor"/> (bodies can hold
-/// personal data). Assumes one API instance, like the rest of the app.
+/// <see cref="MaxAttempts"/> (or at once on a <see cref="PermanentEmailFailure"/>), and delete sent
+/// and failed mail after <see cref="KeepFor"/>. A failed message loses its bodies straight away:
+/// they can hold personal data and links with tokens. Assumes one API instance.
+/// Delivery is at least once: if the database fails right after the SMTP server accepted a mail,
+/// the row stays Pending and the mail is sent again on a later pass.
 /// </summary>
 public sealed class EmailOutboxProcessor(
     IAppDbContext db,
@@ -18,7 +21,7 @@ public sealed class EmailOutboxProcessor(
 {
     public const int MaxAttempts = 8;
     public const int BatchSize = 20;
-    public static readonly TimeSpan KeepSentFor = TimeSpan.FromDays(30);
+    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
 
     /// <summary>Waits after attempt 1, 2, ...: about 11 hours in total before giving up.</summary>
     private static readonly TimeSpan[] Backoff =
@@ -32,10 +35,17 @@ public sealed class EmailOutboxProcessor(
     /// <summary>Returns how many messages were sent in this pass.</summary>
     public async Task<int> ProcessDueAsync(CancellationToken cancellationToken)
     {
+        var now = time.GetUtcNow();
+
+        // Retention first: it must also happen while SMTP isn't configured.
+        await db.EmailMessages
+            .Where(m => (m.Status == EmailStatus.Sent && m.SentAt < now - KeepFor)
+                        || (m.Status == EmailStatus.Failed && m.CreatedAt < now - KeepFor))
+            .ExecuteDeleteAsync(cancellationToken);
+
         if (!sender.IsConfigured)
             return 0;
 
-        var now = time.GetUtcNow();
         var due = await db.EmailMessages
             .Where(m => m.Status == EmailStatus.Pending && m.NextAttemptAt <= now)
             .OrderBy(m => m.NextAttemptAt)
@@ -57,9 +67,11 @@ public sealed class EmailOutboxProcessor(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 message.LastError = Truncate(ex.Message, 1000);
-                if (message.Attempts >= MaxAttempts)
+                if (ex is PermanentEmailFailure || message.Attempts >= MaxAttempts)
                 {
                     message.Status = EmailStatus.Failed;
+                    message.HtmlBody = "";
+                    message.TextBody = "";
                     logger.LogError(ex, "Gave up on email {EmailId} ({DedupeKey}) after {Attempts} attempts",
                         message.Id, message.DedupeKey, message.Attempts);
                 }
@@ -74,10 +86,6 @@ public sealed class EmailOutboxProcessor(
             // Saved per message: a crash halfway through doesn't resend the mails already sent.
             await db.SaveChangesAsync(cancellationToken);
         }
-
-        await db.EmailMessages
-            .Where(m => m.Status == EmailStatus.Sent && m.SentAt < now - KeepSentFor)
-            .ExecuteDeleteAsync(cancellationToken);
 
         return sent;
     }

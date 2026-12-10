@@ -12,6 +12,8 @@ public sealed class FakeEmailSender : IEmailSender
 {
     public bool IsConfigured { get; set; } = true;
     public int FailuresLeft { get; set; }
+    /// <summary>Failures are permanent (bad address, 5xx) instead of an outage.</summary>
+    public bool Permanent { get; set; }
     public List<(string To, string Subject)> Sent { get; } = [];
 
     public Task SendAsync(string to, string subject, string htmlBody, string textBody, CancellationToken cancellationToken)
@@ -19,6 +21,7 @@ public sealed class FakeEmailSender : IEmailSender
         if (FailuresLeft > 0)
         {
             FailuresLeft--;
+            if (Permanent) throw new PermanentEmailFailure("Rejected by the mail server (550): no such user");
             throw new IOException("SMTP server unavailable");
         }
         Sent.Add((to, subject));
@@ -124,12 +127,28 @@ public class EmailOutboxTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
     }
 
     [Fact]
-    public async Task Backoff_grows_with_each_attempt()
+    public void Backoff_grows_with_each_attempt()
     {
         Assert.Equal(TimeSpan.FromMinutes(1), EmailOutboxProcessor.DelayAfter(1));
         Assert.Equal(TimeSpan.FromMinutes(5), EmailOutboxProcessor.DelayAfter(2));
         Assert.Equal(TimeSpan.FromHours(7), EmailOutboxProcessor.DelayAfter(EmailOutboxProcessor.MaxAttempts));
-        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task A_permanent_failure_fails_at_once_and_drops_the_bodies()
+    {
+        await QueueAsync("k");
+        _sender.Permanent = true;
+        _sender.FailuresLeft = 1;
+
+        await PassAsync();
+
+        var message = await Single();
+        Assert.Equal(EmailStatus.Failed, message.Status);
+        Assert.Equal(1, message.Attempts);
+        Assert.Equal("", message.HtmlBody);
+        Assert.Equal("", message.TextBody);
+        Assert.Equal("Hello", message.Subject); // enough left to see what failed
     }
 
     [Fact]
@@ -147,6 +166,7 @@ public class EmailOutboxTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         var message = await Single();
         Assert.Equal(EmailStatus.Failed, message.Status);
         Assert.Equal(EmailOutboxProcessor.MaxAttempts, message.Attempts);
+        Assert.Equal("", message.HtmlBody);
     }
 
     [Fact]
@@ -163,18 +183,21 @@ public class EmailOutboxTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
     }
 
     [Fact]
-    public async Task Sent_mail_is_deleted_after_30_days_but_failed_mail_is_kept()
+    public async Task Sent_and_failed_mail_is_deleted_after_30_days_even_without_smtp()
     {
         await QueueAsync("sent");
         await PassAsync();
         await QueueAsync("failed");
         await NewContext().EmailMessages.Where(m => m.DedupeKey == "failed")
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, EmailStatus.Failed));
+        _time.Advance(TimeSpan.FromDays(29));
+        await QueueAsync("pending");
+        _sender.IsConfigured = false;
 
-        _time.Advance(EmailOutboxProcessor.KeepSentFor + TimeSpan.FromMinutes(1));
+        _time.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         await PassAsync();
 
-        Assert.Equal("failed", (await Single()).DedupeKey);
+        Assert.Equal("pending", (await Single()).DedupeKey);
     }
 
     [Fact]
@@ -200,6 +223,15 @@ public class EmailTemplateTests
         Assert.Contains("&lt;script&gt;", content.Html);
         Assert.Contains("Acme &lt;b&gt;", content.Html);
         Assert.Contains("href=\"https://example.test/t?a=1&amp;b=2\"", content.Html);
+    }
+
+    [Theory]
+    [InlineData("/boards/MKT")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("data:text/html,hi")]
+    public void Links_must_be_absolute_http_urls(string url)
+    {
+        Assert.Throws<ArgumentException>(() => EmailTemplate.Render("W", "S", ["p"], new EmailAction("Open", url)));
     }
 
     [Fact]

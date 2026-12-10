@@ -22,6 +22,10 @@ public static class EmailTemplate
     {
         static string E(string s) => WebUtility.HtmlEncode(s);
 
+        if (action is not null
+            && !(Uri.TryCreate(action.Url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)))
+            throw new ArgumentException($"Email links must be absolute http(s) URLs, got '{action.Url}'.", nameof(action));
+
         var html = new StringBuilder();
         html.Append("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">")
             .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
