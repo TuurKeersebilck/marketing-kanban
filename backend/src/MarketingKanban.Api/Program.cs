@@ -12,9 +12,12 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
+// A plain (not reloadable) startup logger: UseSerilog below replaces it with the configured one.
+// CreateBootstrapLogger can only be frozen once per process, which breaks running several app
+// hosts in one process (the integration tests do exactly that).
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console()
-    .CreateBootstrapLogger();
+    .CreateLogger();
 
 try
 {
@@ -26,8 +29,9 @@ try
         .ReadFrom.Configuration(ctx.Configuration)
         .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}"));
 
-    var connectionString = Environment.GetEnvironmentVariable("CONNECTION_STRING")
-        ?? builder.Configuration.GetConnectionString("Default")
+    // Read through configuration, not Environment: environment variables (and .env) are part of it,
+    // and test hosts can override it, so a test never touches the machine's real database.
+    var connectionString = builder.Configuration["CONNECTION_STRING"]
         ?? throw new InvalidOperationException("CONNECTION_STRING must be set (see .env.template).");
 
     builder.Services

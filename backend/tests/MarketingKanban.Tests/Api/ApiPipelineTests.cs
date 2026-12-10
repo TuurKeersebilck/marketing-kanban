@@ -5,9 +5,9 @@ using System.Text;
 using System.Text.Json;
 using MarketingKanban.Api.Controllers;
 using MarketingKanban.Domain.Exceptions;
+using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Tests.Api;
@@ -88,12 +88,11 @@ public class ApiPipelineTests(ApiPipelineTests.Factory factory) : IClassFixture<
         return doc.RootElement.Clone();
     }
 
-    public sealed class Factory : WebApplicationFactory<Program>
+    public sealed class Factory : ApiFactory
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=1;Database=unused;Username=x;Password=x");
-            builder.UseSetting("MIGRATE_ON_STARTUP", "false");
+            base.ConfigureWebHost(builder);
             builder.ConfigureServices(services =>
                 services.AddControllers().AddApplicationPart(typeof(PipelineTestController).Assembly));
         }
