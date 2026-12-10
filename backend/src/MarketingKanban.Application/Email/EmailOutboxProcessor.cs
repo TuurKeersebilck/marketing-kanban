@@ -67,6 +67,8 @@ public sealed class EmailOutboxProcessor(
             if (disabled.Contains(PasswordRules.Normalize(message.To)))
             {
                 message.Status = EmailStatus.Skipped;
+                // Frees the dedupe key: once the account is enabled again, the same event can queue its mail.
+                message.DedupeKey = $"skipped:{message.Id}";
                 message.HtmlBody = "";
                 message.TextBody = "";
                 message.LastError = "The recipient's account is disabled.";

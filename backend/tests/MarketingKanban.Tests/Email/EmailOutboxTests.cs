@@ -60,11 +60,25 @@ public class EmailOutboxTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal(1, await PassAsync());
 
         Assert.Equal([("here@example.test", "Hello")], _sender.Sent);
-        var skipped = await NewContext().EmailMessages.SingleAsync(m => m.DedupeKey == "k1");
+        var skipped = await NewContext().EmailMessages.SingleAsync(m => m.To == "gone@example.TEST");
         Assert.Equal(EmailStatus.Skipped, skipped.Status);
         Assert.Equal(0, skipped.Attempts);
         Assert.Equal("", skipped.HtmlBody); // no personal data or tokens kept
         Assert.Equal("", skipped.TextBody);
+    }
+
+    [Fact]
+    public async Task A_skipped_mail_frees_its_dedupe_key_for_after_the_account_is_enabled()
+    {
+        var user = await TestUsers.AddAsync(Db, "bob@example.test", disabled: true);
+        await QueueAsync("reminder:t1:bob", "bob@example.test");
+        await PassAsync();
+
+        await NewContext().Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, false));
+        await QueueAsync("reminder:t1:bob", "bob@example.test");
+        await PassAsync();
+
+        Assert.Equal([("bob@example.test", "Hello")], _sender.Sent);
     }
 
     [Fact]
