@@ -1,0 +1,45 @@
+namespace MarketingKanban.Domain.Authorization;
+
+/// <summary>
+/// What a user may do. Endpoints and services check permissions, never role names, so roles can
+/// later become configurable (or a read-only role can be added) by changing only
+/// <see cref="RolePermissions"/>. See vault MarketingKanban/business-rules#Users and roles.
+/// </summary>
+public enum Permission
+{
+    // Workspace scope: checked without a board.
+    WorkspaceManageUsers,
+    WorkspaceManageSettings,
+    BoardCreate,
+
+    // Board scope: checked against one board.
+    BoardView,
+    /// <summary>Board settings: name, prefix, columns, labels.</summary>
+    BoardManage,
+    /// <summary>Change and remove board members, and add existing users.</summary>
+    BoardManageMembers,
+    /// <summary>Invite people by email to this board.</summary>
+    BoardInvite,
+    /// <summary>Archive and restore a board. No board role has it: Workspace Admins only.</summary>
+    BoardArchive,
+    TicketCreate,
+    /// <summary>Edit, move, assign, label and archive tickets.</summary>
+    TicketEdit,
+    TicketDelete,
+}
+
+public enum PermissionScope
+{
+    Workspace,
+    Board,
+}
+
+public static class PermissionExtensions
+{
+    public static PermissionScope Scope(this Permission permission) => permission switch
+    {
+        Permission.WorkspaceManageUsers or Permission.WorkspaceManageSettings or Permission.BoardCreate
+            => PermissionScope.Workspace,
+        _ => PermissionScope.Board,
+    };
+}

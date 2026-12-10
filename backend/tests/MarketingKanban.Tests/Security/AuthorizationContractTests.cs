@@ -1,5 +1,8 @@
+using MarketingKanban.Api.Authorization;
 using MarketingKanban.Api.Controllers;
+using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Tests.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,14 +13,16 @@ namespace MarketingKanban.Tests.Security;
 /// Pins who can reach every endpoint. Adding an endpoint, or changing how an existing one is
 /// protected, fails these tests until the table below is updated: access is always a deliberate
 /// decision, never inherited by accident from the controller an action was pasted into.
-/// Board-level permissions are checked in services; when the permission model (#6) adds endpoint
-/// metadata for them, the Access strings here gain the permission names.
+/// An endpoint that needs a permission declares it with [RequiresPermission] and shows up here as
+/// "Permission:X"; the service still does the check, and PermissionDeclarationFilter fails the
+/// request if it didn't. Plain "Authenticated" is only for endpoints every signed-in user may call.
 /// The inventory reads per-endpoint metadata only: if auth (#7) adds a global FallbackPolicy or
 /// RequireAuthorization() on MapControllers, teach EndpointInventory.AccessOf about it first.
 /// </summary>
 public class AuthorizationContractTests
 {
     private const string Anonymous = EndpointInventory.Anonymous;
+    private static string Requires(Permission permission) => $"Permission:{permission}";
 
     /// <summary>Every endpoint and its access. Keep sorted by route. Explain each Anonymous entry.</summary>
     private static readonly Dictionary<string, string> Contract = new()
@@ -30,12 +35,12 @@ public class AuthorizationContractTests
     public void Every_endpoint_declares_its_access_explicitly()
     {
         var undeclared = EndpointInventory.Read()
-            .Where(e => e.Access == EndpointInventory.Undeclared)
+            .Where(e => e.Access is EndpointInventory.Undeclared or EndpointInventory.AnonymousWithPermission)
             .Select(e => e.Route)
             .ToList();
 
         Assert.True(undeclared.Count == 0,
-            "Add [Authorize] or [AllowAnonymous] (on the controller or action) to: " + string.Join(", ", undeclared));
+            "Add [Authorize], [RequiresPermission] or [AllowAnonymous] (and never [AllowAnonymous] with [RequiresPermission]) to: " + string.Join(", ", undeclared));
     }
 
     [Fact]
@@ -71,6 +76,18 @@ public class AuthorizationContractTests
         Assert.DoesNotContain(testEndpoint.Route, Contract.Keys);
     }
 
+    [Fact]
+    public void Permissions_show_in_the_inventory_and_anonymous_plus_permission_is_caught()
+    {
+        using var factory = new FactoryWithTestController();
+
+        var inventory = EndpointInventory.Read(factory).ToDictionary(e => e.Route, e => e.Access);
+
+        Assert.Equal(Requires(Permission.BoardCreate), inventory["POST /api/permission-test/checked"]);
+        Assert.Equal(EndpointInventory.AnonymousWithPermission,
+            inventory["GET /api/contract-test/anonymous-with-permission"]);
+    }
+
     private sealed class FactoryWithTestController() : ApiFactory(UnusedDatabase, "Production")
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -88,4 +105,13 @@ public sealed class UnprotectedTestController : ApiControllerBase
 {
     [HttpGet("unprotected")]
     public IActionResult Unprotected() => NoContent();
+
+    /// <summary>Anonymous wins over the permission's [Authorize]: the inventory must flag it.</summary>
+    // ASP0026 warns about exactly this mistake at compile time; here it is the point of the test.
+#pragma warning disable ASP0026
+    [HttpGet("anonymous-with-permission")]
+    [AllowAnonymous]
+    [RequiresPermission(Permission.BoardCreate)]
+    public IActionResult AnonymousWithPermission() => NoContent();
+#pragma warning restore ASP0026
 }

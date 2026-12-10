@@ -25,5 +25,8 @@ public sealed class ValidationException(
 /// <summary>409. The request conflicts with the current state, e.g. a stale row version or a duplicate prefix.</summary>
 public sealed class ConflictException(string code, string message) : DomainException(code, message);
 
+/// <summary>401. No usable signed-in user (not signed in, or the account is disabled).</summary>
+public sealed class UnauthorizedException(string code, string message) : DomainException(code, message);
+
 /// <summary>403. The caller can see the resource but lacks the permission for this action.</summary>
 public sealed class ForbiddenException(string code, string message) : DomainException(code, message);

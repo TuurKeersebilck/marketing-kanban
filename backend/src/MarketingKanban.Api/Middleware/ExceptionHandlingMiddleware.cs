@@ -66,6 +66,7 @@ public sealed class ExceptionHandlingMiddleware(
         ValidationException e => (StatusCodes.Status400BadRequest, new ErrorResponse(e.Code, e.Message, e.Errors)),
         ConflictException e => (StatusCodes.Status409Conflict, new ErrorResponse(e.Code, e.Message)),
         ForbiddenException e => (StatusCodes.Status403Forbidden, new ErrorResponse(e.Code, e.Message)),
+        UnauthorizedException e => (StatusCodes.Status401Unauthorized, new ErrorResponse(e.Code, e.Message)),
         BadHttpRequestException e => (e.StatusCode, new ErrorResponse("BAD_REQUEST", "The request could not be read.")),
         _ => (StatusCodes.Status500InternalServerError,
             new ErrorResponse(InternalErrorCode, "An unexpected error occurred.")),

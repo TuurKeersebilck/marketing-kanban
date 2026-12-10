@@ -1,3 +1,4 @@
+using MarketingKanban.Api.Authorization;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +21,8 @@ public static class EndpointInventory
     public const string Authenticated = "Authenticated";
     /// <summary>Neither [Authorize] nor [AllowAnonymous]: never allowed, access must be a decision.</summary>
     public const string Undeclared = "UNDECLARED";
+    /// <summary>[AllowAnonymous] next to [RequiresPermission]: anonymous wins, so the permission is a lie.</summary>
+    public const string AnonymousWithPermission = "INVALID: [AllowAnonymous] with [RequiresPermission]";
 
     /// <summary>The endpoints of the app as it runs in Production (no dev-only OpenAPI endpoint).</summary>
     public static IReadOnlyList<EndpointAccess> Read(ApiFactory? factory = null)
@@ -43,21 +46,28 @@ public static class EndpointInventory
 
     private static string AccessOf(Endpoint endpoint)
     {
+        var permissions = endpoint.Metadata.GetOrderedMetadata<RequiresPermissionAttribute>()
+            .Select(p => $"Permission:{p.Permission}")
+            .Distinct()
+            .Order()
+            .ToList();
+
         if (endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
-            return Anonymous;
+            return permissions.Count > 0 ? AnonymousWithPermission : Anonymous;
 
         var authorize = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
         if (authorize.Count == 0)
             return Undeclared;
 
-        var requirements = authorize
+        // [RequiresPermission] is itself an [Authorize] without policy: shown as its permission.
+        var requirements = permissions.Concat(authorize
             .SelectMany(a => new[]
             {
                 string.IsNullOrWhiteSpace(a.Policy) ? null : $"Policy:{a.Policy}",
                 string.IsNullOrWhiteSpace(a.Roles) ? null : $"Roles:{a.Roles}",
                 string.IsNullOrWhiteSpace(a.AuthenticationSchemes) ? null : $"Schemes:{a.AuthenticationSchemes}",
             })
-            .OfType<string>()
+            .OfType<string>())
             .Distinct()
             .Order()
             .ToList();
