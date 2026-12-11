@@ -65,6 +65,31 @@ export function toggleFilter(filters: Filters, key: Key, value: string, on: bool
   return { ...filters, [key]: next };
 }
 
+/** Same choices, same order: for keeping one object while the address only changed elsewhere. */
+export function sameFilters(a: Filters, b: Filters): boolean {
+  return KEYS.every((key) => a[key].length === b[key].length && a[key].every((v, i) => v === b[key][i]));
+}
+
+export interface Known {
+  /** The board's labels; null while not loaded (then nothing is dropped). */
+  labelIds: Set<string> | null;
+  /** People the assignee filter offers; null while not loaded. */
+  personIds: Set<string> | null;
+  userId: string | undefined;
+}
+
+/**
+ * Leaves out what no longer exists on this board (a deleted label, someone who left), so a shared link
+ * can't hide everything behind a choice the bar can't untick. The viewer's own id becomes `me`.
+ */
+export function pruneFilters(filters: Filters, known: Known): Filters {
+  const assignee = [...new Set(filters.assignee.map((a) => (a === known.userId ? ME : a)))].filter(
+    (a) => a === ME || a === NONE || !known.personIds || known.personIds.has(a),
+  );
+  const label = known.labelIds ? filters.label.filter((l) => known.labelIds!.has(l)) : filters.label;
+  return { ...filters, assignee, label };
+}
+
 export interface FilterContext {
   /** Who `me` is. */
   userId: string | undefined;
@@ -72,6 +97,8 @@ export interface FilterContext {
   timeZone: string | undefined;
   /** Tickets in a Done column are never overdue (like the card colours). */
   isDone: (columnId: string) => boolean;
+  /** yyyy-MM-dd in the workspace timezone; worked out from `now` when not given. */
+  today?: string;
   now?: Date;
 }
 
@@ -84,7 +111,7 @@ export function endOfWeek(today: string): string {
 
 /** A filter for that ticket: true when every filter in use has at least one of its choices matching. */
 export function ticketMatcher(filters: Filters, ctx: FilterContext): (ticket: Ticket) => boolean {
-  const today = todayIn(ctx.timeZone, ctx.now);
+  const today = ctx.today ?? todayIn(ctx.timeZone, ctx.now);
   const weekEnd = endOfWeek(today);
   const assignees = new Set(filters.assignee.map((a) => (a === ME ? ctx.userId ?? "" : a)));
 

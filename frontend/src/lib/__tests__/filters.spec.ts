@@ -5,6 +5,8 @@ import {
   endOfWeek,
   filtersToQuery,
   parseFilters,
+  pruneFilters,
+  sameFilters,
   ticketMatcher,
   toggleFilter,
   type Filters,
@@ -94,6 +96,30 @@ describe("board filters", () => {
     const parsed = parseFilters({ priority: "High,Huge,high", due: "later,week", label: ["a", "b,a"], assignee: ",, " });
 
     expect(parsed).toEqual(f({ priority: ["High"], due: ["week"], label: ["a", "b"] }));
+  });
+
+  it("drops a deleted label and someone no longer here, once the lists are loaded; my id becomes me", () => {
+    const shared = f({ assignee: ["ann", "gone", "bob", "none"], label: ["video", "deleted"] });
+    const known = { labelIds: new Set(["video"]), personIds: new Set(["ann", "bob"]), userId: "ann" };
+
+    expect(pruneFilters(shared, known)).toEqual(f({ assignee: ["me", "bob", "none"], label: ["video"] }));
+    expect(pruneFilters(f({ assignee: ["me", "ann"] }), known).assignee).toEqual(["me"]);
+    // Not loaded yet (or failed): keep everything rather than drop a real choice.
+    expect(pruneFilters(shared, { labelIds: null, personIds: null, userId: "x" })).toEqual(shared);
+  });
+
+  it("uses the given today, so a board left open moves on", () => {
+    const due = [ticket({ id: "monday", dueDate: "2026-12-14" })];
+    const week = f({ due: ["week"] });
+
+    expect(due.filter(ticketMatcher(week, { ...ctx, today: "2026-12-13" })).length).toBe(0); // Sunday: week ends today
+    expect(due.filter(ticketMatcher(week, { ...ctx, today: "2026-12-14" })).length).toBe(1);
+  });
+
+  it("compares choices in order", () => {
+    expect(sameFilters(f({ label: ["a", "b"] }), f({ label: ["a", "b"] }))).toBe(true);
+    expect(sameFilters(f({ label: ["a", "b"] }), f({ label: ["b", "a"] }))).toBe(false);
+    expect(sameFilters(f({ label: ["a"] }), f({ due: ["week"] }))).toBe(false);
   });
 
   it("toggles and counts", () => {
