@@ -41,11 +41,15 @@ public sealed record WatcherRequest([Required] Guid? UserId);
 [Route("api/boards/{boardId:guid}/tickets")]
 public sealed class TicketsController(TicketService tickets) : ApiControllerBase
 {
-    /// <summary>Active tickets in board order, or with <c>?archived=true</c> the archived ones.</summary>
+    /// <summary>
+    /// Active tickets in board order, or with <c>?archived=true</c> a page of archived ones (newest first;
+    /// <c>beforeArchivedAt</c> + <c>beforeNumber</c> from the last row for the next page, <c>limit</c> up to 500).
+    /// </summary>
     [HttpGet]
     [RequiresPermission(Permission.BoardView)]
-    public Task<IReadOnlyList<TicketDto>> List(Guid boardId, CancellationToken ct, [FromQuery] bool archived = false) =>
-        tickets.ListAsync(boardId, archived, ct);
+    public Task<IReadOnlyList<TicketDto>> List(Guid boardId, CancellationToken ct, [FromQuery] bool archived = false,
+        [FromQuery] DateTimeOffset? beforeArchivedAt = null, [FromQuery] int? beforeNumber = null, [FromQuery] int? limit = null) =>
+        tickets.ListAsync(boardId, archived, ct, beforeArchivedAt, beforeNumber, limit);
 
     [HttpGet("{ticketId:guid}")]
     [RequiresPermission(Permission.BoardView)]

@@ -671,12 +671,18 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("DescriptionText"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("DescriptionText"), new[] { "gin_trgm_ops" });
 
+                    b.HasIndex("DueDate")
+                        .HasDatabaseName("IX_Tickets_DueDate_Open")
+                        .HasFilter("NOT \"IsArchived\" AND \"CompletedAt\" IS NULL AND \"DueDate\" IS NOT NULL");
+
                     b.HasIndex("Title");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Title"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Title"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("BoardId", "ArchivedAt");
+
+                    b.HasIndex("BoardId", "IsArchived");
 
                     b.HasIndex("BoardId", "Number")
                         .IsUnique();

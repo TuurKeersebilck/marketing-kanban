@@ -21,6 +21,11 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         // The board view: a column's tickets in order.
         builder.HasIndex(t => new { t.ColumnId, t.Position });
         builder.HasIndex(t => new { t.BoardId, t.ArchivedAt }); // the Archived tab, newest first
+        // The board list (#37): its active tickets without reading the archived ones, which pile up.
+        builder.HasIndex(t => new { t.BoardId, t.IsArchived });
+        // Due-date reminders (#32, #37): open tickets with a date, a small share of all tickets over time.
+        builder.HasIndex(t => t.DueDate).HasDatabaseName("IX_Tickets_DueDate_Open")
+            .HasFilter("NOT \"IsArchived\" AND \"CompletedAt\" IS NULL AND \"DueDate\" IS NOT NULL");
         // Search (#33): ILIKE '%term%' on title and description text uses these instead of reading every ticket.
         builder.HasIndex(t => t.Title).HasMethod("gin").HasOperators("gin_trgm_ops");
         builder.HasIndex(t => t.DescriptionText).HasMethod("gin").HasOperators("gin_trgm_ops");
