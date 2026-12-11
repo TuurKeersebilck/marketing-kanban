@@ -11,6 +11,9 @@ import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
+import RecurringDialog from "@/components/recurring/RecurringDialog.vue";
+import RecurringList from "@/components/recurring/RecurringList.vue";
+import type { RecurringTaskInput } from "@/services/recurring";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
@@ -51,9 +54,31 @@ usePageTitle(title);
  * Three tabs on one view: the board shows every column except the Backlog, the Backlog tab only that
  * one, Archived the archived tickets (business-rules#Tickets).
  */
-const tab = computed(() => (route.name === "board-backlog" ? "backlog" : route.name === "board-archived" ? "archived" : "board"));
+const tab = computed(() =>
+  route.name === "board-backlog" ? "backlog" : route.name === "board-archived" ? "archived" : route.name === "board-recurring" ? "recurring" : "board",
+);
 const boardColumns = computed(() => board.value?.columns.filter((c) => c.category !== "Backlog") ?? []);
 const backlogColumn = computed(() => board.value?.columns.find((c) => c.category === "Backlog") ?? null);
+/** "Repeat" in the side panel: a new template filled in from the ticket. */
+const repeatOpen = ref(false);
+const repeatFrom = ref<Partial<RecurringTaskInput> | null>(null);
+const recurringList = ref<InstanceType<typeof RecurringList> | null>(null);
+function onRepeat(ticket: Ticket) {
+  repeatFrom.value = {
+    title: ticket.title,
+    description: ticket.description,
+    columnId: ticket.columnId,
+    priority: ticket.priority,
+    assigneeIds: ticket.assignees.filter((a) => !a.isDisabled).map((a) => a.id),
+    labelIds: ticket.labels.map((l) => l.id),
+    startDate: ticket.dueDate && ticket.dueDate >= today.value ? ticket.dueDate : today.value,
+  };
+  repeatOpen.value = true;
+}
+function onRepeated() {
+  void recurringList.value?.load();
+}
+
 const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers"));
 
 /** The board's active tickets in board order (column, then position), as the server confirmed them. */
@@ -203,7 +228,7 @@ const visible = computed(() => (filterCount.value ? tickets.value.filter(matches
 const tabTickets = (list: Ticket[]) =>
   list.filter((t) => (tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId)));
 const filtersHideAll = computed(
-  () => tab.value !== "archived" && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
+  () => (tab.value === "board" || tab.value === "backlog") && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
 );
 
 const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
@@ -522,6 +547,7 @@ async function onRestore() {
             { id: 'board', label: 'Board', to: `/b/${board.prefix}` },
             { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` },
             { id: 'archived', label: 'Archived', to: `/b/${board.prefix}/archived` },
+            { id: 'recurring', label: 'Recurring', to: `/b/${board.prefix}/recurring` },
           ]"
           :key="t.id"
           :to="{ path: t.to, query: filtersToQuery(filters) }"
@@ -553,7 +579,7 @@ async function onRestore() {
         </div>
       </nav>
 
-      <BoardFilterBar v-if="tab !== 'archived'" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <BoardFilterBar v-if="tab === 'board' || tab === 'backlog'" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
       <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
         No tickets match these filters.
         <button class="underline" @click="setFilters({ assignee: [], label: [], priority: [], due: [] })">Clear them</button>
@@ -562,7 +588,21 @@ async function onRestore() {
         {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
       </p>
 
-      <div v-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
+      <div v-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
+        <div class="mx-auto max-w-4xl">
+          <RecurringList
+            ref="recurringList"
+            :board-id="board.id"
+            :columns="board.columns"
+            :labels="labels"
+            :people="assignable"
+            :today="today"
+            :can-manage="can('RecurringManage')"
+          />
+        </div>
+      </div>
+
+      <div v-else-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
         <div class="mx-auto flex max-w-3xl flex-col gap-2">
           <p v-if="filterCount" class="text-sm text-muted-foreground" data-testid="archived-filters-note">
             Filters don't apply to archived tickets; they stay on for the board.
@@ -750,6 +790,18 @@ async function onRestore() {
         @changed="upsert"
         @removed="removeTicket"
         @close="closeTicket"
+        @repeat="onRepeat"
+      />
+      <RecurringDialog
+        v-model:open="repeatOpen"
+        :board-id="board.id"
+        :columns="board.columns"
+        :labels="labels"
+        :people="assignable"
+        :today="today"
+        :task="null"
+        :prefill="repeatFrom"
+        @saved="onRepeated"
       />
     </template>
   </div>

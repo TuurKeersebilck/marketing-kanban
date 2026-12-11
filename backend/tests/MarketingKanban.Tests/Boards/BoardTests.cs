@@ -190,7 +190,7 @@ public class BoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var rename = await As(member).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "Renamed", prefix = "MKT" });
 
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
-        Assert.Equal(["BoardView", "TicketCreate", "TicketEdit", "TicketDelete", "TicketComment", "TicketWatch"], Permissions(await Json(get)));
+        Assert.Equal(["BoardView", "TicketCreate", "TicketEdit", "TicketDelete", "TicketComment", "TicketWatch", "RecurringManage"], Permissions(await Json(get)));
         Assert.Equal(HttpStatusCode.Forbidden, rename.StatusCode);
     }
 

@@ -36,6 +36,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Watchers: a ticket's creator and assignees watch it automatically; Watch/Unwatch and a picker in the side panel let anyone on the board change who watches. Leaving a board stops your watches there. Existing tickets got their creators and assignees as watchers (#27)
 - Notification preferences: Settings → Notifications (also in the profile menu) lets everyone choose per event (assigned to you, status changes, due date changes, new comments) between the default, on and off; Workspace Admins set the defaults on the same page (#29)
 - Email notifications for watchers: status changes, due date changes and new comments, plus "assigned you" for a new assignee. Changes to a ticket within 5 minutes arrive as one email, never to the person who made them (#28)
+- Recurring ticket templates: a Recurring tab per board to create, edit, pause and delete them (every day, week on chosen days, month on day N, year, or every N days/weeks/months), and Repeat in the ticket panel to start one from a ticket. Tickets are created from them by #31 (#30)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

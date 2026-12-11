@@ -37,6 +37,8 @@ public enum Permission
     CommentDeleteAny,
     /// <summary>Add and remove a ticket's watchers, yourself included.</summary>
     TicketWatch,
+    /// <summary>Create, edit, pause and delete a board's recurring ticket templates.</summary>
+    RecurringManage,
 }
 
 public enum PermissionScope

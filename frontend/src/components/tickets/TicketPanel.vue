@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { Archive, ArchiveRestore, Eye, EyeOff, Loader2, Trash2 } from "@lucide/vue";
+import { Archive, ArchiveRestore, Eye, EyeOff, Loader2, Repeat, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,6 +61,8 @@ const emit = defineEmits<{
   close: [replace?: boolean];
   /** The board's label list is out of date (a picked label was deleted meanwhile). */
   labelsStale: [];
+  /** "Repeat": make a recurring template from this ticket, as saved. */
+  repeat: [ticket: Ticket];
 }>();
 
 const toast = useAppToast();
@@ -431,6 +433,12 @@ async function settled(current: Ticket) {
   return ticket.value?.id === current.id && !busy.value;
 }
 
+/** Hands the ticket as saved (after a running save) to the board, which opens the template form with it. */
+async function onRepeat() {
+  if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
+  emit("repeat", ticket.value);
+}
+
 /** Like a status change: not a field edit, so it waits for a running save and is never queued with one. */
 async function onToggleAssignee(userId: string, assign: boolean) {
   if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
@@ -744,6 +752,17 @@ const created = computed(() =>
         </div>
 
         <div class="flex flex-wrap items-center justify-end gap-2 border-t p-4">
+          <Button
+            v-if="!ticket.isArchived && can('RecurringManage')"
+            variant="outline"
+            size="sm"
+            class="mr-auto"
+            :disabled="busy"
+            data-testid="ticket-repeat"
+            @click="onRepeat"
+          >
+            <Repeat class="size-4" /> Repeat
+          </Button>
           <template v-if="can('TicketEdit')">
             <Button v-if="ticket.isArchived" variant="outline" size="sm" :disabled="busy" data-testid="ticket-restore" @click="setArchived(false)">
               <ArchiveRestore class="size-4" /> Restore

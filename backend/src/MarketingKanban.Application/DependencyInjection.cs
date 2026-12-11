@@ -1,3 +1,4 @@
+using MarketingKanban.Application.Recurring;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Boards;
 using MarketingKanban.Application.Comments;
@@ -49,6 +50,8 @@ public static class DependencyInjection
         services.AddScoped<CommentService>();
         services.AddScoped<NotificationPreferenceService>();
         services.AddScoped<TicketNotifier>();
+        services.AddScoped<WorkspaceClock>();
+        services.AddScoped<RecurringTaskService>();
         services.AddScoped<NotificationDigestProcessor>();
         return services;
     }

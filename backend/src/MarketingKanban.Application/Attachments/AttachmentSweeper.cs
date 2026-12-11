@@ -33,7 +33,9 @@ public sealed class AttachmentSweeper(IAppDbContext db, IAttachmentStorage stora
         foreach (var a in candidates)
         {
             var url = $"/attachments/{a.Id}";
-            if (!await db.Tickets.AnyAsync(t => t.BoardId == a.BoardId && t.Description != null && t.Description.Contains(url), ct))
+            // Recurring templates copy descriptions (and their images) into new tickets: their links count too.
+            if (!await db.Tickets.AnyAsync(t => t.BoardId == a.BoardId && t.Description != null && t.Description.Contains(url), ct)
+                && !await db.RecurringTasks.AnyAsync(r => r.BoardId == a.BoardId && r.Description != null && r.Description.Contains(url), ct))
                 unused.Add(a.Id);
         }
         if (unused.Count > 0)
