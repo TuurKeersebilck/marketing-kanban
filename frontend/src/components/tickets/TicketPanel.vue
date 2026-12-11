@@ -36,7 +36,7 @@ import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
 import TicketAttachments from "@/components/tickets/TicketAttachments.vue";
-import TicketComments from "@/components/tickets/TicketComments.vue";
+import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
 import type { Label as BoardLabel } from "@/services/labels";
 
@@ -660,10 +660,11 @@ const created = computed(() =>
             @changed="refresh(ticket)"
           />
 
-          <TicketComments
+          <TicketTimeline
             :board-id="ticket.boardId"
             :ticket-id="ticket.id"
             :can-comment="!ticket.isArchived && can('TicketComment')"
+            :revision="`${ticket.version}:${ticket.updatedAt}`"
           />
 
           <p class="text-xs text-muted-foreground">{{ created }}</p>
