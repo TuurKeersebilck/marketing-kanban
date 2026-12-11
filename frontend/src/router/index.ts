@@ -39,7 +39,13 @@ export const routes: RouteRecordRaw[] = [
       { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
       { path: "settings", name: "settings", component: () => import("@/views/SettingsView.vue"), meta: { title: "Settings" } },
       { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
-      { path: "b/:prefix", name: "board", component: () => import("@/views/BoardView.vue"), meta: { title: "Board" } },
+      {
+        // The ticket key is optional: /b/MKT is the board, /b/MKT/MKT-012 the board with that ticket open.
+        path: "b/:prefix/:ticketKey([A-Za-z]{2,6}-\\d+)?",
+        name: "board",
+        component: () => import("@/views/BoardView.vue"),
+        meta: { title: "Board" },
+      },
       {
         path: "b/:prefix/settings",
         name: "board-settings",

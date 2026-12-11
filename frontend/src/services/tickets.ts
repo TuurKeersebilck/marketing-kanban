@@ -1,0 +1,77 @@
+import { api } from "./api";
+
+export type TicketPriority = "Low" | "Medium" | "High" | "Urgent";
+
+export const TICKET_PRIORITIES: TicketPriority[] = ["Low", "Medium", "High", "Urgent"];
+
+export interface UserRef {
+  id: string;
+  displayName: string;
+}
+
+export interface Ticket {
+  id: string;
+  boardId: string;
+  columnId: string;
+  number: number;
+  /** MKT-001: what people use. */
+  key: string;
+  title: string;
+  /** yyyy-MM-dd in the workspace timezone, or null. */
+  dueDate: string | null;
+  priority: TicketPriority | null;
+  position: string;
+  isArchived: boolean;
+  completedAt: string | null;
+  createdBy: UserRef;
+  createdAt: string;
+  updatedAt: string;
+  /** Send back with an edit: a stale one is refused with 409 TICKET_CHANGED. */
+  version: number;
+}
+
+/** The fields an edit sends; the server replaces all three. */
+export interface TicketFields {
+  title: string;
+  dueDate: string | null;
+  priority: TicketPriority | null;
+}
+
+export const TICKET_MAX_TITLE = 200;
+
+/** MKT-012 → 12 when it belongs to this prefix, otherwise null. */
+export function ticketNumberFromKey(key: string, prefix: string): number | null {
+  const match = /^([A-Za-z]{2,6})-(\d{1,9})$/.exec(key);
+  if (!match || match[1]!.toUpperCase() !== prefix.toUpperCase()) return null;
+  const number = Number(match[2]);
+  return number > 0 ? number : null;
+}
+
+export const ticketService = {
+  /** Active tickets in board order, or the archived ones. */
+  async list(boardId: string, archived = false): Promise<Ticket[]> {
+    return (await api.get<Ticket[]>(`/boards/${boardId}/tickets`, { params: archived ? { archived: true } : {} })).data;
+  },
+  async get(boardId: string, ticketId: string): Promise<Ticket> {
+    return (await api.get<Ticket>(`/boards/${boardId}/tickets/${ticketId}`)).data;
+  },
+  async getByNumber(boardId: string, number: number): Promise<Ticket> {
+    return (await api.get<Ticket>(`/boards/${boardId}/tickets/number/${number}`)).data;
+  },
+  /** At the bottom of the column. */
+  async create(boardId: string, columnId: string, title: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets`, { columnId, title })).data;
+  },
+  async update(boardId: string, ticketId: string, fields: TicketFields, version: number): Promise<Ticket> {
+    return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}`, { ...fields, version })).data;
+  },
+  async archive(boardId: string, ticketId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/archive`)).data;
+  },
+  async restore(boardId: string, ticketId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/restore`)).data;
+  },
+  async remove(boardId: string, ticketId: string): Promise<void> {
+    await api.delete(`/boards/${boardId}/tickets/${ticketId}`);
+  },
+};

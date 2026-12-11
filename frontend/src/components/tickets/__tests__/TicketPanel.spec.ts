@@ -1,0 +1,215 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import TicketPanel from "@/components/tickets/TicketPanel.vue";
+import type { Board, BoardPermission } from "@/services/boards";
+import { ticketService, type Ticket } from "@/services/tickets";
+
+vi.mock("@/services/tickets", async (orig) => ({
+  ...(await orig<typeof import("@/services/tickets")>()),
+  ticketService: {
+    list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
+    archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+  },
+}));
+const success = vi.fn();
+const error = vi.fn();
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));
+
+const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"]): Board => ({
+  id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
+  columns: [
+    { id: "bl", name: "Backlog", category: "Backlog", position: "a0" },
+    { id: "todo", name: "To Do", category: "Unstarted", position: "a1" },
+  ],
+});
+
+const ticket = (over: Partial<Ticket> = {}): Ticket => ({
+  id: "t1", boardId: "b1", columnId: "todo", number: 12, key: "SOC-012", title: "Launch post", dueDate: null,
+  priority: null, position: "a0", isArchived: false, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
+  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, ...over,
+});
+
+const conflict = {
+  isAxiosError: true,
+  response: { status: 409, data: { code: "TICKET_CHANGED", message: "Someone else changed this ticket." } },
+};
+
+async function mountPanel(b = board()) {
+  const wrapper = mount(TicketPanel, { props: { board: b, number: 12 }, attachTo: document.body });
+  await flushPromises();
+  return wrapper;
+}
+const inBody = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector);
+
+async function typeTitle(value: string) {
+  const input = inBody<HTMLInputElement>("[data-testid=ticket-title]")!;
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  await flushPromises();
+  return input;
+}
+
+describe("TicketPanel", () => {
+  beforeEach(() => {
+    // reset, not clear: queued mockImplementationOnce answers from a failed test must not leak into the next
+    vi.resetAllMocks();
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket());
+  });
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("loads the ticket by its number and shows key, title and status", async () => {
+    const wrapper = await mountPanel();
+
+    expect(ticketService.getByNumber).toHaveBeenCalledWith("b1", 12);
+    expect(inBody("[data-testid=ticket-key]")!.textContent).toContain("SOC-012");
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch post");
+    expect(inBody("[data-testid=ticket-status]")!.textContent).toContain("To Do");
+    wrapper.unmount();
+  });
+
+  it("saves an edited title on blur with the version it was read at", async () => {
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ title: "Launch video", version: 8 }));
+    const wrapper = await mountPanel();
+
+    const input = await typeTitle("  Launch video ");
+    input.dispatchEvent(new Event("blur"));
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch video", dueDate: null, priority: null }, 7);
+    expect(wrapper.emitted("changed")?.[0]?.[0]).toMatchObject({ title: "Launch video", version: 8 });
+    wrapper.unmount();
+  });
+
+  it("puts an emptied title back instead of saving it", async () => {
+    const wrapper = await mountPanel();
+
+    const input = await typeTitle("   ");
+    input.dispatchEvent(new Event("blur"));
+    await flushPromises();
+
+    expect(ticketService.update).not.toHaveBeenCalled();
+    expect(input.value).toBe("Launch post");
+    wrapper.unmount();
+  });
+
+  it("keeps typing done while a save runs and saves it next with the new version", async () => {
+    let answer!: (t: Ticket) => void;
+    vi.mocked(ticketService.update)
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce(ticket({ title: "Third", version: 9 }));
+    const wrapper = await mountPanel();
+
+    (await typeTitle("Second")).dispatchEvent(new Event("blur"));
+    const input = await typeTitle("Third");
+    input.dispatchEvent(new Event("blur"));
+    answer(ticket({ title: "Second", version: 8 }));
+    await flushPromises();
+
+    expect(input.value).toBe("Third");
+    expect(ticketService.update).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(ticketService.update).mock.calls[1]).toEqual(["b1", "t1", { title: "Third", dueDate: null, priority: null }, 8]);
+    wrapper.unmount();
+  });
+
+  it("reloads the ticket when someone else saved first (409)", async () => {
+    vi.mocked(ticketService.update).mockRejectedValue(conflict);
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ title: "Their title", version: 8 }));
+    const wrapper = await mountPanel();
+
+    (await typeTitle("My title")).dispatchEvent(new Event("blur"));
+    await flushPromises();
+
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Someone else changed this ticket"));
+    expect(ticketService.get).toHaveBeenCalledWith("b1", "t1");
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Their title");
+    expect(wrapper.emitted("changed")?.at(-1)?.[0]).toMatchObject({ version: 8 });
+    wrapper.unmount();
+  });
+
+  it("asks to replace the address when the linked ticket doesn't exist", async () => {
+    vi.mocked(ticketService.getByNumber).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Ticket not found." } },
+    });
+    const wrapper = await mountPanel();
+
+    expect(error).toHaveBeenCalledWith("Ticket not found.");
+    expect(wrapper.emitted("close")).toEqual([[true]]);
+    wrapper.unmount();
+  });
+
+  it("loads the other board's ticket when only the board changes (MKT-1 to HR-1)", async () => {
+    const wrapper = await mountPanel();
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ id: "t2", boardId: "b2", key: "HR-012", title: "Payroll" }));
+
+    await wrapper.setProps({ board: { ...board(), id: "b2", prefix: "HR" } });
+    await flushPromises();
+
+    expect(ticketService.getByNumber).toHaveBeenLastCalledWith("b2", 12);
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Payroll");
+    wrapper.unmount();
+  });
+
+  it("doesn't save a half-typed title when the priority changes", async () => {
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ priority: "High", version: 8 }));
+    const wrapper = await mountPanel();
+
+    await typeTitle("Launch po");
+    (wrapper.vm as unknown as { onPriority: (v: string) => void }).onPriority("High");
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", dueDate: null, priority: "High" }, 7);
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch po");
+    wrapper.unmount();
+  });
+
+  it("can't archive or delete while a save runs", async () => {
+    vi.mocked(ticketService.update).mockImplementation(() => new Promise(() => {}));
+    const wrapper = await mountPanel();
+
+    (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+    await flushPromises();
+
+    expect(inBody<HTMLButtonElement>("[data-testid=ticket-archive]")!.disabled).toBe(true);
+    expect(inBody<HTMLButtonElement>("[data-testid=ticket-delete]")!.disabled).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("deletes only after the confirm", async () => {
+    vi.mocked(ticketService.remove).mockResolvedValue();
+    const wrapper = await mountPanel();
+
+    inBody("[data-testid=ticket-delete]")!.click();
+    await flushPromises();
+    expect(ticketService.remove).not.toHaveBeenCalled();
+    inBody("[data-testid=confirm-delete-ticket]")!.click();
+    await flushPromises();
+
+    expect(ticketService.remove).toHaveBeenCalledWith("b1", "t1");
+    expect(wrapper.emitted("removed")).toEqual([["t1"]]);
+    expect(wrapper.emitted("close")).toBeTruthy();
+    wrapper.unmount();
+  });
+
+  it("is read-only without TicketEdit, and for an archived ticket offers Restore", async () => {
+    const readOnly = await mountPanel(board(["BoardView"]));
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.readOnly).toBe(true);
+    expect(inBody("[data-testid=ticket-delete]")).toBeNull();
+    expect(inBody("[data-testid=ticket-archive]")).toBeNull();
+    readOnly.unmount();
+    document.body.innerHTML = "";
+
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ isArchived: true }));
+    vi.mocked(ticketService.restore).mockResolvedValue(ticket({ isArchived: false, version: 8 }));
+    const archived = await mountPanel();
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.readOnly).toBe(true);
+    inBody("[data-testid=ticket-restore]")!.click();
+    await flushPromises();
+
+    expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1");
+    expect(archived.emitted("changed")?.[0]?.[0]).toMatchObject({ isArchived: false });
+    archived.unmount();
+  });
+});

@@ -104,6 +104,25 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_ticket_is_found_by_its_number_on_its_own_board_only()
+    {
+        var (member, board) = await BoardWithMemberAsync();
+        var other = await AddBoardAsync("HR", members: (member, BoardRole.Member));
+        var ticket = await CreateOk(As(member), board);
+        await As(member).PostAsync($"/api/boards/{board.Id}/tickets/{Id(ticket)}/archive", null);
+
+        var found = await As(member).GetAsync($"/api/boards/{board.Id}/tickets/number/1");
+        var elsewhere = await As(member).GetAsync($"/api/boards/{other.Id}/tickets/number/1");
+        var missing = await As(member).GetAsync($"/api/boards/{board.Id}/tickets/number/2");
+
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+        Assert.Equal(Id(ticket), Id(await Json(found)));
+        Assert.True((await Json(found)).GetProperty("isArchived").GetBoolean());
+        Assert.Equal("TICKET_NOT_FOUND", await Code(elsewhere));
+        Assert.Equal("TICKET_NOT_FOUND", await Code(missing));
+    }
+
+    [Fact]
     public async Task Fifty_parallel_creates_on_one_board_get_fifty_distinct_gap_free_numbers()
     {
         var (member, board) = await BoardWithMemberAsync();

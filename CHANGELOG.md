@@ -21,6 +21,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Columns: Board settings → Columns to add, rename, reorder (up and down), recategorise (To do, In progress, Done) and delete columns. The Backlog column stays first and fixed, and a board keeps at least one Done column. Positions are computed by the server (#14)
 - Toasts are now styled and float at the bottom right: the vue-sonner stylesheet was never imported, so every toast rendered unstyled below the page (#13)
 - Tickets (API): create in any column with keys like `MKT-001` from a per-board counter (numbers never reused, also after a delete), edit title, due date and priority with a conflict check against stale edits, archive and restore, delete. Every change is recorded as activity. Columns with tickets can't be deleted, and a column that becomes Done completes its tickets (#15)
+- Tickets on the board: cards per column, "+ Add" at the bottom of a column (title, Enter, and the box stays open for the next one), and a side panel with its own link (`/b/MKT/MKT-012`) to edit the title, due date and priority in place, archive, restore and delete with a confirm. A change someone else saved first reloads the ticket instead of overwriting it (#16)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

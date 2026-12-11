@@ -62,6 +62,14 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         return await ReadAsync(boardId, ticketId, ct);
     }
 
+    /// <summary>By its number on the board: what a link like /b/MKT/MKT-012 carries. Archived tickets too.</summary>
+    public async Task<TicketDto> GetByNumberAsync(Guid boardId, int number, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        return await Project(db.Tickets.AsNoTracking().Where(t => t.BoardId == boardId && t.Number == number))
+            .SingleOrDefaultAsync(ct) ?? throw NotFound();
+    }
+
     /// <summary>Newest first; rows of one edit in the order they were written (title, due date, priority).</summary>
     public async Task<IReadOnlyList<TicketActivityDto>> ActivityAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
