@@ -139,3 +139,11 @@
   pointer-events: none;
   color: var(--muted-foreground);
 }
+
+/* Rows that scroll sideways on a phone (board tabs, filters, #36): swiping is the cue, no scrollbar. */
+@utility scrollbar-hidden {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

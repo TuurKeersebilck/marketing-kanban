@@ -106,47 +106,50 @@ onBeforeUnmount(() => clearTimeout(timer));
         @keydown.enter.prevent="flush"
       />
     </div>
-    <Button
-      size="sm"
-      :variant="mine ? 'secondary' : 'outline'"
-      :aria-pressed="mine"
-      data-testid="filter-mine"
-      @click="set('assignee', ME, !mine)"
-    >
-      Assigned to me
-    </Button>
-    <DropdownMenu v-for="m in menus" :key="m.key">
-      <DropdownMenuTrigger as-child>
-        <Button size="sm" :variant="countIn(m.key) ? 'secondary' : 'outline'" :data-testid="`filter-${m.key}`">
-          {{ m.title }}
-          <span v-if="countIn(m.key)" class="rounded bg-primary px-1 text-xs text-primary-foreground tabular-nums">{{ countIn(m.key) }}</span>
-          <ChevronDown class="size-3.5 opacity-60" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" class="max-h-80 w-56 overflow-y-auto" :data-testid="`filter-menu-${m.key}`">
-        <p v-if="!m.options.length" class="px-2 py-1.5 text-sm text-muted-foreground">{{ m.empty }}</p>
-        <template v-for="(o, i) in m.options" :key="o.value">
-          <DropdownMenuSeparator v-if="o.value === NONE && i > 0" />
-          <DropdownMenuCheckboxItem
-            :model-value="has(m.key, o.value)"
-            :data-testid="`filter-option-${m.key}-${o.label}`"
-            @select.prevent
-            @update:model-value="(on: boolean) => set(m.key, o.value, on)"
-          >
-            <span v-if="o.swatch" :class="['size-2.5 shrink-0 rounded-full', o.swatch]" aria-hidden="true" />
-            <span class="truncate">{{ o.label }}</span>
-          </DropdownMenuCheckboxItem>
-        </template>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    <Button
-      v-if="count"
-      size="sm"
-      variant="ghost"
-      data-testid="filter-clear"
-      @click="emit('change', NO_FILTERS)"
-    >
-      <X class="size-4" /> Clear {{ count }} {{ count === 1 ? "filter" : "filters" }}
-    </Button>
+    <!-- One line that scrolls sideways on a phone (#36), wrapping with the search from sm up. -->
+    <div class="scrollbar-hidden -mx-4 flex w-[calc(100%+2rem)] gap-1.5 overflow-x-auto px-4 *:shrink-0 sm:contents">
+      <Button
+        size="sm"
+        :variant="mine ? 'secondary' : 'outline'"
+        :aria-pressed="mine"
+        data-testid="filter-mine"
+        @click="set('assignee', ME, !mine)"
+      >
+        Assigned to me
+      </Button>
+      <DropdownMenu v-for="m in menus" :key="m.key">
+        <DropdownMenuTrigger as-child>
+          <Button size="sm" :variant="countIn(m.key) ? 'secondary' : 'outline'" :data-testid="`filter-${m.key}`">
+            {{ m.title }}
+            <span v-if="countIn(m.key)" class="rounded bg-primary px-1 text-xs text-primary-foreground tabular-nums">{{ countIn(m.key) }}</span>
+            <ChevronDown class="size-3.5 opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" class="max-h-80 w-56 overflow-y-auto" :data-testid="`filter-menu-${m.key}`">
+          <p v-if="!m.options.length" class="px-2 py-1.5 text-sm text-muted-foreground">{{ m.empty }}</p>
+          <template v-for="(o, i) in m.options" :key="o.value">
+            <DropdownMenuSeparator v-if="o.value === NONE && i > 0" />
+            <DropdownMenuCheckboxItem
+              :model-value="has(m.key, o.value)"
+              :data-testid="`filter-option-${m.key}-${o.label}`"
+              @select.prevent
+              @update:model-value="(on: boolean) => set(m.key, o.value, on)"
+            >
+              <span v-if="o.swatch" :class="['size-2.5 shrink-0 rounded-full', o.swatch]" aria-hidden="true" />
+              <span class="truncate">{{ o.label }}</span>
+            </DropdownMenuCheckboxItem>
+          </template>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button
+        v-if="count"
+        size="sm"
+        variant="ghost"
+        data-testid="filter-clear"
+        @click="emit('change', NO_FILTERS)"
+      >
+        <X class="size-4" /> Clear {{ count }} {{ count === 1 ? "filter" : "filters" }}
+      </Button>
+    </div>
   </div>
 </template>

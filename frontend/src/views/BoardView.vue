@@ -647,7 +647,12 @@ async function onRestore() {
         </Button>
       </div>
 
-      <nav class="flex items-end gap-1 border-b px-4 pt-3 sm:px-6" aria-label="Board views">
+      <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
+      <nav
+        class="scrollbar-hidden flex items-end gap-1 overflow-x-auto overflow-y-hidden px-4 pt-3 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
+        aria-label="Board views"
+        @focusin="(e: FocusEvent) => (e.target as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })"
+      >
         <RouterLink
           v-for="t in [
             { id: 'board', label: 'Board', to: `/b/${board.prefix}` },
@@ -658,7 +663,7 @@ async function onRestore() {
           :key="t.id"
           :to="{ path: t.to, query: filtersToQuery(filters) }"
           :class="[
-            '-mb-px flex items-center gap-1.5 border-b-2 px-3 pb-2 text-sm font-medium transition-colors',
+            'flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 text-sm font-medium transition-colors',
             tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
           ]"
           :aria-current="tab === t.id ? 'page' : undefined"
@@ -669,7 +674,7 @@ async function onRestore() {
             {{ lists[listKey(ALL, backlogColumn.id)]?.length ?? 0 }}
           </span>
         </RouterLink>
-        <div v-if="tab === 'board'" class="ml-auto flex items-center gap-1 pb-1.5 text-sm" role="group" aria-label="Group by">
+        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-1 pb-1.5 text-sm" role="group" aria-label="Group by">
           <span class="hidden pr-1 text-muted-foreground sm:inline">Group by</span>
           <Button
             v-for="g in (['status', 'assignee'] as const)"
@@ -812,11 +817,16 @@ async function onRestore() {
         </div>
       </div>
 
-      <div v-else-if="groupBy === 'status'" class="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 sm:px-6" data-testid="board-columns">
+      <!-- Phones snap one column at a time, but not during a drag: a snap would undo the drag's autoscroll. -->
+      <div
+        v-else-if="groupBy === 'status'"
+        :class="['flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 max-sm:scroll-px-4 sm:px-6', !dragging && 'max-sm:snap-x max-sm:snap-mandatory']"
+        data-testid="board-columns"
+      >
         <section
           v-for="column in boardColumns"
           :key="column.id"
-          class="flex max-h-full w-72 shrink-0 flex-col rounded-xl bg-muted/50 p-3"
+          class="flex max-h-full w-72 shrink-0 snap-start flex-col rounded-xl bg-muted/50 p-3 max-sm:w-[calc(100vw-4rem)]"
           :data-testid="`column-${column.name}`"
         >
           <h3 class="mb-2 flex items-center justify-between text-sm font-medium">
