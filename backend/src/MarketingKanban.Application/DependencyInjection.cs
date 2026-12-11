@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<RecurringTaskService>();
         services.AddScoped<RecurringTicketGenerator>();
         services.AddScoped<ReminderProcessor>();
+        services.AddScoped<AutoArchiveService>();
         services.AddScoped<NotificationDigestProcessor>();
         return services;
     }

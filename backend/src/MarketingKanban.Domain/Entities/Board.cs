@@ -24,6 +24,13 @@ public partial class Board
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    public const int MaxAutoArchiveDays = 365;
+
+    /// <summary>
+    /// Archive tickets in a Done column this many days after they were completed (#68); null: off.
+    /// </summary>
+    public int? AutoArchiveDays { get; set; }
+
     public ICollection<BoardMember> Members { get; } = new List<BoardMember>();
     public ICollection<Column> Columns { get; } = new List<Column>();
 

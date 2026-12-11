@@ -49,6 +49,9 @@ public class Ticket
     /// <summary>Set when the ticket enters a Done column (or its column becomes Done), cleared when it leaves.</summary>
     public DateTimeOffset? CompletedAt { get; set; }
 
+    /// <summary>When it was last restored from the archive: auto-archive counts its days from this too (#68).</summary>
+    public DateTimeOffset? RestoredAt { get; set; }
+
     public Guid CreatedById { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
