@@ -51,13 +51,16 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
     }
 
     /// <summary>
-    /// Takes the user off the board. Their assignments and watches on this board's tickets must go
-    /// in the same transaction (tickets arrive in #15, assignees and watchers in #19).
+    /// Takes the user off the board and, in the same transaction, off this board's tickets as assignee
+    /// (watches follow when watchers exist). Under the board lock, like assigning: an assign running at
+    /// the same moment either commits first (and is removed here) or sees the user is gone.
     /// </summary>
     public async Task RemoveAsync(Guid boardId, Guid userId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManageMembers, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Same lock as TicketService (a no-op update of the board row).
+        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
         var member = await db.BoardMembers.SingleOrDefaultAsync(m => m.BoardId == boardId && m.UserId == userId, ct)
                      ?? throw MemberNotFound();
         if (ManagerRoles.Contains(member.Role))

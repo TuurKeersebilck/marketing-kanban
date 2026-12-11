@@ -336,6 +336,7 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == old.UserId).ExecuteDeleteAsync(ct);
             Log(ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now);
         }
+        await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
     }
 
     /// <summary>

@@ -201,6 +201,26 @@ public class TicketAssigneeTests(PostgresFixture fixture) : DatabaseTestBase(fix
         Assert.Equal((TicketActivityType.AssigneeRemoved, _bob.DisplayName, (string?)null), (await Activity(t)).Last());
     }
 
+    [Fact]
+    public async Task Removing_a_member_while_someone_assigns_them_never_leaves_them_assigned()
+    {
+        await SetUpAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var t = await Add($"t{round}");
+            var db = NewContext();
+            var temp = await TestUsers.AddAsync(db, $"temp{round}@example.test");
+            db.BoardMembers.Add(new BoardMember { BoardId = _board.Id, UserId = temp.Id, Role = BoardRole.Member, AddedAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+
+            var responses = await Task.WhenAll(Assign(t, temp), As(_ann).DeleteAsync($"/api/boards/{_board.Id}/members/{temp.Id}"));
+
+            Assert.Equal(HttpStatusCode.NoContent, responses[1].StatusCode);
+            Assert.Contains(responses[0].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.BadRequest });
+            Assert.Empty(await AssigneesOf(t));
+        }
+    }
+
     // Lane drags (board grouped by assignee): business-rules#Swimlanes.
 
     private Task<HttpResponseMessage> MoveLane(Guid t, Guid column, Guid? from, Guid? to) =>

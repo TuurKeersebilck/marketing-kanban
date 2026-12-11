@@ -129,7 +129,19 @@ watch(() => board.value?.id, async (id) => {
   }
 }, { immediate: true });
 
-async function toggleAssignee(ticket: Ticket, userId: string, assign: boolean) {
+/**
+ * The card's picker stays open, so ticks can follow each other fast: per ticket they run one after
+ * another, so answers arrive in order and the last one shown is the server's latest state.
+ */
+const assignQueues = new Map<string, Promise<void>>();
+function toggleAssignee(ticket: Ticket, userId: string, assign: boolean) {
+  const run = (assignQueues.get(ticket.id) ?? Promise.resolve()).then(() => sendAssignee(ticket, userId, assign));
+  assignQueues.set(ticket.id, run);
+  void run.finally(() => {
+    if (assignQueues.get(ticket.id) === run) assignQueues.delete(ticket.id);
+  });
+}
+async function sendAssignee(ticket: Ticket, userId: string, assign: boolean) {
   const b = board.value;
   if (!b) return;
   try {
@@ -184,6 +196,13 @@ async function onDragEnd(event: SortableEvent) {
     if (change === "refused") {
       toast.error("A ticket with several assignees can't change lane by drag. Change its assignees in the ticket.");
       return; // the finally below puts it back
+    }
+    // A lane can belong to someone who can't be assigned any more (disabled, left): say so here,
+    // instead of a server refusal that would also undo the status change in the same drop.
+    if (change?.to && assignable.value.length && !assignable.value.some((u) => u.id === change.to)) {
+      const name = lanes.value.find((l) => l.id === change.to)?.name ?? "This person";
+      toast.error(`${name} can't be assigned on this board any more.`);
+      return;
     }
     const lane = change ?? undefined;
 

@@ -21,8 +21,10 @@ public sealed record UpdateTicketRequest(
     TicketPriority? Priority,
     [Required] uint? Version);
 
-/// <summary>BeforeId: the ticket that ends up directly above; AfterId: directly below. Both null: an empty column.</summary>
-/// <summary>Lane: only on the board grouped by assignee, the lane left and the lane dropped in (null = Unassigned).</summary>
+/// <summary>
+/// BeforeId: the ticket that ends up directly above; AfterId: directly below. Both null: an empty column.
+/// Lane: only on the board grouped by assignee, the lane left and the lane dropped in (null = Unassigned).
+/// </summary>
 public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId, Guid? AfterId, LaneChange? Lane = null);
 
 public sealed record AssignRequest([Required] Guid? UserId);
