@@ -23,3 +23,20 @@ public sealed class UserNotificationPreferenceConfiguration : IEntityTypeConfigu
         builder.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+public sealed class PendingNotificationConfiguration : IEntityTypeConfiguration<PendingNotification>
+{
+    public void Configure(EntityTypeBuilder<PendingNotification> builder)
+    {
+        builder.Property(n => n.Event).HasConversion<string>().HasMaxLength(40);
+        builder.Property(n => n.Text).HasMaxLength(PendingNotification.MaxTextLength).IsRequired();
+        // The digest groups by recipient and ticket and looks for groups whose first row is old enough.
+        builder.HasIndex(n => new { n.RecipientId, n.TicketId, n.CreatedAt });
+        builder.HasIndex(n => n.CreatedAt);
+        // A deleted ticket sends nothing.
+        builder.HasOne(n => n.Ticket).WithMany().HasForeignKey(n => n.TicketId).OnDelete(DeleteBehavior.Cascade);
+        // Users are disabled, never deleted.
+        builder.HasOne(n => n.Recipient).WithMany().HasForeignKey(n => n.RecipientId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(n => n.Actor).WithMany().HasForeignKey(n => n.ActorId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

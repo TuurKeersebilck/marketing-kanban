@@ -40,3 +40,31 @@ public class UserNotificationPreference
 
     public User User { get; set; } = null!;
 }
+
+/// <summary>
+/// One change waiting to be emailed to one watcher (business-rules#Notifications), written in the same
+/// transaction as the change. The digest sends a recipient's rows for a ticket together, five minutes after
+/// the first of them, and deletes them. Removed with the ticket.
+/// </summary>
+public class PendingNotification
+{
+    public const int MaxTextLength = 500;
+
+    public Guid Id { get; set; }
+    public Guid TicketId { get; set; }
+    public Guid RecipientId { get; set; }
+    public Guid ActorId { get; set; }
+    public NotificationEvent Event { get; set; }
+
+    /// <summary>What happened, after the actor's name: "moved it from To Do to In Progress". Plain text.</summary>
+    public string Text { get; set; } = "";
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Digest passes that failed on this row's group; the group is dropped at NotificationDigestProcessor.MaxAttempts.</summary>
+    public int Attempts { get; set; }
+
+    public Ticket Ticket { get; set; } = null!;
+    public User Recipient { get; set; } = null!;
+    public User Actor { get; set; } = null!;
+}

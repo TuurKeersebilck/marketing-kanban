@@ -48,6 +48,8 @@ public static class DependencyInjection
         services.AddScoped<TicketService>();
         services.AddScoped<CommentService>();
         services.AddScoped<NotificationPreferenceService>();
+        services.AddScoped<TicketNotifier>();
+        services.AddScoped<NotificationDigestProcessor>();
         return services;
     }
 }

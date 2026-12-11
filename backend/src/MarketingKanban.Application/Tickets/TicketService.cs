@@ -1,5 +1,6 @@
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Authorization;
+using MarketingKanban.Application.Notifications;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
@@ -60,7 +61,7 @@ public sealed record TicketActivityDto(
 /// </summary>
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    IAttachmentStorage storage)
+    IAttachmentStorage storage, TicketNotifier notifier)
 {
     /// <summary>
     /// The board's tickets: active ones in board order (column, then position), or the archived ones,
@@ -175,7 +176,10 @@ public sealed class TicketService(
             await LogDescriptionChangeAsync(ticket.Id, now, ct);
         }
         if (ticket.DueDate != dueDate)
+        {
+            await notifier.QueueAsync(ticket.Id, NotificationEvent.DueDateChanged, TicketNotifier.DueDateText(ticket.DueDate, dueDate), ct);
             Log(ticket.Id, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
+        }
         if (ticket.Priority != priority)
             Log(ticket.Id, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
 
@@ -329,7 +333,10 @@ public sealed class TicketService(
             throw NotFound(); // deleted meanwhile
 
         if (from.Id != to.Id)
+        {
             Log(ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
+            await notifier.QueueAsync(ticketId, NotificationEvent.StatusChanged, $"moved it from {from.Name} to {to.Name}", ct);
+        }
         if (lane is not null && lane.From != lane.To)
             await ChangeLaneAsync(boardId, ticketId, lane, now, ct);
         await SaveOrNotFoundAsync(ticketId, ct);
@@ -354,6 +361,7 @@ public sealed class TicketService(
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = to, AssignedAt = now });
             await WatchAsync(ticketId, to, now, ct);
             Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: to);
         }
         if (current.SingleOrDefault() is { } old)
         {
@@ -408,6 +416,7 @@ public sealed class TicketService(
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
             await WatchAsync(ticketId, userId, now, ct);
             Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: userId);
         }
         else
         {
