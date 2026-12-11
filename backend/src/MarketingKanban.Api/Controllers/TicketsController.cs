@@ -35,6 +35,11 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     public Task<TicketDto> Get(Guid boardId, Guid ticketId, CancellationToken ct) =>
         tickets.GetAsync(boardId, ticketId, ct);
 
+    [HttpGet("number/{number:int}")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<TicketDto> GetByNumber(Guid boardId, int number, CancellationToken ct) =>
+        tickets.GetByNumberAsync(boardId, number, ct);
+
     [HttpGet("{ticketId:guid}/activity")]
     [RequiresPermission(Permission.BoardView)]
     public Task<IReadOnlyList<TicketActivityDto>> Activity(Guid boardId, Guid ticketId, CancellationToken ct) =>
