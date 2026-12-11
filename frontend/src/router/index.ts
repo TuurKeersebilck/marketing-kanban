@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router"
 import AppLayout from "@/components/layout/AppLayout.vue";
 import { installAuthGuard } from "./guards";
 import { APP_NAME } from "./title";
+import { useAuthStore } from "@/stores/auth";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -37,8 +38,21 @@ export const routes: RouteRecordRaw[] = [
     component: AppLayout,
     children: [
       { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
-      { path: "settings", name: "settings", component: () => import("@/views/SettingsView.vue"), meta: { title: "Settings" } },
+      {
+        path: "settings",
+        name: "settings",
+        component: () => import("@/views/SettingsView.vue"),
+        meta: { title: "Settings" },
+        // General is the admins' page; everyone else has their notification settings.
+        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || { name: "settings-notifications" },
+      },
       { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
+      {
+        path: "settings/notifications",
+        name: "settings-notifications",
+        component: () => import("@/views/NotificationsView.vue"),
+        meta: { title: "Notifications" },
+      },
       {
         // The ticket key is optional: /b/MKT is the board, /b/MKT/MKT-012 the board with that ticket open.
         path: "b/:prefix/:ticketKey([A-Za-z]{2,6}-\\d+)?",

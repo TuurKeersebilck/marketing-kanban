@@ -37,12 +37,12 @@ describe("LoginView", () => {
 
   it("signs in and continues to the page the user wanted", async () => {
     vi.mocked(authService.login).mockResolvedValue(me);
-    const { wrapper, router } = await mountAt("/login?redirect=/settings");
+    const { wrapper, router } = await mountAt("/login?redirect=/settings/notifications");
 
     await fill(wrapper, " a@example.test ", "pw");
 
     expect(authService.login).toHaveBeenCalledWith("a@example.test", "pw");
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/settings"));
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/settings/notifications"));
   });
 
   it("never redirects off-site", async () => {
