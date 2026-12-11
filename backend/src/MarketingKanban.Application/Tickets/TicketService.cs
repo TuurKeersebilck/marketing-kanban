@@ -55,6 +55,12 @@ public sealed record TicketActivityDto(
     string? NewValue,
     DateTimeOffset CreatedAt);
 
+/// <summary>A board on the My tasks page: its columns for the status picker, and whether the caller may move its tickets.</summary>
+public sealed record MyTasksBoardDto(Guid Id, string Name, string Prefix, IReadOnlyList<Boards.ColumnDto> Columns, bool CanEdit);
+
+/// <summary>The caller's open tickets (#34), soonest due first, undated last.</summary>
+public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnlyList<TicketDto> Tickets);
+
 /// <summary>
 /// Tickets (business-rules#Tickets). Every query is scoped to the board in the URL, after the
 /// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
@@ -64,6 +70,36 @@ public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
     IAttachmentStorage storage, TicketNotifier notifier)
 {
+    /// <summary>
+    /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
+    /// on boards they can see that aren't archived. Grouping by due date is the page's (workspace "today").
+    /// </summary>
+    public async Task<MyTasksDto> MyTasksAsync(CancellationToken ct)
+    {
+        var me = currentUser.UserId!.Value;
+        var visible = (await access.VisibleBoardsAsync(ct)).Where(b => !b.IsArchived);
+        var tickets = db.Tickets.AsNoTracking()
+            .Where(t => !t.IsArchived && t.Column.Category != ColumnCategory.Done
+                        && visible.Any(b => b.Id == t.BoardId)
+                        && db.TicketAssignees.Any(a => a.TicketId == t.Id && a.UserId == me))
+            .OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenBy(t => t.Board.Name).ThenBy(t => t.Number);
+        var list = await Project(tickets, withDescription: false).ToListAsync(ct);
+
+        var boardIds = list.Select(t => t.BoardId).Distinct().ToList();
+        // The caller's roles in the same query: one permission check per board would be a query each.
+        var workspaceRole = await db.Users.Where(u => u.Id == me).Select(u => u.WorkspaceRole).SingleAsync(ct);
+        var boards = await db.Boards.AsNoTracking().Where(b => boardIds.Contains(b.Id)).OrderBy(b => b.Name)
+            .Select(b => new
+            {
+                b.Id, b.Name, b.Prefix, b.IsArchived,
+                Role = b.Members.Where(m => m.UserId == me).Select(m => (BoardRole?)m.Role).FirstOrDefault(),
+                Columns = b.Columns.OrderBy(c => c.Position).Select(c => new Boards.ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
+            })
+            .ToListAsync(ct);
+        return new MyTasksDto(boards.Select(b => new MyTasksBoardDto(b.Id, b.Name, b.Prefix, b.Columns,
+            RolePermissions.Grants(workspaceRole, b.Role, Permission.TicketEdit, b.IsArchived))).ToList(), list);
+    }
+
     /// <summary>
     /// The board's tickets: active ones in board order (column, then position), or the archived ones,
     /// most recently archived first.

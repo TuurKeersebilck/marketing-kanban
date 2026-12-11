@@ -38,6 +38,7 @@ export const routes: RouteRecordRaw[] = [
     component: AppLayout,
     children: [
       { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
+      { path: "my-tasks", name: "my-tasks", component: () => import("@/views/MyTasksView.vue"), meta: { title: "My tasks" } },
       {
         path: "settings",
         name: "settings",

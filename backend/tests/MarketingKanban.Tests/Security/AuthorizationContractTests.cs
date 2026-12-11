@@ -105,6 +105,7 @@ public class AuthorizationContractTests
         // Everyone's own notification choices.
         ["GET /api/me/notifications"] = EndpointInventory.Authenticated,
         ["GET /api/search"] = EndpointInventory.Authenticated,
+        ["GET /api/me/tasks"] = EndpointInventory.Authenticated,
         ["PUT /api/me/notifications/{notificationEvent}"] = EndpointInventory.Authenticated,
         ["DELETE /api/me/notifications/{notificationEvent}"] = EndpointInventory.Authenticated,
         ["DELETE /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),
