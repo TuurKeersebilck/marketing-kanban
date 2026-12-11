@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { useEventListener } from "@vueuse/core";
+import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
 import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
+import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
@@ -23,6 +24,8 @@ import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
+import { ME, activeFilterCount, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
+import { todayIn } from "@/lib/dueDates";
 import { useAuthStore } from "@/stores/auth";
 
 const route = useRoute();
@@ -91,10 +94,111 @@ function setGroupBy(value: GroupBy) {
   rebuild();
 }
 
-const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
-const lanes = computed<Lane[]>(() =>
-  groupBy.value === "assignee" ? buildLanes(tickets.value, onBoard) : [{ id: ALL, name: "", isDisabled: false }],
+/** The board's labels for the panel's picker; tickets carry their own labels for the chips. */
+const labels = ref<Label[]>([]);
+/** Whether `labels` is the board's list (not empty because it is loading or failed): filters prune by it. */
+const labelsLoaded = ref(false);
+async function loadLabels() {
+  const id = board.value?.id;
+  if (!id) return;
+  try {
+    const loaded = await labelService.list(id);
+    if (board.value?.id === id) {
+      labels.value = loaded;
+      labelsLoaded.value = true;
+    }
+  } catch {
+    // Not fatal: the picker then offers none.
+  }
+}
+watch(() => board.value?.id, () => {
+  labels.value = [];
+  labelsLoaded.value = false;
+  void loadLabels();
+}, { immediate: true });
+
+/** For the pickers. A failure leaves them empty; assigning then says why. */
+const assignable = ref<UserRef[]>([]);
+const assignableLoaded = ref(false);
+watch(() => board.value?.id, async (id) => {
+  assignable.value = [];
+  assignableLoaded.value = false;
+  if (!id) return;
+  try {
+    const users = await ticketService.assignable(id);
+    if (board.value?.id === id) {
+      assignable.value = users;
+      assignableLoaded.value = true;
+    }
+  } catch {
+    // Not fatal: the board works without the pickers.
+  }
+}, { immediate: true });
+
+/**
+ * Filters (business-rules#Filters) live in the address, so a filtered board can be shared and Back
+ * undoes a change. Everything below works on the tickets they let through.
+ */
+/** Who the assignee filter offers: everyone assignable, plus people still assigned here who no longer are. */
+const people = computed<UserRef[]>(() => {
+  const byId = new Map(assignable.value.map((u) => [u.id, u] as const));
+  for (const t of tickets.value) for (const a of t.assignees) if (!byId.has(a.id)) byId.set(a.id, { id: a.id, displayName: a.displayName });
+  return [...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
+});
+
+/**
+ * A change not yet in the address (`router.replace` is asynchronous): a second tick in an open menu
+ * builds on the first instead of on the address that doesn't have it yet.
+ */
+const requested = ref<Filters | null>(null);
+/** The same object while the choices are the same, so opening a ticket doesn't rebuild every list. */
+const filters = computed<Filters>((previous) => {
+  const next = pruneFilters(requested.value ?? parseFilters(route.query), {
+    labelIds: labelsLoaded.value ? new Set(labels.value.map((l) => l.id)) : null,
+    personIds: assignableLoaded.value ? new Set(people.value.map((p) => p.id)) : null,
+    userId: auth.user?.id,
+  });
+  return previous && sameFilters(previous, next) ? previous : next;
+});
+const filterCount = computed(() => activeFilterCount(filters.value));
+function setFilters(next: Filters) {
+  requested.value = next;
+  void router.replace({ query: filtersToQuery(next, route.query) }).finally(() => {
+    if (requested.value === next) requested.value = null;
+  });
+}
+
+/** Today in the workspace timezone, moved on when the date changes so a board left open overnight follows. */
+const today = ref(todayIn(auth.user?.workspaceTimeZone));
+function refreshToday() {
+  const now = todayIn(auth.user?.workspaceTimeZone);
+  if (now !== today.value) today.value = now;
+}
+useIntervalFn(refreshToday, 60_000);
+
+const matches = computed(() =>
+  ticketMatcher(filters.value, {
+    userId: auth.user?.id,
+    timeZone: auth.user?.workspaceTimeZone,
+    today: today.value,
+    isDone: (columnId) => board.value?.columns.find((c) => c.id === columnId)?.category === "Done",
+  }),
 );
+const visible = computed(() => (filterCount.value ? tickets.value.filter(matches.value) : tickets.value));
+/** Hidden by the filters on this tab, while the tab has tickets: say so instead of "empty". */
+const tabTickets = (list: Ticket[]) =>
+  list.filter((t) => (tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId)));
+const filtersHideAll = computed(() => filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length);
+
+const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
+/** With an assignee filter on, only the chosen people's lanes: a shared ticket doesn't bring the others'. */
+const lanes = computed<Lane[]>(() => {
+  if (groupBy.value !== "assignee") return [{ id: ALL, name: "", isDisabled: false }];
+  const all = buildLanes(visible.value, onBoard);
+  if (!filters.value.assignee.length) return all;
+  const chosen = new Set(filters.value.assignee.map((a) => (a === ME ? auth.user?.id : a))); // NONE is UNASSIGNED
+  return all.filter((l) => chosen.has(l.id));
+});
 
 function rebuild() {
   if (dragging.value || movesInFlight.value > 0) return; // done when the last move settles
@@ -103,49 +207,27 @@ function rebuild() {
     next[listKey(ALL, c.id)] = [];
     for (const lane of lanes.value) next[listKey(lane.id, c.id)] = [];
   }
-  for (const t of tickets.value)
+  for (const t of visible.value)
     for (const lane of lanesOf(t, groupBy.value === "assignee", onBoard)) next[listKey(lane, t.columnId)]?.push(t);
   lists.value = next;
 }
 watch(() => board.value?.columns, rebuild);
+watch(matches, rebuild);
 // After `lanes` and `rebuild` exist: an immediate watcher runs at once.
 watch(groupByKey, (key) => {
   groupBy.value = key && localStorage.getItem(key) === "assignee" ? "assignee" : "status";
   rebuild();
 }, { immediate: true });
 
-/** Column header counts: tickets, not cards (a shared ticket shows in several lanes). */
-const columnCount = (columnId: string) => tickets.value.filter((t) => t.columnId === columnId).length;
+/** Column header counts: tickets, not cards (a shared ticket shows in several lanes); only those the filters show. */
+const columnCount = (columnId: string) => visible.value.filter((t) => t.columnId === columnId).length;
 
-/** The board's labels for the panel's picker; tickets carry their own labels for the chips. */
-const labels = ref<Label[]>([]);
-async function loadLabels() {
-  const id = board.value?.id;
-  if (!id) return;
-  try {
-    const loaded = await labelService.list(id);
-    if (board.value?.id === id) labels.value = loaded;
-  } catch {
-    // Not fatal: the picker then offers none.
-  }
+/** A ticket created while filters hide it would just vanish: say where it went. */
+function onCreated(ticket: Ticket) {
+  upsert(ticket);
+  if (filterCount.value && !matches.value(ticket)) toast.success(`${ticket.key} created. Your filters hide it.`);
 }
-watch(() => board.value?.id, () => {
-  labels.value = [];
-  void loadLabels();
-}, { immediate: true });
 
-/** For the pickers. A failure leaves them empty; assigning then says why. */
-const assignable = ref<UserRef[]>([]);
-watch(() => board.value?.id, async (id) => {
-  assignable.value = [];
-  if (!id) return;
-  try {
-    const users = await ticketService.assignable(id);
-    if (board.value?.id === id) assignable.value = users;
-  } catch {
-    // Not fatal: the board works without the pickers.
-  }
-}, { immediate: true });
 
 /**
  * The card's picker stays open, so ticks can follow each other fast: per ticket they run one after
@@ -247,6 +329,7 @@ async function onDragEnd(event: SortableEvent) {
 // No live updates until SignalR (Phase 4): coming back to the tab shows what others changed meanwhile.
 useEventListener(document, "visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
+  refreshToday();
   void loadLabels(); // labels may have changed in Board settings meanwhile
   if (!dragging.value && movesInFlight.value === 0) void loadTickets();
 });
@@ -257,12 +340,12 @@ const openNumber = computed(() => {
 });
 const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : "board"));
 function openTicket(ticket: Ticket) {
-  void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key } });
+  void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
 }
 /** `replace` after a bad link (missing ticket): Back must not land on it again and bounce. */
 function closeTicket(replace = false) {
   if (!route.params.ticketKey) return;
-  const to = { name: routeName.value, params: { prefix: board.value!.prefix } };
+  const to = { name: routeName.value, params: { prefix: board.value!.prefix }, query: route.query };
   void (replace ? router.replace(to) : router.push(to));
 }
 
@@ -337,7 +420,7 @@ async function onRestore() {
         <RouterLink
           v-for="t in [{ id: 'board', label: 'Board', to: `/b/${board.prefix}` }, { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` }]"
           :key="t.id"
-          :to="t.to"
+          :to="{ path: t.to, query: filtersToQuery(filters) }"
           :class="[
             '-mb-px flex items-center gap-1.5 border-b-2 px-3 pb-2 text-sm font-medium transition-colors',
             tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -366,6 +449,11 @@ async function onRestore() {
         </div>
       </nav>
 
+      <BoardFilterBar :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
+        No tickets match these filters.
+        <button class="underline" @click="setFilters({ assignee: [], label: [], priority: [], due: [] })">Clear them</button>
+      </p>
       <p v-if="ticketsError" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
         {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
       </p>
@@ -398,7 +486,7 @@ async function onRestore() {
               />
             </li>
           </VueDraggable>
-          <p v-if="!lists[listKey(ALL, backlogColumn.id)]?.length" class="py-6 text-center text-sm text-muted-foreground" data-testid="backlog-empty">
+          <p v-if="!lists[listKey(ALL, backlogColumn.id)]?.length && !filtersHideAll" class="py-6 text-center text-sm text-muted-foreground" data-testid="backlog-empty">
             The backlog is empty. Ideas that aren't planned yet go here.
           </p>
           <ColumnAddTicket
@@ -406,7 +494,7 @@ async function onRestore() {
             :board-id="board.id"
             :column-id="backlogColumn.id"
             :column-name="backlogColumn.name"
-            @created="upsert"
+            @created="onCreated"
           />
         </div>
       </div>
@@ -444,7 +532,7 @@ async function onRestore() {
             :board-id="board.id"
             :column-id="column.id"
             :column-name="column.name"
-            @created="upsert"
+            @created="onCreated"
           />
           <p v-else-if="!columnCount(column.id)" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
         </section>

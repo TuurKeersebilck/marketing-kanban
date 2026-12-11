@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { mount } from "@vue/test-utils";
+import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
+import { NO_FILTERS } from "@/lib/filters";
+
+const mountBar = (filters = NO_FILTERS) =>
+  mount(BoardFilterBar, {
+    props: { filters, people: [{ id: "ann", displayName: "Ann" }, { id: "bob", displayName: "Bob" }], labels: [], userId: "ann" },
+  });
+
+describe("BoardFilterBar", () => {
+  it("turns Assigned to me on and off", async () => {
+    const off = mountBar();
+    await off.get("[data-testid=filter-mine]").trigger("click");
+    expect(off.emitted("change")![0]![0]).toEqual({ ...NO_FILTERS, assignee: ["me"] });
+
+    const on = mountBar({ ...NO_FILTERS, assignee: ["me", "bob"] });
+    expect(on.get("[data-testid=filter-mine]").attributes("aria-pressed")).toBe("true");
+    await on.get("[data-testid=filter-mine]").trigger("click");
+    expect(on.emitted("change")![0]![0]).toEqual({ ...NO_FILTERS, assignee: ["bob"] });
+  });
+
+  it("shows the count per menu and clears everything at once", async () => {
+    const bar = mountBar({ ...NO_FILTERS, assignee: ["me", "bob"], due: ["week"] });
+
+    expect(bar.get("[data-testid=filter-assignee]").text()).toContain("1"); // Bob; Me has its own button
+    expect(bar.get("[data-testid=filter-clear]").text()).toContain("Clear 3 filters");
+    await bar.get("[data-testid=filter-clear]").trigger("click");
+    expect(bar.emitted("change")![0]![0]).toEqual(NO_FILTERS);
+  });
+
+  it("has no clear button without filters", () => {
+    expect(mountBar().find("[data-testid=filter-clear]").exists()).toBe(false);
+  });
+});

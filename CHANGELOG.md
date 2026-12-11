@@ -29,6 +29,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Ticket description: rich text in the side panel (headings, bold, italic, code, lists, checklists, links) that saves itself a second after you stop typing. The server cleans it against an allowlist before storing it. When someone else changed other fields of the ticket meanwhile, the panel keeps both instead of reloading (#21)
 - Attachments: add files up to 25 MB to a ticket from the side panel (button or drop), with thumbnails for images, download and delete. Images pasted or dropped into the description are uploaded and shown inline. Files live on the `attachments` volume and survive restarts and updates; a daily sweep removes unused pasted images and leftover files (#22)
 - Fixed: the side panel showed "None" under an editable description (#21)
+- Board filters: Assigned to me, assignee, unassigned, label, priority and due (overdue, this week, no date) on the board and the Backlog tab, in both groupings. They live in the address, so a filtered board can be shared, and Clear removes them all (#23)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer
