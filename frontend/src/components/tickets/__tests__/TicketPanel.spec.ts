@@ -8,7 +8,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    move: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
 }));
 const success = vi.fn();
@@ -65,7 +65,74 @@ describe("TicketPanel", () => {
     expect(ticketService.getByNumber).toHaveBeenCalledWith("b1", 12);
     expect(inBody("[data-testid=ticket-key]")!.textContent).toContain("SOC-012");
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch post");
+    expect(inBody("[data-testid=ticket-status-select]")!.textContent).toContain("To Do");
+    wrapper.unmount();
+  });
+
+  it("moves to the bottom of a new status column, keeping a half-typed title and taking the new version", async () => {
+    vi.mocked(ticketService.move).mockResolvedValue(ticket({ columnId: "bl", version: 8 }));
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ columnId: "bl", title: "Launch video", version: 9 }));
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as { onStatus: (v: string) => Promise<void> };
+
+    await typeTitle("Launch vid");
+    await vm.onStatus("bl");
+    await flushPromises();
+
+    expect(ticketService.move).toHaveBeenCalledWith("b1", "t1", "bl", null, null);
+    expect(wrapper.emitted("changed")![0]![0]).toMatchObject({ columnId: "bl" });
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch vid");
+    // The next save sends the version the move returned, not the one read at load.
+    await typeTitle("Launch video");
+    inBody("[data-testid=ticket-title]")!.dispatchEvent(new Event("blur"));
+    await flushPromises();
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch video", dueDate: null, priority: null }, 8);
+    wrapper.unmount();
+  });
+
+  it("saves a title committed while a status move ran, once the move is done", async () => {
+    let finishMove!: (t: Ticket) => void;
+    vi.mocked(ticketService.move).mockImplementation(() => new Promise((r) => (finishMove = r)));
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ columnId: "bl", title: "Renamed", version: 9 }));
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as { onStatus: (v: string) => Promise<void> };
+
+    const moving = vm.onStatus("bl");
+    await typeTitle("Renamed");
+    inBody("[data-testid=ticket-title]")!.dispatchEvent(new Event("blur"));
+    await flushPromises();
+    expect(ticketService.update).not.toHaveBeenCalled(); // busy: skipped for now
+    finishMove(ticket({ columnId: "bl", version: 8 }));
+    await moving;
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", dueDate: null, priority: null }, 8);
+    wrapper.unmount();
+  });
+
+  it("reloads the ticket when a status move hits an archived ticket", async () => {
+    vi.mocked(ticketService.move).mockRejectedValue({
+      isAxiosError: true, response: { status: 409, data: { code: "TICKET_ARCHIVED", message: "Archived tickets are read-only." } },
+    });
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ isArchived: true, version: 8 }));
+    const wrapper = await mountPanel();
+
+    await (wrapper.vm as unknown as { onStatus: (v: string) => Promise<void> }).onStatus("bl");
+    await flushPromises();
+
+    expect(ticketService.get).toHaveBeenCalledWith("b1", "t1");
+    expect(inBody("[data-testid=ticket-status-select]")).toBeNull(); // read-only now
+    wrapper.unmount();
+  });
+
+  it("shows the status as text without TicketEdit, and doesn't move", async () => {
+    const wrapper = await mountPanel(board(["BoardView"]));
+    const vm = wrapper.vm as unknown as { onStatus: (v: string) => Promise<void> };
+
     expect(inBody("[data-testid=ticket-status]")!.textContent).toContain("To Do");
+    expect(inBody("[data-testid=ticket-status-select]")).toBeNull();
+    await vm.onStatus("bl");
+    expect(ticketService.move).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 

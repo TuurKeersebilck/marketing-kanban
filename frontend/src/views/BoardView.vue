@@ -4,6 +4,7 @@ import { useEventListener } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
 import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
+import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
 import TicketCard from "@/components/tickets/TicketCard.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
@@ -29,8 +30,10 @@ const prefix = computed(() => String(route.params.prefix ?? ""));
 const { board, loading, notFound, error, load, apply, can, title } = useBoard(prefix);
 usePageTitle(title);
 
-/** The board view shows every column except the Backlog (that is the Backlog tab, #18). */
+/** Two tabs on one view: the board shows every column except the Backlog, the Backlog tab only that one. */
+const tab = computed(() => (route.name === "board-backlog" ? "backlog" : "board"));
 const boardColumns = computed(() => board.value?.columns.filter((c) => c.category !== "Backlog") ?? []);
+const backlogColumn = computed(() => board.value?.columns.find((c) => c.category === "Backlog") ?? null);
 const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers"));
 
 /** The board's active tickets in board order (column, then position), as the server confirmed them. */
@@ -137,14 +140,37 @@ const openNumber = computed(() => {
   const key = route.params.ticketKey;
   return board.value && typeof key === "string" && key ? ticketNumberFromKey(key, board.value.prefix) : null;
 });
+const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : "board"));
 function openTicket(ticket: Ticket) {
-  void router.push({ name: "board", params: { prefix: board.value!.prefix, ticketKey: ticket.key } });
+  void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key } });
 }
 /** `replace` after a bad link (missing ticket): Back must not land on it again and bounce. */
 function closeTicket(replace = false) {
   if (!route.params.ticketKey) return;
-  const to = { name: "board", params: { prefix: board.value!.prefix } };
+  const to = { name: routeName.value, params: { prefix: board.value!.prefix } };
   void (replace ? router.replace(to) : router.push(to));
+}
+
+/** Ids on their way to the board, for the row's spinner. */
+const movingToBoard = ref(new Set<string>());
+async function moveToBoard(ticket: Ticket) {
+  const b = board.value;
+  if (!b || movingToBoard.value.has(ticket.id)) return;
+  movingToBoard.value.add(ticket.id);
+  try {
+    const moved = await ticketService.moveToBoard(b.id, ticket.id);
+    if (board.value?.id !== b.id) return;
+    upsert(moved);
+    const column = b.columns.find((c) => c.id === moved.columnId);
+    toast.success(`${moved.key} moved to ${column?.name ?? "the board"}`);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    // Moved on, archived or deleted by someone else: this page was stale.
+    if (error.status === 409 || error.status === 404) void loadTickets();
+  } finally {
+    movingToBoard.value.delete(ticket.id);
+  }
 }
 
 const { execute: restore, loading: restoring } = useApiCall((id: string) => boardService.restore(id), { errorToast: true });
@@ -192,11 +218,71 @@ async function onRestore() {
         </Button>
       </div>
 
+      <nav class="flex gap-1 border-b px-4 pt-3 sm:px-6" aria-label="Board views">
+        <RouterLink
+          v-for="t in [{ id: 'board', label: 'Board', to: `/b/${board.prefix}` }, { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` }]"
+          :key="t.id"
+          :to="t.to"
+          :class="[
+            '-mb-px flex items-center gap-1.5 border-b-2 px-3 pb-2 text-sm font-medium transition-colors',
+            tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+          ]"
+          :aria-current="tab === t.id ? 'page' : undefined"
+          :data-testid="`tab-${t.id}`"
+        >
+          {{ t.label }}
+          <span v-if="t.id === 'backlog' && backlogColumn" class="text-xs font-normal text-muted-foreground">
+            {{ lists[backlogColumn.id]?.length ?? 0 }}
+          </span>
+        </RouterLink>
+      </nav>
+
       <p v-if="ticketsError" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
         {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
       </p>
 
-      <div class="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 sm:px-6" data-testid="board-columns">
+      <div v-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
+        <div v-if="backlogColumn" class="mx-auto flex max-w-3xl flex-col gap-2">
+          <VueDraggable
+            v-if="lists[backlogColumn.id]"
+            v-model="lists[backlogColumn.id]!"
+            tag="ol"
+            group="backlog"
+            handle=".backlog-handle"
+            class="flex flex-col gap-2"
+            :data-column-id="backlogColumn.id"
+            :disabled="!canMove"
+            :animation="150"
+            ghost-class="opacity-40"
+            data-testid="column-tickets"
+            @start="dragging = true"
+            @end="onDragEnd"
+          >
+            <li v-for="ticket in lists[backlogColumn.id]" :key="ticket.id" :data-ticket-id="ticket.id">
+              <BacklogRow
+                :ticket="ticket"
+                :time-zone="auth.user?.workspaceTimeZone"
+                :can-move="canMove"
+                :moving="movingToBoard.has(ticket.id)"
+                @open="openTicket(ticket)"
+                @move-to-board="moveToBoard(ticket)"
+              />
+            </li>
+          </VueDraggable>
+          <p v-if="!lists[backlogColumn.id]?.length" class="py-6 text-center text-sm text-muted-foreground" data-testid="backlog-empty">
+            The backlog is empty. Ideas that aren't planned yet go here.
+          </p>
+          <ColumnAddTicket
+            v-if="can('TicketCreate')"
+            :board-id="board.id"
+            :column-id="backlogColumn.id"
+            :column-name="backlogColumn.name"
+            @created="upsert"
+          />
+        </div>
+      </div>
+
+      <div v-else class="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 sm:px-6" data-testid="board-columns">
         <section
           v-for="column in boardColumns"
           :key="column.id"

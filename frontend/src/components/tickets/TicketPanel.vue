@@ -56,14 +56,14 @@ const committedTitle = ref("");
 const can = (p: BoardPermission) => props.board.permissions.includes(p);
 const editable = computed(() => !!ticket.value && !ticket.value.isArchived && can("TicketEdit"));
 const column = computed(() => props.board.columns.find((c) => c.id === ticket.value?.columnId));
-const status = computed(() => {
-  const c = column.value;
+function statusOf(c: Board["columns"][number] | undefined) {
   if (!c) return "";
   if (c.category === "Backlog") return c.name;
   // "Approval · Done" says what the column means; "To Do · To do" would say it twice.
   const meaning = COLUMN_CATEGORY_LABELS[c.category];
   return c.name.toLowerCase() === meaning.toLowerCase() ? c.name : `${c.name} · ${meaning}`;
-});
+}
+const status = computed(() => statusOf(column.value));
 
 function fill(from: Ticket) {
   ticket.value = from;
@@ -199,6 +199,34 @@ function clearDueDate() {
 }
 
 const busy = ref(false);
+
+/** A new status: the bottom of that column. The way back to the backlog; the board also drags. */
+async function onStatus(value: unknown) {
+  const current = ticket.value;
+  const columnId = String(value);
+  // Not while a save runs, like archive: the move changes the version that save is about to send.
+  if (!current || !editable.value || busy.value || saving.value || columnId === current.columnId) return;
+  busy.value = true;
+  try {
+    const moved = await ticketService.move(current.boardId, current.id, columnId, null, null);
+    if (ticket.value?.id === current.id) ticket.value = moved; // the fields haven't changed: keep the draft
+    emit("changed", moved);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    } else if (error.status === 409) {
+      await reload(current); // archived meanwhile: show it as it is now (read-only)
+    }
+  } finally {
+    busy.value = false;
+  }
+  // A title committed while the move ran was skipped (busy): save it now, with the version the move returned.
+  void save();
+}
+
 async function setArchived(archived: boolean) {
   const current = ticket.value;
   // Not while a save runs: its answer, arriving last, would undo the archive on screen.
@@ -270,7 +298,17 @@ const created = computed(() =>
         <div class="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
           <dl class="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-4 text-sm">
             <dt class="text-muted-foreground">Status</dt>
-            <dd data-testid="ticket-status">{{ status }}</dd>
+            <dd>
+              <Select v-if="editable" :model-value="ticket.columnId" :disabled="busy || saving" @update:model-value="onStatus">
+                <SelectTrigger size="sm" class="w-56" aria-label="Status" data-testid="ticket-status-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="c in board.columns" :key="c.id" :value="c.id">{{ statusOf(c) }}</SelectItem>
+                </SelectContent>
+              </Select>
+              <span v-else data-testid="ticket-status">{{ status }}</span>
+            </dd>
 
             <dt><Label for="ticket-due" class="font-normal text-muted-foreground">Due date</Label></dt>
             <dd class="flex items-center gap-2">

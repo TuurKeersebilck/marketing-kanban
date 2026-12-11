@@ -72,6 +72,10 @@ export const ticketService = {
   async move(boardId: string, ticketId: string, columnId: string, beforeId: string | null, afterId: string | null): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/move`, { columnId, beforeId, afterId })).data;
   },
+  /** From the backlog to the bottom of the board's first Unstarted column (409 TICKET_NOT_IN_BACKLOG otherwise). */
+  async moveToBoard(boardId: string, ticketId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/move-to-board`)).data;
+  },
   async archive(boardId: string, ticketId: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/archive`)).data;
   },
