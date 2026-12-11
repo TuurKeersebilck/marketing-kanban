@@ -211,7 +211,20 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     /// whose view is out of date can't break the order. Not a content edit: no version, last move wins.
     /// Entering a Done column completes the ticket, leaving one reopens it.
     /// </summary>
-    public async Task<TicketDto> MoveAsync(Guid boardId, Guid ticketId, Guid columnId, Guid? beforeId, Guid? afterId,
+    public Task<TicketDto> MoveAsync(Guid boardId, Guid ticketId, Guid columnId, Guid? beforeId, Guid? afterId,
+        CancellationToken ct) => MoveCoreAsync(boardId, ticketId, columnId, beforeId, afterId, ct);
+
+    /// <summary>
+    /// "Move to board" from the Backlog tab: the bottom of the board's first Unstarted column, or of its
+    /// first column outside the backlog when it has no Unstarted one (every board keeps a Done column).
+    /// Only for a ticket still in the backlog, checked under the board lock, so a stale backlog page
+    /// can't pull back a ticket someone already moved on.
+    /// </summary>
+    public Task<TicketDto> MoveToBoardAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        MoveCoreAsync(boardId, ticketId, null, null, null, ct);
+
+    /// <param name="columnId">The target column; null means "to the board" (see <see cref="MoveToBoardAsync"/>).</param>
+    private async Task<TicketDto> MoveCoreAsync(Guid boardId, Guid ticketId, Guid? columnId, Guid? beforeId, Guid? afterId,
         CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
@@ -224,14 +237,18 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             .Select(t => new { t.ColumnId, t.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
         if (ticket.IsArchived)
             throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to move it.");
-        var columns = await db.Columns.Where(c => c.BoardId == boardId)
+        var columns = await db.Columns.Where(c => c.BoardId == boardId).OrderBy(c => c.Position)
             .Select(c => new { c.Id, c.Name, c.Category }).ToListAsync(ct);
         var from = columns.Single(c => c.Id == ticket.ColumnId);
-        var to = columns.SingleOrDefault(c => c.Id == columnId)
-            ?? throw new NotFoundException("COLUMN_NOT_FOUND", "Column not found.");
+        var to = columnId is { } targetId
+            ? columns.SingleOrDefault(c => c.Id == targetId) ?? throw new NotFoundException("COLUMN_NOT_FOUND", "Column not found.")
+            : from.Category != ColumnCategory.Backlog
+                ? throw new ConflictException("TICKET_NOT_IN_BACKLOG", "This ticket is already on the board.")
+                : columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted)
+                    ?? columns.First(c => c.Category != ColumnCategory.Backlog);
 
         // The column without the moved ticket, in order (archived tickets keep their spots).
-        var others = await db.Tickets.Where(t => t.ColumnId == columnId && t.Id != ticketId)
+        var others = await db.Tickets.Where(t => t.ColumnId == to.Id && t.Id != ticketId)
             .OrderBy(t => t.Position).ThenBy(t => t.Number).Select(t => new { t.Id, t.Position }).ToListAsync(ct);
         var above = beforeId is null ? -1 : others.FindIndex(t => t.Id == beforeId);
         var below = afterId is null ? -1 : others.FindIndex(t => t.Id == afterId);
@@ -285,28 +302,6 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         }
         await tx.CommitAsync(ct);
         return await ReadAsync(boardId, ticketId, ct);
-    }
-
-    /// <summary>
-    /// "Move to board" from the Backlog tab: the bottom of the board's first Unstarted column, or of its
-    /// first column outside the backlog when it has no Unstarted one (every board keeps a Done column).
-    /// Only for a ticket still in the backlog, so a stale backlog page can't pull a ticket someone
-    /// already moved on.
-    /// </summary>
-    public async Task<TicketDto> MoveToBoardAsync(Guid boardId, Guid ticketId, CancellationToken ct)
-    {
-        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
-        var columns = await db.Columns.Where(c => c.BoardId == boardId).OrderBy(c => c.Position)
-            .Select(c => new { c.Id, c.Category }).ToListAsync(ct);
-        var current = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId)
-            .Select(t => (Guid?)t.ColumnId).SingleOrDefaultAsync(ct) ?? throw NotFound();
-        if (columns.Single(c => c.Id == current).Category != ColumnCategory.Backlog)
-            throw new ConflictException("TICKET_NOT_IN_BACKLOG", "This ticket is already on the board.");
-        var target = columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted)
-            ?? columns.First(c => c.Category != ColumnCategory.Backlog);
-        // MoveAsync re-reads the ticket under the board lock; a ticket moved out of the backlog in
-        // between still lands on the board, which is what was asked.
-        return await MoveAsync(boardId, ticketId, target.Id, null, null, ct);
     }
 
     /// <summary>

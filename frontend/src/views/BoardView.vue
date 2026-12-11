@@ -166,7 +166,8 @@ async function moveToBoard(ticket: Ticket) {
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
-    if (error.code === "TICKET_NOT_IN_BACKLOG" || error.status === 404) void loadTickets(); // this page was stale
+    // Moved on, archived or deleted by someone else: this page was stale.
+    if (error.status === 409 || error.status === 404) void loadTickets();
   } finally {
     movingToBoard.value.delete(ticket.id);
   }

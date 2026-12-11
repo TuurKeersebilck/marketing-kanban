@@ -90,6 +90,41 @@ describe("TicketPanel", () => {
     wrapper.unmount();
   });
 
+  it("saves a title committed while a status move ran, once the move is done", async () => {
+    let finishMove!: (t: Ticket) => void;
+    vi.mocked(ticketService.move).mockImplementation(() => new Promise((r) => (finishMove = r)));
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ columnId: "bl", title: "Renamed", version: 9 }));
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as { onStatus: (v: string) => Promise<void> };
+
+    const moving = vm.onStatus("bl");
+    await typeTitle("Renamed");
+    inBody("[data-testid=ticket-title]")!.dispatchEvent(new Event("blur"));
+    await flushPromises();
+    expect(ticketService.update).not.toHaveBeenCalled(); // busy: skipped for now
+    finishMove(ticket({ columnId: "bl", version: 8 }));
+    await moving;
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", dueDate: null, priority: null }, 8);
+    wrapper.unmount();
+  });
+
+  it("reloads the ticket when a status move hits an archived ticket", async () => {
+    vi.mocked(ticketService.move).mockRejectedValue({
+      isAxiosError: true, response: { status: 409, data: { code: "TICKET_ARCHIVED", message: "Archived tickets are read-only." } },
+    });
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ isArchived: true, version: 8 }));
+    const wrapper = await mountPanel();
+
+    await (wrapper.vm as unknown as { onStatus: (v: string) => Promise<void> }).onStatus("bl");
+    await flushPromises();
+
+    expect(ticketService.get).toHaveBeenCalledWith("b1", "t1");
+    expect(inBody("[data-testid=ticket-status-select]")).toBeNull(); // read-only now
+    wrapper.unmount();
+  });
+
   it("shows the status as text without TicketEdit, and doesn't move", async () => {
     const wrapper = await mountPanel(board(["BoardView"]));
     const vm = wrapper.vm as unknown as { onStatus: (v: string) => Promise<void> };

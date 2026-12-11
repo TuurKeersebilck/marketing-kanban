@@ -239,6 +239,25 @@ public class TicketMoveTests(PostgresFixture fixture) : DatabaseTestBase(fixture
     }
 
     [Fact]
+    public async Task Move_to_board_racing_another_move_never_pulls_the_ticket_back()
+    {
+        await SetUpAsync();
+        for (var round = 0; round < 20; round++)
+        {
+            var t = await Add($"t{round}", "Backlog");
+
+            var responses = await Task.WhenAll(Move(t, await Col("Review")), MoveToBoard(t));
+
+            // Either order is fine, except "moved to Review, then pulled to To Do": move-to-board must see
+            // the ticket has left the backlog. Both succeeding means move-to-board ran first.
+            Assert.Equal(HttpStatusCode.OK, responses[0].StatusCode);
+            var column = await NewContext().Tickets.Where(x => x.Id == t).Select(x => x.ColumnId).SingleAsync();
+            Assert.Equal(await Col("Review"), column);
+            Assert.Contains(responses[1].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
+        }
+    }
+
+    [Fact]
     public async Task Backlog_tickets_reorder_and_go_back_to_the_backlog_with_a_move()
     {
         await SetUpAsync();

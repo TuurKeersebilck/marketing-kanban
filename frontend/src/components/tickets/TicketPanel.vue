@@ -217,10 +217,14 @@ async function onStatus(value: unknown) {
     if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
+    } else if (error.status === 409) {
+      await reload(current); // archived meanwhile: show it as it is now (read-only)
     }
   } finally {
     busy.value = false;
   }
+  // A title committed while the move ran was skipped (busy): save it now, with the version the move returned.
+  void save();
 }
 
 async function setArchived(archived: boolean) {
