@@ -29,20 +29,34 @@ describe("auth guard", () => {
     vi.mocked(authService.me).mockRejectedValue(new Error("401"));
     const router = makeRouter();
 
-    await router.push("/settings");
+    await router.push("/settings/notifications");
 
     expect(router.currentRoute.value.name).toBe("login");
-    expect(router.currentRoute.value.query.redirect).toBe("/settings");
+    expect(router.currentRoute.value.query.redirect).toBe("/settings/notifications");
   });
 
   it("lets a signed-in user through and keeps them off the login page", async () => {
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
 
-    await router.push("/settings");
-    expect(router.currentRoute.value.path).toBe("/settings");
+    await router.push("/settings/notifications");
+    expect(router.currentRoute.value.path).toBe("/settings/notifications");
 
-    await router.push("/login?redirect=/settings");
+    await router.push("/login?redirect=/settings/notifications");
+    expect(router.currentRoute.value.path).toBe("/settings/notifications");
+  });
+
+  it("sends members from Settings to their notifications", async () => {
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+    await router.push("/settings");
+    expect(router.currentRoute.value.path).toBe("/settings/notifications");
+  });
+
+  it("keeps admins on Settings → General", async () => {
+    vi.mocked(authService.me).mockResolvedValue({ ...me, workspaceRole: "Admin", workspacePermissions: ["WorkspaceManageSettings"] });
+    const router = makeRouter();
+    await router.push("/settings");
     expect(router.currentRoute.value.path).toBe("/settings");
   });
 
@@ -50,7 +64,7 @@ describe("auth guard", () => {
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
 
-    await router.push("/settings");
+    await router.push("/settings/notifications");
     await router.push("/");
 
     expect(authService.me).toHaveBeenCalledTimes(1);
@@ -60,7 +74,7 @@ describe("auth guard", () => {
     const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
-    await router.push("/settings");
+    await router.push("/settings/notifications");
     api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
       Promise.reject(new AxiosError("fail", "ERR", config, {}, {
         status: 401, data: {}, statusText: "", headers: {}, config: { ...config, headers: new AxiosHeaders() },
@@ -69,7 +83,7 @@ describe("auth guard", () => {
     await api.get("/boards").catch(() => {});
 
     expect(useAuthStore().user).toBeNull();
-    expect(assign).toHaveBeenCalledWith("/login?redirect=%2Fsettings");
+    expect(assign).toHaveBeenCalledWith("/login?redirect=%2Fsettings%2Fnotifications");
   });
 
   it("loginUrl leaves out the home page", () => {

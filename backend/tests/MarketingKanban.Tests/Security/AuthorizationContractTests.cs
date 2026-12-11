@@ -91,6 +91,11 @@ public class AuthorizationContractTests
         ["POST /api/settings/email/test"] = Requires(Permission.WorkspaceManageSettings),
         ["GET /api/settings/workspace"] = Requires(Permission.WorkspaceManageSettings),
         ["PUT /api/settings/workspace"] = Requires(Permission.WorkspaceManageSettings),
+        ["GET /api/settings/notifications"] = Requires(Permission.WorkspaceManageSettings),
+        ["PUT /api/settings/notifications/{notificationEvent}"] = Requires(Permission.WorkspaceManageSettings),
+        // Everyone's own notification choices.
+        ["GET /api/me/notifications"] = EndpointInventory.Authenticated,
+        ["PUT /api/me/notifications/{notificationEvent}"] = EndpointInventory.Authenticated,
         ["DELETE /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),
         ["PUT /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),
         ["GET /api/users"] = Requires(Permission.WorkspaceManageUsers),

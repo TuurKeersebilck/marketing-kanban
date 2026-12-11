@@ -29,6 +29,8 @@ public interface IAppDbContext
     DbSet<Attachment> Attachments { get; }
     DbSet<Comment> Comments { get; }
     DbSet<TicketWatcher> TicketWatchers { get; }
+    DbSet<NotificationDefault> NotificationDefaults { get; }
+    DbSet<UserNotificationPreference> UserNotificationPreferences { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;

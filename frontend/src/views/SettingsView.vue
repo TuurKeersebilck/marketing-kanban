@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { Loader2, Mail, Settings } from "@lucide/vue";
-import EmptyState from "@/components/common/EmptyState.vue";
+import { Loader2, Mail } from "@lucide/vue";
 import SettingsTabs from "@/components/settings/SettingsTabs.vue";
 import WorkspaceSettingsSection from "@/components/settings/WorkspaceSettingsSection.vue";
 import { Button } from "@/components/ui/button";
@@ -46,6 +45,5 @@ async function sendTestEmail() {
       </div>
     </section>
 
-    <EmptyState v-else :icon="Settings" title="Settings" description="Workspace and profile settings will live here." />
   </div>
 </template>

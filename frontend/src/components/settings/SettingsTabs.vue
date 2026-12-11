@@ -1,16 +1,20 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { useAuthStore } from "@/stores/auth";
+import type { WorkspacePermission } from "@/services/auth";
 
 const auth = useAuthStore();
-const tabs = [
-  { to: "/settings", label: "General" },
-  { to: "/settings/users", label: "Users" },
+const all: { to: string; label: string; needs?: WorkspacePermission }[] = [
+  { to: "/settings", label: "General", needs: "WorkspaceManageSettings" },
+  { to: "/settings/users", label: "Users", needs: "WorkspaceManageUsers" },
+  { to: "/settings/notifications", label: "Notifications" },
 ];
+const tabs = computed(() => all.filter((t) => !t.needs || auth.can(t.needs)));
 </script>
 
 <template>
-  <!-- Only admins have more than one settings page. -->
-  <nav v-if="auth.can('WorkspaceManageUsers')" class="flex gap-1 border-b" aria-label="Settings sections" data-testid="settings-tabs">
+  <!-- Members have one settings page: no tabs for it. -->
+  <nav v-if="tabs.length > 1" class="flex gap-1 border-b" aria-label="Settings sections" data-testid="settings-tabs">
     <RouterLink
       v-for="tab in tabs"
       :key="tab.to"
