@@ -40,13 +40,13 @@ export function formatDay(iso: string): string {
 
 const quoted = (text: string | null) => `“${text ?? ""}”`;
 
+/** Who the timeline names for changes the app made itself. */
+export const AUTOMATION = "Automation";
+
 /**
  * What happened, after the actor's name: "moved this from To Do to In Progress". Null for rows the
  * timeline doesn't show on their own (CommentAdded: the comment itself is in the timeline).
  */
-/** Who the timeline names for changes the app made itself. */
-export const AUTOMATION = "Automation";
-
 export function describeActivity(a: TicketActivity): string | null {
   const { oldValue: from, newValue: to } = a;
   switch (a.type) {

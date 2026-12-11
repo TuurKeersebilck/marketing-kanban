@@ -498,6 +498,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsPaused")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("LastFailedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("MonthDay")
                         .HasColumnType("integer");
 

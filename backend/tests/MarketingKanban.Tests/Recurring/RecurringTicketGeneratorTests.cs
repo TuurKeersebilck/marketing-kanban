@@ -231,6 +231,51 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
     }
 
     [Fact]
+    public async Task Only_a_duplicate_date_counts_as_done_other_database_errors_are_not()
+    {
+        await SetUpAsync();
+        var id = await TemplateAsync();
+        var db = NewContext();
+        db.RecurringOccurrences.Add(new RecurringOccurrence { RecurringTaskId = id, OccurrenceDate = new DateOnly(2026, 12, 12), CreatedAt = _time.GetUtcNow() });
+        await db.SaveChangesAsync();
+
+        var duplicate = NewContext();
+        duplicate.RecurringOccurrences.Add(new RecurringOccurrence { RecurringTaskId = id, OccurrenceDate = new DateOnly(2026, 12, 12), CreatedAt = _time.GetUtcNow() });
+        var unique = await Assert.ThrowsAsync<DbUpdateException>(() => duplicate.SaveChangesAsync());
+        Assert.True(duplicate.IsUniqueViolation(unique));
+
+        var orphan = NewContext();
+        orphan.RecurringOccurrences.Add(new RecurringOccurrence { RecurringTaskId = Guid.NewGuid(), OccurrenceDate = new DateOnly(2026, 12, 12), CreatedAt = _time.GetUtcNow() });
+        var foreignKey = await Assert.ThrowsAsync<DbUpdateException>(() => orphan.SaveChangesAsync());
+        Assert.False(orphan.IsUniqueViolation(foreignKey));
+    }
+
+    [Fact]
+    public async Task A_template_that_keeps_failing_backs_off_and_doesnt_hold_up_the_others()
+    {
+        await SetUpAsync();
+        var broken = await TemplateAsync(new { title = "Broken", startDate = "2026-12-11" });
+        var healthy = await TemplateAsync(new { title = "Healthy" });
+        // Break it the way no API allows: its column disappears (foreign keys off for this one statement).
+        var db = NewContext();
+        await db.Database.ExecuteSqlRawAsync(
+            "SET session_replication_role = replica; UPDATE \"RecurringTasks\" SET \"ColumnId\" = {0} WHERE \"Id\" = {1}; SET session_replication_role = DEFAULT;",
+            Guid.NewGuid(), broken);
+
+        At(12, 6);
+        Assert.Equal(1, await Run());
+        var failedAt = NewContext().RecurringTasks.Single(r => r.Id == broken).LastFailedAt;
+        Assert.NotNull(failedAt);
+        Assert.Equal(new DateOnly(2026, 12, 11), NextRun(broken)); // its date isn't lost
+
+        At(12, 6, 30);
+        await Run();
+        Assert.Equal(failedAt, NewContext().RecurringTasks.Single(r => r.Id == broken).LastFailedAt); // not tried again within the hour
+        Assert.Equal("Healthy", Assert.Single(Tickets()).Title);
+        Assert.Null(NewContext().RecurringTasks.Single(r => r.Id == healthy).LastFailedAt);
+    }
+
+    [Fact]
     public async Task Deleting_a_created_ticket_doesnt_bring_it_back()
     {
         await SetUpAsync();

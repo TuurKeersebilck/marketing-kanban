@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MarketingKanban.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261211165111_RecurringOccurrences")]
+    [Migration("20261211170327_RecurringOccurrences")]
     partial class RecurringOccurrences
     {
         /// <inheritdoc />
@@ -500,6 +500,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsPaused")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastFailedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("MonthDay")
                         .HasColumnType("integer");

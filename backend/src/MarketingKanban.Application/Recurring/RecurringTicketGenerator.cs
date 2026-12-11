@@ -24,15 +24,20 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
 
     private const int BatchSize = 100;
 
+    /// <summary>How long a template that failed waits before the next try.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
+
     /// <summary>Creates every due occurrence. Returns how many tickets it created.</summary>
     public async Task<int> ProcessDueAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var zone = await clock.ZoneAsync(ct);
         var today = await clock.TodayAsync(ct);
+        var retryBefore = now - RetryAfter;
         var due = await db.RecurringTasks.AsNoTracking()
-            .Where(r => !r.IsPaused && r.NextRunDate != null && r.NextRunDate <= today)
-            .OrderBy(r => r.NextRunDate).Take(BatchSize)
+            .Where(r => !r.IsPaused && r.NextRunDate != null && r.NextRunDate <= today && (r.LastFailedAt == null || r.LastFailedAt < retryBefore))
+            // Ones that failed before go last: they can't crowd healthy ones out of a batch.
+            .OrderBy(r => r.LastFailedAt != null).ThenBy(r => r.NextRunDate).ThenBy(r => r.Id).Take(BatchSize)
             .Select(r => r.Id).ToListAsync(ct);
         var created = 0;
         foreach (var id in due)
@@ -43,8 +48,10 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                // One broken template mustn't stop the others; it is tried again on the next pass.
-                logger.LogError(ex, "Recurring template {TemplateId} failed", id);
+                // One broken template mustn't stop the others: it keeps its date and is tried again after RetryAfter.
+                logger.LogError(ex, "Recurring template {TemplateId} failed; trying again in an hour", id);
+                db.ChangeTracker.Clear();
+                await db.RecurringTasks.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.LastFailedAt, now), ct);
             }
             finally
             {
@@ -69,9 +76,11 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
             if (!task.BoardArchived && await CreateAsync(task.Task, date, now, ct))
                 created++;
             db.ChangeTracker.Clear();
-            // Only if nobody changed the template meanwhile (an edit sets its own next run).
+            // Only if nobody changed the template meanwhile (an edit sets its own next run). A success clears a past failure.
             await db.RecurringTasks.Where(r => r.Id == id && r.NextRunDate == date)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.NextRunDate, Recurrence.NextOccurrence(task.Task.Rule, date.AddDays(1))), ct);
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.NextRunDate, Recurrence.NextOccurrence(task.Task.Rule, date.AddDays(1)))
+                    .SetProperty(r => r.LastFailedAt, (DateTimeOffset?)null), ct);
         }
         return created;
     }
@@ -87,8 +96,10 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
             // First, so a parallel run waits here on the key and then fails, before taking a ticket number.
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (db.IsUniqueViolation(ex))
         {
+            // That date is done (another run, or before a rule change). Anything else (deadlock, lost
+            // connection, the template deleted meanwhile) is rethrown: the date stays, to be tried again.
             await tx.RollbackAsync(ct);
             return false;
         }

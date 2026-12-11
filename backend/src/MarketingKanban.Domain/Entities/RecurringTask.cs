@@ -32,6 +32,9 @@ public class RecurringTask
     /// <summary>Paused templates create nothing; resuming continues from today (no catch-up).</summary>
     public bool IsPaused { get; set; }
 
+    /// <summary>The generator's last failure on it; it waits an hour before trying again and goes last meanwhile.</summary>
+    public DateTimeOffset? LastFailedAt { get; set; }
+
     public Guid CreatedById { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

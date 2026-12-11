@@ -19,6 +19,12 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                 oldClrType: typeof(Guid),
                 oldType: "uuid");
 
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "LastFailedAt",
+                table: "RecurringTasks",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "RecurringOccurrences",
                 columns: table => new
@@ -56,6 +62,13 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
         {
             migrationBuilder.DropTable(
                 name: "RecurringOccurrences");
+
+            migrationBuilder.DropColumn(
+                name: "LastFailedAt",
+                table: "RecurringTasks");
+
+            // Rows by Automation have no actor; NOT NULL (and its foreign key) can't take them back.
+            migrationBuilder.Sql("DELETE FROM \"TicketActivity\" WHERE \"ActorId\" IS NULL;");
 
             migrationBuilder.AlterColumn<Guid>(
                 name: "ActorId",
