@@ -599,7 +599,7 @@ public sealed class TicketService(
             throw NotFound();
         foreach (var id in files)
             storage.Delete(id);
-        await events.TicketDeletedAsync(boardId, ticketId, ct);
+        await events.TicketDeletedAsync(boardId, ticketId, currentUser.UserId!.Value, ct);
     }
 
     /// <summary>

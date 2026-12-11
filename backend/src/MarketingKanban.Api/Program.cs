@@ -129,6 +129,7 @@ try
     // get the standard error shape.
     app.UseStatusCodePages(ctx => ApiStatusCodeResponses.WriteAsync(ctx.HttpContext));
     app.UseMiddleware<RequireAjaxHeaderMiddleware>();
+    app.UseMiddleware<HubOriginMiddleware>();
 
     app.UseAuthentication();
     app.UseAuthorization();

@@ -57,7 +57,7 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         }
     }
 
-    private async Task<Listener> ConnectAsync(User? user)
+    private async Task<Listener> ConnectAsync(User? user, string? origin = null)
     {
         Api.CreateClient(); // starts the test server
         var connection = new HubConnectionBuilder()
@@ -68,6 +68,8 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
                 o.Headers["X-Requested-With"] = "test";
                 if (user is not null)
                     o.Headers[TestAuthentication.Header] = user.Id.ToString();
+                if (origin is not null)
+                    o.Headers["Origin"] = origin;
             })
             .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
             .Build();
@@ -137,6 +139,7 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var (deleted, gone) = await ann.NextAsync();
         Assert.Equal("ticketDeleted", deleted);
         Assert.Equal(id, gone.GetProperty("ticketId").GetGuid());
+        Assert.Equal(_admin.Id, gone.GetProperty("deletedBy").GetGuid());
     }
 
     [Fact]
@@ -151,6 +154,40 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.True(await bob.QuietAsync());
 
         await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync(null)); // not signed in: no connection
+    }
+
+    [Fact]
+    public async Task Pages_on_other_origins_cant_connect()
+    {
+        await SetUpAsync();
+        // Browsers send Origin on every WebSocket and cross-origin request; CORS doesn't cover WebSockets.
+        await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync(_ann, "https://other.example.test"));
+        await Assert.ThrowsAnyAsync<Exception>(() => ConnectAsync(_ann, "null"));
+
+        var own = await ConnectAsync(_ann, "https://kanban.example.test");
+        Assert.True(await own.Connection.InvokeAsync<bool>("JoinBoard", _board.Id));
+    }
+
+    [Fact]
+    public async Task One_connection_follows_a_limited_number_of_boards()
+    {
+        await SetUpAsync();
+        var admin = await ConnectAsync(_admin);
+        var ids = new List<Guid>();
+        var db = NewContext();
+        for (var i = 0; i <= MarketingKanban.Api.Realtime.BoardConnections.MaxBoardsPerConnection; i++)
+        {
+            var b = new Board { Id = Guid.NewGuid(), Name = $"B{i}", Prefix = $"BX{(char)('A' + i / 26)}{(char)('A' + i % 26)}", CreatedAt = DateTimeOffset.UtcNow };
+            db.Boards.Add(b);
+            ids.Add(b.Id);
+        }
+        await db.SaveChangesAsync();
+
+        foreach (var id in ids.SkipLast(1))
+            Assert.True(await admin.Connection.InvokeAsync<bool>("JoinBoard", id));
+        Assert.False(await admin.Connection.InvokeAsync<bool>("JoinBoard", ids[^1]));
+        await admin.Connection.InvokeAsync("LeaveBoard", ids[0]);
+        Assert.True(await admin.Connection.InvokeAsync<bool>("JoinBoard", ids[^1]));
     }
 
     [Fact]

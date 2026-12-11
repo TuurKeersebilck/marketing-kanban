@@ -11,16 +11,27 @@ public sealed class BoardConnections
 {
     private sealed record Connection(Guid UserId, ConcurrentDictionary<Guid, byte> Boards);
 
+    /// <summary>A tab shows one board; this leaves room for a few without letting one connection join everything.</summary>
+    public const int MaxBoardsPerConnection = 20;
+
     private readonly ConcurrentDictionary<string, Connection> _connections = new();
 
     public void Connected(string connectionId, Guid userId) => _connections[connectionId] = new Connection(userId, new());
 
     public void Disconnected(string connectionId) => _connections.TryRemove(connectionId, out _);
 
-    public void Joined(string connectionId, Guid boardId)
+    /// <summary>False when the connection already follows <see cref="MaxBoardsPerConnection"/> other boards.</summary>
+    public bool TryJoin(string connectionId, Guid boardId)
     {
-        if (_connections.TryGetValue(connectionId, out var c))
+        if (!_connections.TryGetValue(connectionId, out var c))
+            return false;
+        lock (c)
+        {
+            if (!c.Boards.ContainsKey(boardId) && c.Boards.Count >= MaxBoardsPerConnection)
+                return false;
             c.Boards[boardId] = 0;
+            return true;
+        }
     }
 
     public void Left(string connectionId, Guid boardId)

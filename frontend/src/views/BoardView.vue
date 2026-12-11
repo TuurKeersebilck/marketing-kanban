@@ -515,11 +515,12 @@ useLiveBoard(computed(() => board.value?.id), {
     upsert(card);
     void panel.value?.remoteChanged(card);
   },
-  ticketDeleted(ticketId) {
+  ticketDeleted(ticketId, deletedBy) {
     const open = tickets.value.find((t) => t.id === ticketId) ?? archived.value?.find((t) => t.id === ticketId);
     removeTicket(ticketId);
     if (open && openNumber.value === open.number) {
-      toast.info(`${open.key} was deleted.`);
+      // Your own delete (this tab or another) needs no notice: the panel's delete closes it too.
+      if (deletedBy !== auth.user?.id) toast.info(`${open.key} was deleted.`);
       closeTicket(true);
     }
   },

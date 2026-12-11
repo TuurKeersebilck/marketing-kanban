@@ -6,7 +6,7 @@ namespace MarketingKanban.Api.Realtime;
 
 /// <summary>
 /// Sends <see cref="IBoardEvents"/> to the board's group. Client messages: <c>ticketChanged(card)</c>,
-/// <c>ticketDeleted(boardId, ticketId)</c>, <c>boardChanged(boardId)</c> and <c>boardAccessLost(boardId)</c>.
+/// <c>ticketDeleted(boardId, ticketId, deletedBy)</c>, <c>boardChanged(boardId)</c> and <c>boardAccessLost(boardId)</c>.
 /// A failure is logged, never thrown: the change itself is already saved.
 /// </summary>
 public sealed class BoardEvents(IHubContext<BoardHub> hub, BoardConnections connections, IServiceScopeFactory scopes,
@@ -15,8 +15,8 @@ public sealed class BoardEvents(IHubContext<BoardHub> hub, BoardConnections conn
     public Task TicketChangedAsync(TicketDto card, CancellationToken ct = default) =>
         SendAsync(card.BoardId, "ticketChanged", card);
 
-    public Task TicketDeletedAsync(Guid boardId, Guid ticketId, CancellationToken ct = default) =>
-        SendAsync(boardId, "ticketDeleted", new { boardId, ticketId });
+    public Task TicketDeletedAsync(Guid boardId, Guid ticketId, Guid deletedBy, CancellationToken ct = default) =>
+        SendAsync(boardId, "ticketDeleted", new { boardId, ticketId, deletedBy });
 
     public Task BoardChangedAsync(Guid boardId, CancellationToken ct = default) =>
         SendAsync(boardId, "boardChanged", new { boardId });

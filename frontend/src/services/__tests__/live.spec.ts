@@ -72,12 +72,12 @@ describe("live board connection", () => {
     expect(hub.invoke).toHaveBeenCalledWith("JoinBoard", "web");
 
     hub.handlers.get("ticketChanged")!({ id: "t1", boardId: "soc" });
-    hub.handlers.get("ticketDeleted")!({ boardId: "web", ticketId: "t2" });
+    hub.handlers.get("ticketDeleted")!({ boardId: "web", ticketId: "t2", deletedBy: "u1" });
     hub.handlers.get("boardChanged")!({ boardId: "soc" });
 
     expect(soc.ticketChanged).toHaveBeenCalledWith({ id: "t1", boardId: "soc" });
     expect(web.ticketChanged).not.toHaveBeenCalled();
-    expect(web.ticketDeleted).toHaveBeenCalledWith("t2");
+    expect(web.ticketDeleted).toHaveBeenCalledWith("t2", "u1");
     expect(soc.boardChanged).toHaveBeenCalledTimes(1);
     expect(web.boardChanged).not.toHaveBeenCalled();
   });
@@ -128,6 +128,32 @@ describe("live board connection", () => {
     expect(hub.start).toHaveBeenCalledTimes(2);
     expect(hub.invoke).toHaveBeenCalledWith("JoinBoard", "soc");
     expect(soc.reconnected).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("live board connection when the hub is down at first", () => {
+  beforeEach(() => {
+    hub.state = "Disconnected";
+    hub.handlers.clear();
+    hub.invoke.mockReset().mockResolvedValue(true);
+    hub.start.mockReset();
+  });
+  afterEach(async () => {
+    hub.start.mockReset().mockImplementation(async () => { hub.state = "Connected"; });
+    await resetLive();
+  });
+
+  it("tells boards that waited to reload once any start succeeds", async () => {
+    hub.start.mockRejectedValueOnce(new Error("down")).mockImplementation(async () => { hub.state = "Connected"; });
+    const first = listener();
+    watchBoard("soc", first);
+    await flushPromises(); // the first start failed, a retry is scheduled
+
+    watchBoard("soc", listener()); // a second view starts it again right away
+    await flushPromises();
+
+    expect(hub.invoke).toHaveBeenCalledWith("JoinBoard", "soc");
+    expect(first.reconnected).toHaveBeenCalledTimes(1); // it may have missed events while waiting
   });
 });
 

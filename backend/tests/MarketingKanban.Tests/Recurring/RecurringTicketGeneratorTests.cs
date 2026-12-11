@@ -27,8 +27,25 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
             {
                 services.AddTestAuthentication();
                 services.AddSingleton(time);
+                services.AddSingleton<MarketingKanban.Application.Realtime.IBoardEvents>(Events);
             });
         }
+
+        public RecordingBoardEvents Events { get; } = new();
+    }
+
+    /// <summary>Which boards were told to reload.</summary>
+    public sealed class RecordingBoardEvents : MarketingKanban.Application.Realtime.IBoardEvents
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<Guid> BoardsChanged { get; } = new();
+        public Task TicketChangedAsync(MarketingKanban.Application.Tickets.TicketDto card, CancellationToken ct = default) => Task.CompletedTask;
+        public Task TicketDeletedAsync(Guid boardId, Guid ticketId, Guid deletedBy, CancellationToken ct = default) => Task.CompletedTask;
+        public Task BoardChangedAsync(Guid boardId, CancellationToken ct = default)
+        {
+            BoardsChanged.Enqueue(boardId);
+            return Task.CompletedTask;
+        }
+        public Task AccessChangedAsync(Guid userId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private Factory? _api;
@@ -147,6 +164,22 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
         Assert.Equal(Enumerable.Range(12, 5).Select(d => (DateOnly?)new DateOnly(2026, 12, d)), Tickets().Select(t => t.DueDate));
         Assert.Equal(Enumerable.Range(1, 5), Tickets().Select(t => t.Number));
         Assert.Equal(new DateOnly(2026, 12, 17), NextRun(id));
+    }
+
+    [Fact]
+    public async Task Live_boards_are_told_once_per_board_after_the_pass()
+    {
+        await SetUpAsync();
+        await TemplateAsync();
+        await TemplateAsync(new { title = "Second" });
+        At(12, 7);
+        while (Api.Events.BoardsChanged.TryDequeue(out _)) { } // creating the templates may have sent some
+
+        Assert.Equal(2, await Run());
+        Assert.Equal([_board.Id], Api.Events.BoardsChanged.ToArray());
+
+        Assert.Equal(0, await Run()); // nothing new: nothing sent
+        Assert.Single(Api.Events.BoardsChanged);
     }
 
     [Fact]

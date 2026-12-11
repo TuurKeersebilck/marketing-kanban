@@ -33,7 +33,8 @@ public sealed class BoardHub(BoardViewCheck check, BoardConnections connections)
     {
         if (!await check.CanViewAsync(UserId, boardId, Context.ConnectionAborted))
             return false;
-        connections.Joined(Context.ConnectionId, boardId);
+        if (!connections.TryJoin(Context.ConnectionId, boardId))
+            return false;
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(boardId), Context.ConnectionAborted);
         // Access may have changed between the check and the join: look once more, so a removal can't slip between.
         if (await check.CanViewAsync(UserId, boardId, Context.ConnectionAborted))

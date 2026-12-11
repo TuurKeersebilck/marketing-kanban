@@ -8,7 +8,8 @@ import type { Ticket } from "./tickets";
  */
 export interface BoardListener {
   ticketChanged(card: Ticket): void;
-  ticketDeleted(ticketId: string): void;
+  /** `deletedBy`: the user who deleted it. */
+  ticketDeleted(ticketId: string, deletedBy: string): void;
   /** Columns, labels, members or many positions changed: load the board again. */
   boardChanged(): void;
   /** The caller may no longer see this board. */
@@ -23,6 +24,8 @@ const listeners = new Map<string, Set<BoardListener>>();
 let connection: HubConnection | null = null;
 let starting: Promise<void> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
+/** The connection failed or dropped since it last worked: the next successful start must tell boards to reload. */
+let lost = false;
 
 /** 0, 2, 5, 10 s, then every 30 s: never gives up while the page is open. */
 const RETRY = [0, 2_000, 5_000, 10_000];
@@ -40,7 +43,8 @@ function build(): HubConnection {
     .configureLogging(LogLevel.Warning)
     .build();
   c.on("ticketChanged", (card: Ticket) => each(card.boardId, (l) => l.ticketChanged(card)));
-  c.on("ticketDeleted", (e: { boardId: string; ticketId: string }) => each(e.boardId, (l) => l.ticketDeleted(e.ticketId)));
+  c.on("ticketDeleted", (e: { boardId: string; ticketId: string; deletedBy: string }) =>
+    each(e.boardId, (l) => l.ticketDeleted(e.ticketId, e.deletedBy)));
   c.on("boardChanged", (e: { boardId: string }) => each(e.boardId, (l) => l.boardChanged()));
   c.on("boardAccessLost", (e: { boardId: string }) => each(e.boardId, (l) => l.accessLost()));
   c.onreconnected(async () => {
@@ -51,7 +55,9 @@ function build(): HubConnection {
   });
   // Automatic reconnect gave up: start over later (not for a connection replaced on purpose).
   c.onclose(() => {
-    if (connection === c) scheduleStart(1);
+    if (connection !== c) return;
+    lost = true;
+    scheduleStart(1);
   });
   return c;
 }
@@ -79,12 +85,17 @@ async function start(attempt = 0): Promise<void> {
   starting = connection
     .start()
     .then(async () => {
+      const missed = lost;
+      lost = false;
       for (const boardId of listeners.keys()) {
         await join(boardId);
-        if (attempt > 0) each(boardId, (l) => l.reconnected());
+        if (missed) each(boardId, (l) => l.reconnected());
       }
     })
-    .catch(() => scheduleStart(attempt + 1))
+    .catch(() => {
+      lost = true;
+      scheduleStart(attempt + 1);
+    })
     .finally(() => (starting = null));
   return starting;
 }
@@ -118,6 +129,7 @@ export async function restartLive() {
   const c = connection;
   connection = null;
   await c?.stop();
+  lost = true; // events for the new user from before this connection weren't received
   if (listeners.size) await start(1);
 }
 
@@ -125,6 +137,7 @@ export async function restartLive() {
 export async function resetLive() {
   clearTimeout(retryTimer);
   listeners.clear();
+  lost = false;
   const c = connection;
   connection = null;
   await c?.stop();
