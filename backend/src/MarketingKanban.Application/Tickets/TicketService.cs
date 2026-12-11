@@ -174,6 +174,7 @@ public sealed class TicketService(
         if (ticket.Description != description)
         {
             ticket.Description = description;
+            ticket.DescriptionText = sanitizer.PlainText(description);
             await LogDescriptionChangeAsync(ticket.Id, now, ct);
         }
         if (ticket.DueDate != dueDate)

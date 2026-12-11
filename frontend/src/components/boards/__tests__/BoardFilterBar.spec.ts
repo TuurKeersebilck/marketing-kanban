@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
 import { NO_FILTERS } from "@/lib/filters";
@@ -31,5 +31,41 @@ describe("BoardFilterBar", () => {
 
   it("has no clear button without filters", () => {
     expect(mountBar().find("[data-testid=filter-clear]").exists()).toBe(false);
+  });
+
+  it("sends the search text once typing stops, and Clear empties the box", async () => {
+    vi.useFakeTimers();
+    try {
+      const bar = mountBar();
+      await bar.get("[data-testid=filter-search]").setValue("  launch ");
+      expect(bar.emitted("change")).toBeUndefined();
+      vi.advanceTimersByTime(300);
+      expect(bar.emitted("change")![0]![0]).toEqual({ ...NO_FILTERS, q: "launch" });
+
+      await bar.setProps({ filters: { ...NO_FILTERS, q: "launch" } });
+      await bar.get("[data-testid=filter-clear]").trigger("click");
+      expect(bar.emitted("change")![1]![0]).toEqual(NO_FILTERS);
+      await bar.setProps({ filters: NO_FILTERS });
+      expect((bar.get("[data-testid=filter-search]").element as HTMLInputElement).value).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps what was typed while the address catches up", async () => {
+    vi.useFakeTimers();
+    try {
+      const bar = mountBar();
+      const box = bar.get("[data-testid=filter-search]");
+      await box.setValue("launc");
+      vi.advanceTimersByTime(300);
+      await box.setValue("launch"); // typed before the address answered
+      await bar.setProps({ filters: { ...NO_FILTERS, q: "launc" } }); // the echo of the first send
+      expect((box.element as HTMLInputElement).value).toBe("launch");
+      vi.advanceTimersByTime(300);
+      expect(bar.emitted("change")!.at(-1)![0]).toEqual({ ...NO_FILTERS, q: "launch" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

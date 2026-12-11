@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { ChevronDown, X } from "@lucide/vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { ChevronDown, Search, X } from "@lucide/vue";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ME, NONE, activeFilterCount, toggleFilter, type Filters } from "@/lib/filters";
+import { MAX_QUERY_LENGTH, ME, NONE, NO_FILTERS, activeFilterCount, toggleFilter, type Filters, type Key as FilterKey } from "@/lib/filters";
 import { LABEL_SWATCH_CLASSES, type Label } from "@/services/labels";
 import { TICKET_PRIORITIES, type UserRef } from "@/services/tickets";
 
@@ -23,7 +24,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ change: [filters: Filters] }>();
 
-type Key = keyof Filters;
+type Key = FilterKey;
 type Option = { value: string; label: string; swatch?: string };
 
 const menus = computed<{ key: Key; title: string; options: Option[]; empty?: string }[]>(() => [
@@ -63,10 +64,48 @@ const set = (key: Key, value: string, on: boolean) => emit("change", toggleFilte
 const countIn = (key: Key) => (props.filters[key] as string[]).filter((v) => !(key === "assignee" && v === ME)).length;
 const count = computed(() => activeFilterCount(props.filters));
 const mine = computed(() => has("assignee", ME));
+
+/** The search box: the address follows a moment after typing stops; a change from outside (Clear) shows at once. */
+const text = ref(props.filters.q);
+/** What this box sent last: the address echoing it back must not overwrite what was typed since. */
+let sent = props.filters.q;
+watch(() => props.filters.q, (q) => {
+  if (q === sent) return;
+  sent = q; // from outside (Clear, a link): show it
+  if (q !== text.value.trim()) text.value = q;
+});
+let timer: ReturnType<typeof setTimeout> | undefined;
+function onType(value: string | number) {
+  text.value = String(value);
+  clearTimeout(timer);
+  timer = setTimeout(flush, 250);
+}
+function flush() {
+  clearTimeout(timer);
+  const q = text.value.trim().slice(0, MAX_QUERY_LENGTH);
+  if (q === props.filters.q) return;
+  sent = q;
+  emit("change", { ...props.filters, q });
+}
+onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
 <template>
   <div class="flex flex-wrap items-center gap-1.5 px-4 pt-3 sm:px-6" role="group" aria-label="Filters" data-testid="filter-bar">
+    <div class="relative w-full sm:w-56">
+      <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        :model-value="text"
+        type="search"
+        placeholder="Search this board"
+        aria-label="Search this board"
+        :maxlength="MAX_QUERY_LENGTH"
+        class="h-8 pl-8"
+        data-testid="filter-search"
+        @update:model-value="onType"
+        @keydown.enter.prevent="flush"
+      />
+    </div>
     <Button
       size="sm"
       :variant="mine ? 'secondary' : 'outline'"
@@ -105,7 +144,7 @@ const mine = computed(() => has("assignee", ME));
       size="sm"
       variant="ghost"
       data-testid="filter-clear"
-      @click="emit('change', { assignee: [], label: [], priority: [], due: [] })"
+      @click="emit('change', NO_FILTERS)"
     >
       <X class="size-4" /> Clear {{ count }} {{ count === 1 ? "filter" : "filters" }}
     </Button>

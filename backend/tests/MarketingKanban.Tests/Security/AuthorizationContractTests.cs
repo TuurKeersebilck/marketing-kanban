@@ -53,6 +53,7 @@ public class AuthorizationContractTests
         ["GET /api/boards/{boardId:guid}/members"] = Requires(Permission.BoardView),
         ["PUT /api/boards/{boardId:guid}/members/{userId:guid}"] = Requires(Permission.BoardManageMembers),
         ["GET /api/boards/{boardId:guid}/tickets"] = Requires(Permission.BoardView),
+        ["GET /api/boards/{boardId:guid}/tickets/search"] = Requires(Permission.BoardView),
         ["GET /api/boards/{boardId:guid}/tickets/{ticketId:guid}"] = Requires(Permission.BoardView),
         ["GET /api/boards/{boardId:guid}/tickets/{ticketId:guid}/activity"] = Requires(Permission.BoardView),
         ["GET /api/boards/{boardId:guid}/tickets/number/{number:int}"] = Requires(Permission.BoardView),
@@ -103,6 +104,7 @@ public class AuthorizationContractTests
         ["PUT /api/settings/notifications/{notificationEvent}"] = Requires(Permission.WorkspaceManageSettings),
         // Everyone's own notification choices.
         ["GET /api/me/notifications"] = EndpointInventory.Authenticated,
+        ["GET /api/search"] = EndpointInventory.Authenticated,
         ["PUT /api/me/notifications/{notificationEvent}"] = EndpointInventory.Authenticated,
         ["DELETE /api/me/notifications/{notificationEvent}"] = EndpointInventory.Authenticated,
         ["DELETE /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),

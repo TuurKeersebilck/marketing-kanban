@@ -47,6 +47,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.HasPostgresExtension("pg_trgm"); // trigram indexes for search (#33); a trusted extension, no superuser needed
 
         // Plain table names instead of Identity's AspNet* defaults.
         modelBuilder.Entity<User>().ToTable("Users");

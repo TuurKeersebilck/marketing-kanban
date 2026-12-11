@@ -34,11 +34,12 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { boardService } from "@/services/boards";
+import { useBoardSearch } from "@/composables/useBoardSearch";
 import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
-import { ME, activeFilterCount, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
+import { ME, NO_FILTERS, activeFilterCount, isSearchable, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
 import { todayIn } from "@/lib/dueDates";
 import { useAuthStore } from "@/stores/auth";
 
@@ -215,8 +216,17 @@ function refreshToday() {
 }
 useIntervalFn(refreshToday, 60_000);
 
+/** Description matches from the server; until it answers, title and key match on the client. */
+const searchIds = useBoardSearch(
+  computed(() => board.value?.id),
+  computed(() => (isSearchable(filters.value.q) ? filters.value.q : "")),
+  // Only while searching: an edited description, a new or restored ticket can change the answer.
+  computed(() => (filters.value.q ? tickets.value.map((t) => `${t.id}:${t.version}`).join() : "")),
+);
+
 const matches = computed(() =>
   ticketMatcher(filters.value, {
+    searchIds: searchIds.value,
     userId: auth.user?.id,
     timeZone: auth.user?.workspaceTimeZone,
     today: today.value,
@@ -582,7 +592,7 @@ async function onRestore() {
       <BoardFilterBar v-if="tab === 'board' || tab === 'backlog'" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
       <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
         No tickets match these filters.
-        <button class="underline" @click="setFilters({ assignee: [], label: [], priority: [], due: [] })">Clear them</button>
+        <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
       </p>
       <p v-if="ticketsError" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
         {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
@@ -606,7 +616,7 @@ async function onRestore() {
         <div class="mx-auto flex max-w-3xl flex-col gap-2">
           <p v-if="filterCount" class="text-sm text-muted-foreground" data-testid="archived-filters-note">
             Filters don't apply to archived tickets; they stay on for the board.
-            <button class="underline" @click="setFilters({ assignee: [], label: [], priority: [], due: [] })">Clear them</button>
+            <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
           </p>
           <p v-if="archivedError" class="text-sm text-destructive" data-testid="archived-error">
             {{ archivedError }} <button class="underline" @click="loadArchived">Try again</button>
