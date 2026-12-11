@@ -11,6 +11,7 @@ public static class RolePermissions
         Permission.TicketCreate,
         Permission.TicketEdit,
         Permission.TicketDelete,
+        Permission.TicketComment,
     };
 
     private static readonly IReadOnlySet<Permission> BoardAdmin = new HashSet<Permission>(BoardMember)
@@ -18,6 +19,7 @@ public static class RolePermissions
         Permission.BoardManage,
         Permission.BoardManageMembers,
         Permission.BoardInvite,
+        Permission.CommentDeleteAny,
     };
 
     /// <summary>Workspace Members get no workspace-scope permissions by default (not even BoardCreate).</summary>

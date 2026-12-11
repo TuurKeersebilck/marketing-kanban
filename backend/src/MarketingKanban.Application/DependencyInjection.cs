@@ -1,5 +1,6 @@
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Boards;
+using MarketingKanban.Application.Comments;
 using MarketingKanban.Application.Attachments;
 using MarketingKanban.Application.Labels;
 using MarketingKanban.Application.Tickets;
@@ -44,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<AttachmentService>();
         services.AddScoped<AttachmentSweeper>();
         services.AddScoped<TicketService>();
+        services.AddScoped<CommentService>();
         return services;
     }
 }

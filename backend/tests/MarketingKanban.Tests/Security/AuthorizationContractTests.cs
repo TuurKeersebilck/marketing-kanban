@@ -74,6 +74,12 @@ public class AuthorizationContractTests
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/archive"] = Requires(Permission.TicketEdit),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/restore"] = Requires(Permission.TicketEdit),
         ["DELETE /api/boards/{boardId:guid}/tickets/{ticketId:guid}"] = Requires(Permission.TicketDelete),
+        ["GET /api/boards/{boardId:guid}/tickets/{ticketId:guid}/comments"] = Requires(Permission.BoardView),
+        ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/comments"] = Requires(Permission.TicketComment),
+        // Author only, checked in CommentService (403 COMMENT_NOT_YOURS).
+        ["PUT /api/boards/{boardId:guid}/comments/{commentId:guid}"] = Requires(Permission.TicketComment),
+        // Author, or CommentDeleteAny (Board Admins), checked in CommentService.
+        ["DELETE /api/boards/{boardId:guid}/comments/{commentId:guid}"] = Requires(Permission.TicketComment),
         ["DELETE /api/boards/{boardId:guid}/members/{userId:guid}"] = Requires(Permission.BoardManageMembers),
         ["POST /api/boards/{boardId:guid}/restore"] = Requires(Permission.BoardArchive),
         ["POST /api/invites"] = Requires(Permission.WorkspaceManageUsers),

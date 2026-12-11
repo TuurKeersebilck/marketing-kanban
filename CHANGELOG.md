@@ -31,6 +31,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Fixed: the side panel showed "None" under an editable description (#21)
 - Board filters: Assigned to me, assignee, unassigned, label, priority and due (overdue, this week, no date) on the board and the Backlog tab, in both groupings. They live in the address, so a filtered board can be shared, and Clear removes them all (#23)
 - Archived tab on every board: archived tickets, most recently archived first, open read-only, restore to the bottom of their column, delete with a confirm (#24)
+- Comments on tickets: write in the side panel with a small rich-text editor (Ctrl + Enter posts), newest first. Authors edit and delete their own, Board Admins delete any after a confirm. Kept on archived tickets (read-only), removed with the ticket, cleaned by the server before storing (#25)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

@@ -118,4 +118,52 @@ public class DescriptionSanitizerTests
         Assert.NotNull(Clean($"<img src=\"{Attachment}\">"));
         Assert.NotNull(Clean("<hr>"));
     }
+
+    private static string? CleanComment(string html) => new DescriptionSanitizer().SanitizeComment(html);
+
+    [Fact]
+    public void A_comment_keeps_text_formatting_lists_and_links()
+    {
+        const string html = "<p><strong>b</strong> <em>i</em> <s>s</s> <code>c</code></p><ul><li><p>x</p></li></ul>"
+                            + "<ol start=\"3\"><li><p>y</p></li></ol><blockquote><p>q</p></blockquote>";
+
+        Assert.Equal(html, CleanComment(html));
+        Assert.Equal("<p><a href=\"https://example.com\" rel=\"noopener noreferrer\" target=\"_blank\">l</a></p>",
+            CleanComment("<p><a href=\"https://example.com\">l</a></p>"));
+    }
+
+    [Fact]
+    public void A_comment_has_no_headings_checklists_or_images_but_keeps_their_text()
+    {
+        var clean = CleanComment($"<h1>Title</h1><ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"true\"><label><input type=\"checkbox\" checked></label><div><p>task</p></div></li></ul><p><img src=\"{Attachment}\">x</p>")!;
+
+        foreach (var gone in new[] { "<h1", "data-type", "data-checked", "<input", "<label", "<div", "<img" })
+            Assert.DoesNotContain(gone, clean);
+        Assert.Contains("Title", clean);
+        Assert.Contains("task", clean);
+    }
+
+    [Theory]
+    [InlineData("<p>a</p><script>alert(1)</script>")]
+    [InlineData("<p onclick=\"alert(1)\">a</p>")]
+    [InlineData("<p><a href=\"javascript:alert(1)\">a</a></p>")]
+    [InlineData("<p>a</p><iframe src=\"https://evil.example\"></iframe>")]
+    public void A_comment_strips_anything_that_runs_or_loads(string html)
+    {
+        var clean = CleanComment(html)!;
+
+        foreach (var bad in new[] { "script", "onclick", "javascript", "iframe", "evil", "alert" })
+            Assert.DoesNotContain(bad, clean, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(">a<", clean);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<p></p>")]
+    [InlineData("<p> &nbsp; </p><p><br></p>")]
+    [InlineData("<script>alert(1)</script>")]
+    public void An_empty_comment_is_none(string html)
+    {
+        Assert.Null(CleanComment(html));
+    }
 }

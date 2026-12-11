@@ -2,7 +2,7 @@ namespace MarketingKanban.Domain.Entities;
 
 /// <summary>
 /// What happened to a ticket (business-rules#Activity). Each feature adds the types it records:
-/// moves (#17), assignees (#19), labels (#20), description (#21), attachments (#22).
+/// moves (#17), assignees (#19), labels (#20), description (#21), attachments (#22), comments (#25).
 /// </summary>
 public enum TicketActivityType
 {
@@ -28,6 +28,10 @@ public enum TicketActivityType
     AttachmentAdded,
     /// <summary>Old value: the file name.</summary>
     AttachmentRemoved,
+    /// <summary>No values: the comment itself shows in the timeline.</summary>
+    CommentAdded,
+    /// <summary>Old value: the comment author's display name (someone else may have deleted it).</summary>
+    CommentDeleted,
 }
 
 /// <summary>
