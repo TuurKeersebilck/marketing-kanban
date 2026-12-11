@@ -51,6 +51,9 @@ const monthDay = ref(1);
 const startDate = ref("");
 const endDate = ref("");
 const touched = ref(false);
+/** Weekdays and month day follow the start date until the user picks them (or the template had them). */
+const daysPicked = ref(false);
+const monthDayPicked = ref(false);
 
 const { execute: save, loading, error } = useApiCall((input: RecurringTaskInput) =>
   props.task ? recurringService.update(props.boardId, props.task.id, input) : recurringService.create(props.boardId, input),
@@ -75,6 +78,8 @@ watch(open, (isOpen) => {
   preset.value = presetOf(frequency.value, interval.value);
   weekdays.value = from.weekdays?.length ? [...from.weekdays] : [weekdayOf(startDate.value)];
   monthDay.value = from.monthDay ?? dayOfMonth(startDate.value);
+  daysPicked.value = !!from.weekdays?.length;
+  monthDayPicked.value = from.monthDay != null;
   touched.value = false;
   error.value = null;
 });
@@ -84,12 +89,24 @@ function onPreset(value: unknown) {
   ({ frequency: frequency.value, interval: interval.value } = ruleOf(preset.value, { frequency: frequency.value, interval: interval.value }));
 }
 
+watch(startDate, (start) => {
+  if (!open.value || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return;
+  if (!daysPicked.value) weekdays.value = [weekdayOf(start)];
+  if (!monthDayPicked.value) monthDay.value = dayOfMonth(start);
+});
+
 function toggleDay(day: Weekday) {
+  daysPicked.value = true;
   weekdays.value = weekdays.value.includes(day) ? weekdays.value.filter((d) => d !== day) : [...weekdays.value, day];
 }
 
 const assignees = computed(() =>
-  assigneeIds.value.map((id) => ({ id, displayName: props.people.find((p) => p.id === id)?.displayName ?? "Someone", isDisabled: false })),
+  assigneeIds.value.map((id) => {
+    const known = props.people.find((p) => p.id === id);
+    // Not assignable any more (disabled, left): still on the template, so name them from it.
+    const onTemplate = props.task?.assignees.find((a) => a.id === id);
+    return { id, displayName: known?.displayName ?? onTemplate?.displayName ?? "Someone", isDisabled: !known };
+  }),
 );
 const selectedLabels = computed(() => props.labels.filter((l) => labelIds.value.includes(l.id)));
 const assigneeNames = computed(() => assignees.value.map((a) => a.displayName).join(", "));
@@ -181,7 +198,7 @@ async function submit() {
             </template>
             <div v-if="frequency === 'Monthly'" class="flex flex-col gap-1.5">
               <FieldLabel for="recurring-monthday">On day</FieldLabel>
-              <Input id="recurring-monthday" v-model.number="monthDay" type="number" min="1" max="31" class="w-20" data-testid="recurring-monthday" />
+              <Input id="recurring-monthday" v-model.number="monthDay" @input="monthDayPicked = true" type="number" min="1" max="31" class="w-20" data-testid="recurring-monthday" />
             </div>
           </div>
           <p v-if="fieldError('interval') || fieldError('monthDay')" class="text-xs text-destructive">

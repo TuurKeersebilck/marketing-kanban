@@ -60,6 +60,21 @@ describe("RecurringDialog", () => {
     expect(wrapper.emitted("update:open")?.at(-1)).toEqual([false]);
   });
 
+  it("lets the weekday follow the start date until the user picks days", async () => {
+    await mountDialog();
+    const start = body("[data-testid=recurring-start]") as HTMLInputElement;
+    start.value = "2026-12-14";
+    start.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(body("[data-testid=recurring-summary]")!.textContent).toBe("Every week on Mon");
+
+    body("[data-testid=recurring-day-Wednesday]")!.click();
+    start.value = "2026-12-18";
+    start.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(body("[data-testid=recurring-summary]")!.textContent).toBe("Every week on Mon and Wed");
+  });
+
   it("refuses a weekly rule without days and an empty title without asking the server", async () => {
     await mountDialog();
     body("[data-testid=recurring-day-Friday]")!.click();

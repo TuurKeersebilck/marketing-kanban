@@ -41,7 +41,7 @@ public sealed class RecurringTaskService(
         await access.RequireAsync(Permission.RecurringManage, boardId, ct);
         var now = time.GetUtcNow();
         var task = new RecurringTask { Id = Guid.NewGuid(), BoardId = boardId, CreatedById = currentUser.UserId!.Value, CreatedAt = now };
-        await ApplyAsync(task, input, ct);
+        await ApplyAsync(task, input, isNew: true, ct);
         db.RecurringTasks.Add(task);
         await db.SaveChangesAsync(ct);
         return await ReadAsync(boardId, task.Id, ct);
@@ -53,8 +53,16 @@ public sealed class RecurringTaskService(
         await access.RequireAsync(Permission.RecurringManage, boardId, ct);
         var task = await db.RecurringTasks.Include(r => r.Assignees).Include(r => r.Labels)
             .SingleOrDefaultAsync(r => r.Id == id && r.BoardId == boardId, ct) ?? throw NotFound();
-        await ApplyAsync(task, input, ct);
-        await db.SaveChangesAsync(ct);
+        await ApplyAsync(task, input, isNew: false, ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Saved by someone else at the same moment (the same assignee or label added twice, or deleted).
+            throw new ConflictException("RECURRING_TASK_CHANGED", "Someone else changed this recurring ticket. Open it again.");
+        }
         return await ReadAsync(boardId, id, ct);
     }
 
@@ -67,7 +75,11 @@ public sealed class RecurringTaskService(
         {
             task.IsPaused = paused;
             if (!paused)
-                task.NextRunDate = Recurrence.NextOccurrence(task.Rule, await clock.TodayAsync(ct));
+            {
+                // From today, without what was missed; a next run still ahead (paused and resumed the same day) stays.
+                var today = await clock.TodayAsync(ct);
+                task.NextRunDate = Recurrence.NextOccurrence(task.Rule, task.NextRunDate > today ? task.NextRunDate.Value : today);
+            }
             task.UpdatedAt = time.GetUtcNow();
             await db.SaveChangesAsync(ct);
         }
@@ -82,7 +94,7 @@ public sealed class RecurringTaskService(
             throw NotFound();
     }
 
-    private async Task ApplyAsync(RecurringTask task, RecurringTaskInput input, CancellationToken ct)
+    private async Task ApplyAsync(RecurringTask task, RecurringTaskInput input, bool isNew, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         var title = input.Title?.Trim() ?? "";
@@ -108,19 +120,24 @@ public sealed class RecurringTaskService(
         if (!await db.Columns.AnyAsync(c => c.Id == input.ColumnId && c.BoardId == task.BoardId, ct))
             throw new NotFoundException("COLUMN_NOT_FOUND", "Column not found.");
         var assigneeIds = input.AssigneeIds.Distinct().ToList();
-        if (await Assignable(task.BoardId).CountAsync(u => assigneeIds.Contains(u.Id), ct) != assigneeIds.Count)
+        // People already on the template may stay (disabled meanwhile: the generator skips them); new ones must be assignable.
+        var added = assigneeIds.Where(id => task.Assignees.All(a => a.UserId != id)).ToList();
+        if (await Assignable(task.BoardId).CountAsync(u => added.Contains(u.Id), ct) != added.Count)
             throw new ValidationException("ASSIGNEE_NOT_ALLOWED", "Only members of this board and Workspace Admins can be assigned.");
         var labelIds = input.LabelIds.Distinct().ToList();
         if (await db.Labels.CountAsync(l => labelIds.Contains(l.Id) && l.BoardId == task.BoardId, ct) != labelIds.Count)
             throw new NotFoundException("LABEL_NOT_FOUND", "Label not found.");
 
+        // A new or changed rule starts again from today; a content edit keeps the next run (today's ticket may exist).
+        var reschedule = isNew || task.Rule != rule;
         task.Title = title;
         task.Description = description;
         task.ColumnId = input.ColumnId;
         task.Priority = input.Priority;
         (task.Frequency, task.Interval, task.Weekdays, task.MonthDay, task.StartDate, task.EndDate) =
             (rule.Frequency, rule.Interval, rule.Weekdays, rule.MonthDay, rule.StartDate, rule.EndDate);
-        task.NextRunDate = Recurrence.NextOccurrence(rule, await clock.TodayAsync(ct));
+        if (reschedule)
+            task.NextRunDate = Recurrence.NextOccurrence(rule, await clock.TodayAsync(ct));
         task.UpdatedAt = time.GetUtcNow();
 
         foreach (var gone in task.Assignees.Where(a => !assigneeIds.Contains(a.UserId)).ToList())

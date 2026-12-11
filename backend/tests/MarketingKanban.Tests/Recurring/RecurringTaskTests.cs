@@ -185,6 +185,40 @@ public class RecurringTaskTests(PostgresFixture fixture) : DatabaseTestBase(fixt
     }
 
     [Fact]
+    public async Task Editing_only_the_content_keeps_the_next_run()
+    {
+        await SetUpAsync();
+        var id = (await Json(await As(_member).PostAsJsonAsync(Url(), Weekly("2026-12-11", new { frequency = "Daily" })))).GetProperty("id").GetGuid();
+        // Today's ticket was created (#31 moves the next run on).
+        var db = NewContext();
+        db.RecurringTasks.Single(r => r.Id == id).NextRunDate = new DateOnly(2026, 12, 12);
+        await db.SaveChangesAsync();
+
+        var edited = await Json(await As(_member).PutAsJsonAsync($"{Url()}/{id}", Weekly("2026-12-11", new { frequency = "Daily", title = "Typo fixed" })));
+        Assert.Equal("2026-12-12", edited.GetProperty("nextRunDate").GetString());
+
+        var resumed = await As(_member).PostAsync($"{Url()}/{id}/pause", null);
+        resumed = await As(_member).PostAsync($"{Url()}/{id}/resume", null);
+        Assert.Equal("2026-12-12", (await Json(resumed)).GetProperty("nextRunDate").GetString()); // a future next run stays
+    }
+
+    [Fact]
+    public async Task A_disabled_assignee_doesnt_block_saving_but_cant_be_added()
+    {
+        await SetUpAsync();
+        var id = (await Json(await As(_member).PostAsJsonAsync(Url(), Weekly()))).GetProperty("id").GetGuid();
+        var db = NewContext();
+        db.Users.Single(u => u.Id == _colleague.Id).IsDisabled = true;
+        await db.SaveChangesAsync();
+
+        var edited = await As(_member).PutAsJsonAsync($"{Url()}/{id}", Weekly(over: new { title = "Renamed" }));
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+
+        var created = await As(_member).PostAsJsonAsync(Url(), Weekly());
+        Assert.Equal("ASSIGNEE_NOT_ALLOWED", await Code(created));
+    }
+
+    [Fact]
     public async Task Pausing_stops_it_and_resuming_continues_from_today()
     {
         await SetUpAsync();
