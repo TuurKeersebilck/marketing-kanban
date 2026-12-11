@@ -73,7 +73,8 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
 
     /// <summary>
     /// Someone who leaves a board stops being an assignee there, logged on each ticket: tickets mustn't
-    /// show assignees who can't see them. Not for roles that see every board (Workspace Admins), who
+    /// show assignees who can't see them. They stop watching its tickets too (not logged: watching is
+    /// personal, not a change to the ticket). Not for roles that see every board (Workspace Admins), who
     /// still can and stay assignable.
     /// </summary>
     private async Task UnassignLeaverAsync(Guid boardId, Guid userId, CancellationToken ct)
@@ -81,6 +82,7 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         var user = await db.Users.Where(u => u.Id == userId).Select(u => new { u.DisplayName, u.WorkspaceRole }).SingleAsync(ct);
         if (RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView))
             return;
+        await db.TicketWatchers.Where(w => w.UserId == userId && w.Ticket.BoardId == boardId).ExecuteDeleteAsync(ct);
         var ticketIds = await db.TicketAssignees.Where(a => a.UserId == userId && a.Ticket.BoardId == boardId)
             .Select(a => a.TicketId).ToListAsync(ct);
         if (ticketIds.Count == 0)

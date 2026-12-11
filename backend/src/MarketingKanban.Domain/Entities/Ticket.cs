@@ -64,6 +64,7 @@ public class Ticket
     public ICollection<TicketLabel> Labels { get; } = new List<TicketLabel>();
     public ICollection<Attachment> Attachments { get; } = new List<Attachment>();
     public ICollection<Comment> Comments { get; } = new List<Comment>();
+    public ICollection<TicketWatcher> Watchers { get; } = new List<TicketWatcher>();
 
     /// <summary><c>MKT-001</c>: at least three digits, more when needed (<c>MKT-1000</c>).</summary>
     public static string FormatKey(string prefix, int number) => $"{prefix}-{number:D3}";

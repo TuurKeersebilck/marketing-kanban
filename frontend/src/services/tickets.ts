@@ -38,6 +38,8 @@ export interface Ticket {
   assignees: Assignee[];
   /** By name. */
   labels: Label[];
+  /** Who gets its notifications, by name. Only when one ticket is read; null in board and backlog lists. */
+  watchers?: Assignee[] | null;
 }
 
 /** A disabled assignee stays on the ticket, marked. */
@@ -117,6 +119,12 @@ export const ticketService = {
   },
   async removeLabel(boardId: string, ticketId: string, labelId: string): Promise<Ticket> {
     return (await api.delete<Ticket>(`/boards/${boardId}/tickets/${ticketId}/labels/${labelId}`)).data;
+  },
+  async addWatcher(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/watchers`, { userId })).data;
+  },
+  async removeWatcher(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
+    return (await api.delete<Ticket>(`/boards/${boardId}/tickets/${ticketId}/watchers/${userId}`)).data;
   },
   async unassign(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
     return (await api.delete<Ticket>(`/boards/${boardId}/tickets/${ticketId}/assignees/${userId}`)).data;
