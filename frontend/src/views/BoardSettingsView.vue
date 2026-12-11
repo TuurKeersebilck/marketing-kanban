@@ -158,7 +158,7 @@ async function onArchive() {
                 :model-value="prefix"
                 maxlength="6"
                 class="w-32 font-mono uppercase"
-                :disabled="board.prefixLocked"
+                :disabled="board.prefixLocked || !can('BoardChangePrefix')"
                 :aria-invalid="!!prefixError"
                 data-testid="board-prefix-input"
                 @update:model-value="onPrefixInput"
@@ -170,6 +170,9 @@ async function onArchive() {
             <p v-if="prefixError" class="text-xs text-destructive" data-testid="board-prefix-error">{{ prefixError }}</p>
             <p v-else-if="board.prefixLocked" class="flex items-center gap-1 text-xs text-muted-foreground" data-testid="prefix-locked">
               <Lock class="size-3" /> Locked: tickets on this board already use {{ board.prefix }} in their keys.
+            </p>
+            <p v-else-if="!can('BoardChangePrefix')" class="text-xs text-muted-foreground" data-testid="prefix-admin-only">
+              Only Workspace Admins can change the prefix.
             </p>
             <p v-else class="text-xs text-muted-foreground">Can change until the first ticket is created.</p>
           </div>

@@ -7,6 +7,7 @@ export type ColumnCategory = "Backlog" | "Unstarted" | "Started" | "Done";
 export type BoardPermission =
   | "BoardView"
   | "BoardManage"
+  | "BoardChangePrefix"
   | "BoardManageMembers"
   | "BoardInvite"
   | "BoardArchive"

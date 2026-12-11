@@ -22,5 +22,6 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Toasts are now styled and float at the bottom right: the vue-sonner stylesheet was never imported, so every toast rendered unstyled below the page (#13)
 
 ### Security
+- Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer
 - Changing API requests must carry `X-Requested-With` (`403 CSRF_CHECK_FAILED` otherwise), so CSRF protection no longer rests on SameSite alone, which doesn't cover sibling subdomains (full security review)
 - Pin System.Text.Json 11.0.1 (GHSA-jhxf-6qff-p2jg in 11.0.0) (#4)

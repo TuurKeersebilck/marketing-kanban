@@ -16,6 +16,7 @@ public class RolePermissionsTests
         BoardCreate              Y - - -
         BoardView                Y - Y Y
         BoardManage              Y - - Y
+        BoardChangePrefix        Y - - -
         BoardManageMembers       Y - - Y
         BoardInvite              Y - - Y
         BoardArchive             Y - - -

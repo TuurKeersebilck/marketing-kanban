@@ -59,7 +59,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         return await ReadAsync(board.Id, ct);
     }
 
-    /// <summary>Rename, and change the prefix while no ticket key with it exists yet.</summary>
+    /// <summary>Rename, and (Workspace Admins) change the prefix while no ticket key with it exists yet.</summary>
     public async Task<BoardDto> UpdateAsync(Guid boardId, string name, string prefix, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
@@ -73,6 +73,8 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         }
         else
         {
+            // Before any lock or uniqueness check, so who lacks it learns nothing about other boards' prefixes.
+            await access.RequireAsync(Permission.BoardChangePrefix, boardId, ct);
             if (current.TicketCounter > 0)
                 throw PrefixLocked();
             await EnsurePrefixFreeAsync(prefix, boardId, ct);
