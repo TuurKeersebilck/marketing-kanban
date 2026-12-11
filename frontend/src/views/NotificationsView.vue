@@ -53,6 +53,8 @@ const ownValue = (event: NotificationEvent) => {
  * meanwhile stays), and only when it is that row's newest request.
  */
 const latest: Record<string, number> = {};
+/** Requests still out per row: an answer for another row doesn't overwrite a row being saved. */
+const pending: Record<string, number> = {};
 
 async function setMine(event: NotificationEvent, value: unknown) {
   const enabled = value === "default" ? null : value === "on";
@@ -73,18 +75,25 @@ async function setDefault(event: NotificationEvent, value: unknown) {
   const enabled = value === "on";
   const previous = defaults.value[event]!;
   defaults.value[event] = enabled;
-  const request = (latest[`default:${event}`] = (latest[`default:${event}`] ?? 0) + 1);
+  const key = `default:${event}`;
+  const request = (latest[key] = (latest[key] ?? 0) + 1);
+  pending[key] = (pending[key] ?? 0) + 1;
   try {
-    const saved = (await notificationService.setDefault(event, enabled)).find((d) => d.event === event);
-    if (saved && latest[`default:${event}`] === request) {
-      defaults.value[event] = saved.enabled;
-      // Your own "Default" option shows the new default too.
-      const own = mine.value[event];
-      if (own) mine.value[event] = { ...own, default: saved.enabled };
+    const all = await notificationService.setDefault(event, enabled);
+    pending[key]!--;
+    // The answer has every default, also ones another admin just changed: take those of rows not being
+    // saved here, and this row's when this is its newest request. Your own "Default (…)" labels follow.
+    for (const d of all) {
+      const rowKey = `default:${d.event}`;
+      if (d.event === event ? latest[rowKey] !== request : (pending[rowKey] ?? 0) > 0) continue;
+      defaults.value[d.event] = d.enabled;
+      const own = mine.value[d.event];
+      if (own) mine.value[d.event] = { ...own, default: d.enabled };
     }
   } catch (err) {
+    pending[key]!--;
     toast.error(toApiError(err).message);
-    if (latest[`default:${event}`] === request) defaults.value[event] = previous;
+    if (latest[key] === request) defaults.value[event] = previous;
   }
 }
 </script>

@@ -9,8 +9,8 @@ namespace MarketingKanban.Api.Controllers;
 
 public sealed record NotificationDefaultRequest([Required] bool? Enabled);
 
-/// <summary>Null: follow the workspace default again.</summary>
-public sealed record NotificationPreferenceRequest(bool? Enabled);
+/// <summary>On or off; following the default again is DELETE, so a body without the field can't reset a choice.</summary>
+public sealed record NotificationPreferenceRequest([Required] bool? Enabled);
 
 /// <summary>Notification defaults (Workspace Admin) and each user's own choices (business-rules#Notifications).</summary>
 public sealed class NotificationSettingsController(NotificationPreferenceService preferences) : ApiControllerBase
@@ -34,5 +34,11 @@ public sealed class NotificationSettingsController(NotificationPreferenceService
     [Authorize]
     public Task<IReadOnlyList<NotificationPreferenceDto>> SetMine(string notificationEvent, NotificationPreferenceRequest request,
         CancellationToken ct) =>
-        preferences.SetMineAsync(notificationEvent, request.Enabled, ct);
+        preferences.SetMineAsync(notificationEvent, request.Enabled!.Value, ct);
+
+    /// <summary>Forget your choice: follow the workspace default again.</summary>
+    [HttpDelete("api/me/notifications/{notificationEvent}")]
+    [Authorize]
+    public Task<IReadOnlyList<NotificationPreferenceDto>> ResetMine(string notificationEvent, CancellationToken ct) =>
+        preferences.SetMineAsync(notificationEvent, null, ct);
 }

@@ -117,4 +117,19 @@ describe("NotificationsView", () => {
     expect(text(wrapper, "mine-Assigned")).toContain("Default (Off)");
     wrapper.unmount();
   });
+
+  it("takes other defaults another admin changed meanwhile from the answer", async () => {
+    vi.mocked(notificationService.setDefault).mockResolvedValue([
+      { event: "Assigned", enabled: false }, { event: "StatusChanged", enabled: true },
+      { event: "DueDateChanged", enabled: false }, { event: "Commented", enabled: false },
+    ]);
+    const wrapper = await mountAs(["WorkspaceManageSettings"]);
+
+    await (wrapper.vm as unknown as Vm).setDefault("Assigned", "off");
+    await flushPromises();
+
+    expect(text(wrapper, "default-Commented")).toContain("Off");
+    expect(text(wrapper, "mine-Commented")).toContain("Default (Off)");
+    wrapper.unmount();
+  });
 });

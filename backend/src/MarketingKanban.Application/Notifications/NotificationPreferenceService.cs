@@ -52,7 +52,7 @@ public sealed class NotificationPreferenceService(IAppDbContext db, IAccessServi
         return Events.Select(e => new NotificationPreferenceDto(e, mine.TryGetValue(e, out var on) ? on : null, defaults[e])).ToList();
     }
 
-    /// <summary>On, off, or null to follow the workspace default again.</summary>
+    /// <summary>On, off, or null to follow the workspace default again (the DELETE endpoint).</summary>
     public async Task<IReadOnlyList<NotificationPreferenceDto>> SetMineAsync(string eventName, bool? enabled, CancellationToken ct)
     {
         var notificationEvent = ParseEvent(eventName);
@@ -83,11 +83,14 @@ public sealed class NotificationPreferenceService(IAppDbContext db, IAccessServi
         return userIds.Where(id => choices.TryGetValue(id, out var on) ? on : fallback).ToHashSet();
     }
 
-    /// <summary>A route value as an event: its exact name, never a number. Anything else is 404.</summary>
+    private static readonly Dictionary<string, NotificationEvent> ByName = Events.ToDictionary(e => e.ToString(), StringComparer.Ordinal);
+
+    /// <summary>
+    /// A route value as an event: its exact name only (Enum.TryParse would also take "1", "Assigned,Commented"
+    /// and padded names). Anything else is 404.
+    /// </summary>
     public static NotificationEvent ParseEvent(string value) =>
-        !string.IsNullOrEmpty(value) && char.IsLetter(value[0]) && Enum.TryParse<NotificationEvent>(value, out var e) && Enum.IsDefined(e)
-            ? e
-            : throw new NotFoundException("NOTIFICATION_EVENT_NOT_FOUND", "There is no such notification.");
+        ByName.TryGetValue(value, out var e) ? e : throw new NotFoundException("NOTIFICATION_EVENT_NOT_FOUND", "There is no such notification.");
 
     private async Task<Dictionary<NotificationEvent, bool>> DefaultsAsync(CancellationToken ct)
     {

@@ -32,7 +32,10 @@ export const notificationService = {
   async mine(): Promise<NotificationPreference[]> {
     return (await api.get<NotificationPreference[]>("/me/notifications")).data;
   },
+  /** null: forget the choice and follow the workspace default again. */
   async setMine(event: NotificationEvent, enabled: boolean | null): Promise<NotificationPreference[]> {
-    return (await api.put<NotificationPreference[]>(`/me/notifications/${event}`, { enabled })).data;
+    return enabled === null
+      ? (await api.delete<NotificationPreference[]>(`/me/notifications/${event}`)).data
+      : (await api.put<NotificationPreference[]>(`/me/notifications/${event}`, { enabled })).data;
   },
 };

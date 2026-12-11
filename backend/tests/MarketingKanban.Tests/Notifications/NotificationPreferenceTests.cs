@@ -83,7 +83,7 @@ public class NotificationPreferenceTests(PostgresFixture fixture) : DatabaseTest
         Assert.False(row.GetProperty("default").GetBoolean());
 
         // Back to the default: Ann now follows the workspace (off).
-        var reset = await As(_ann).PutAsJsonAsync("/api/me/notifications/StatusChanged", new { enabled = (bool?)null });
+        var reset = await As(_ann).DeleteAsync("/api/me/notifications/StatusChanged");
         Assert.Equal(JsonValueKind.Null, Row(await Json(reset), "StatusChanged").GetProperty("enabled").ValueKind);
         Assert.Empty(await WhoWants(NotificationEvent.StatusChanged, _ann, _bob));
 
@@ -117,7 +117,7 @@ public class NotificationPreferenceTests(PostgresFixture fixture) : DatabaseTest
         Assert.Equal(HttpStatusCode.Forbidden, (await As(_ann).PutAsJsonAsync("/api/settings/notifications/Nope", new { enabled = false })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await As(_ann).GetAsync("/api/settings/notifications")).StatusCode);
 
-        foreach (var bad in new[] { "Nope", "1", "assigned" })
+        foreach (var bad in new[] { "Nope", "1", "assigned", "Assigned,Commented", "Assigned%20" })
         {
             var r = await As(_ann).PutAsJsonAsync($"/api/me/notifications/{bad}", new { enabled = false });
             Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
@@ -125,6 +125,11 @@ public class NotificationPreferenceTests(PostgresFixture fixture) : DatabaseTest
         }
         var missing = await As(_admin).PutAsJsonAsync("/api/settings/notifications/Assigned", new { });
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        // A body without the field never resets a choice: that is DELETE.
+        await As(_ann).PutAsJsonAsync("/api/me/notifications/Assigned", new { enabled = false });
+        Assert.Equal(HttpStatusCode.BadRequest, (await As(_ann).PutAsJsonAsync("/api/me/notifications/Assigned", new { enable = true })).StatusCode);
+        Assert.False(Assert.Single(NewContext().UserNotificationPreferences).Enabled);
+        await As(_ann).DeleteAsync("/api/me/notifications/Assigned");
         Assert.Empty(NewContext().UserNotificationPreferences);
     }
 
