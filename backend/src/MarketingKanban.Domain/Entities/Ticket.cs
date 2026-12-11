@@ -52,6 +52,7 @@ public class Ticket
     public User CreatedBy { get; set; } = null!;
     public ICollection<TicketActivity> Activity { get; } = new List<TicketActivity>();
     public ICollection<TicketAssignee> Assignees { get; } = new List<TicketAssignee>();
+    public ICollection<TicketLabel> Labels { get; } = new List<TicketLabel>();
 
     /// <summary><c>MKT-001</c>: at least three digits, more when needed (<c>MKT-1000</c>).</summary>
     public static string FormatKey(string prefix, int number) => $"{prefix}-{number:D3}";

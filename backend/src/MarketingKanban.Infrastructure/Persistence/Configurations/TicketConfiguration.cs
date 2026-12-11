@@ -42,6 +42,30 @@ public sealed class TicketAssigneeConfiguration : IEntityTypeConfiguration<Ticke
     }
 }
 
+public sealed class LabelConfiguration : IEntityTypeConfiguration<Label>
+{
+    public void Configure(EntityTypeBuilder<Label> builder)
+    {
+        builder.Property(l => l.Name).HasMaxLength(Label.MaxNameLength).IsRequired();
+        builder.Property(l => l.NormalizedName).HasMaxLength(Label.MaxNameLength).IsRequired();
+        builder.Property(l => l.Color).HasConversion<string>().HasMaxLength(20);
+        // Case-insensitive uniqueness per board; LabelService checks first and says LABEL_NAME_TAKEN.
+        builder.HasIndex(l => new { l.BoardId, l.NormalizedName }).IsUnique();
+        builder.HasOne(l => l.Board).WithMany().HasForeignKey(l => l.BoardId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class TicketLabelConfiguration : IEntityTypeConfiguration<TicketLabel>
+{
+    public void Configure(EntityTypeBuilder<TicketLabel> builder)
+    {
+        builder.HasKey(tl => new { tl.TicketId, tl.LabelId });
+        builder.HasIndex(tl => tl.LabelId);
+        builder.HasOne(tl => tl.Ticket).WithMany(t => t.Labels).HasForeignKey(tl => tl.TicketId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne(tl => tl.Label).WithMany().HasForeignKey(tl => tl.LabelId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class TicketActivityConfiguration : IEntityTypeConfiguration<TicketActivity>
 {
     public void Configure(EntityTypeBuilder<TicketActivity> builder)

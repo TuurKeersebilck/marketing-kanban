@@ -1,0 +1,231 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Tests.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+
+namespace MarketingKanban.Tests.Tickets;
+
+[Collection(DatabaseCollection.Name)]
+public class LabelTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
+{
+    private sealed class Factory(string cs) : ApiFactory(cs)
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureServices(services => services.AddTestAuthentication());
+        }
+    }
+
+    private ApiFactory? _api;
+    private HttpClient As(User user) => (_api ??= CreateApi(cs => new Factory(cs))).CreateClient().As(user.Id);
+
+    private static async Task<JsonElement> Json(HttpResponseMessage r) =>
+        JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+
+    private static async Task<string?> Code(HttpResponseMessage r) => (await Json(r)).GetProperty("code").GetString();
+
+    private User _admin = null!, _member = null!;
+    private Board _board = null!, _other = null!;
+
+    private async Task SetUpAsync()
+    {
+        _admin = await TestUsers.AddAsync(NewContext(), "boardadmin@example.test");
+        _member = await TestUsers.AddAsync(NewContext(), "member@example.test");
+        _board = await AddBoardAsync("SOC");
+        _other = await AddBoardAsync("HR");
+    }
+
+    private async Task<Board> AddBoardAsync(string prefix)
+    {
+        var board = new Board { Id = Guid.NewGuid(), Name = prefix, Prefix = prefix, CreatedAt = DateTimeOffset.UtcNow };
+        foreach (var (name, category, position) in Column.Defaults)
+            board.Columns.Add(new Column { Id = Guid.NewGuid(), Name = name, Category = category, Position = position });
+        board.Members.Add(new BoardMember { UserId = _admin.Id, Role = BoardRole.Admin, AddedAt = DateTimeOffset.UtcNow });
+        board.Members.Add(new BoardMember { UserId = _member.Id, Role = BoardRole.Member, AddedAt = DateTimeOffset.UtcNow });
+        var db = NewContext();
+        db.Boards.Add(board);
+        await db.SaveChangesAsync();
+        return board;
+    }
+
+    private Task<HttpResponseMessage> CreateLabel(string name, string color = "Blue", Board? board = null, User? by = null) =>
+        As(by ?? _admin).PostAsJsonAsync($"/api/boards/{(board ?? _board).Id}/labels", new { name, color });
+
+    private async Task<Guid> LabelId(string name, Board? board = null) =>
+        (await Json(await CreateLabel(name, board: board))).GetProperty("id").GetGuid();
+
+    private async Task<Guid> AddTicket(string title)
+    {
+        var column = await NewContext().Columns.Where(c => c.BoardId == _board.Id && c.Name == "To Do").Select(c => c.Id).SingleAsync();
+        var r = await As(_member).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets", new { columnId = column, title });
+        return (await Json(r)).GetProperty("id").GetGuid();
+    }
+
+    private Task<HttpResponseMessage> ApplyLabel(Guid ticket, Guid label) =>
+        As(_member).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{ticket}/labels", new { labelId = label });
+
+    private static List<string?> Names(JsonElement ticket) =>
+        ticket.GetProperty("labels").EnumerateArray().Select(l => l.GetProperty("name").GetString()).ToList();
+
+    [Fact]
+    public async Task Names_are_unique_per_board_ignoring_case_and_spaces_but_another_board_may_reuse_them()
+    {
+        await SetUpAsync();
+        Assert.Equal(HttpStatusCode.Created, (await CreateLabel("Video")).StatusCode);
+
+        var dup = await CreateLabel("  vIDEO ", "Red");
+        var elsewhere = await CreateLabel("Video", board: _other);
+        var rename = await As(_admin).PutAsJsonAsync($"/api/boards/{_board.Id}/labels/{await LabelId("Blog")}", new { name = "VIDEO", color = "Red" });
+        var ownCase = await As(_admin).PutAsJsonAsync($"/api/boards/{_board.Id}/labels/{(await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/labels")))[1].GetProperty("id").GetGuid()}",
+            new { name = "video", color = "Green" });
+
+        Assert.Equal((HttpStatusCode.Conflict, "LABEL_NAME_TAKEN"), (dup.StatusCode, await Code(dup)));
+        Assert.Equal(HttpStatusCode.Created, elsewhere.StatusCode);
+        Assert.Equal((HttpStatusCode.Conflict, "LABEL_NAME_TAKEN"), (rename.StatusCode, await Code(rename)));
+        Assert.Equal(HttpStatusCode.OK, ownCase.StatusCode); // renaming a label to its own name in another case
+        Assert.Equal("video", (await Json(ownCase)).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Parallel_creates_of_one_name_make_one_label()
+    {
+        await SetUpAsync();
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => CreateLabel(i % 2 == 0 ? "Launch" : "LAUNCH")));
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.All(responses.Where(r => r.StatusCode != HttpStatusCode.Created), r => Assert.Equal(HttpStatusCode.Conflict, r.StatusCode));
+        Assert.Equal(1, await NewContext().Labels.CountAsync(l => l.BoardId == _board.Id));
+    }
+
+    [Fact]
+    public async Task Board_members_list_and_apply_labels_but_only_board_admins_manage_them()
+    {
+        await SetUpAsync();
+        var byMember = await CreateLabel("Video", by: _member);
+        var badColor = await CreateLabel("Video", "Neon");
+        var empty = await CreateLabel("   ");
+        var tooLong = await CreateLabel(new string('x', Label.MaxNameLength + 1));
+
+        Assert.Equal(HttpStatusCode.Forbidden, byMember.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, badColor.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        await LabelId("Video");
+        Assert.Single((await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/labels"))).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Labels_are_added_by_name_order_logged_once_and_removed()
+    {
+        await SetUpAsync();
+        var video = await LabelId("Video");
+        var blog = await LabelId("blog");
+        var t = await AddTicket("t");
+
+        await ApplyLabel(t, video);
+        await ApplyLabel(t, blog);
+        var twice = await Json(await ApplyLabel(t, video));
+        var removed = await Json(await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{t}/labels/{video}"));
+
+        Assert.Equal(["blog", "Video"], Names(twice));
+        Assert.Equal(["blog"], Names(removed));
+        var activity = await NewContext().TicketActivity.Where(a => a.TicketId == t && a.Type != TicketActivityType.Created)
+            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Step).Select(a => new { a.Type, a.OldValue, a.NewValue }).ToListAsync();
+        Assert.Equal([(TicketActivityType.LabelAdded, (string?)null, (string?)"Video"), (TicketActivityType.LabelAdded, null, "blog"),
+            (TicketActivityType.LabelRemoved, "Video", null)], activity.Select(a => (a.Type, a.OldValue, a.NewValue)));
+    }
+
+    [Fact]
+    public async Task A_label_of_another_board_is_refused_and_never_applied()
+    {
+        await SetUpAsync();
+        var foreign = await LabelId("Payroll", _other);
+        var t = await AddTicket("t");
+
+        var r = await ApplyLabel(t, foreign);
+
+        Assert.Equal((HttpStatusCode.NotFound, "LABEL_NOT_FOUND"), (r.StatusCode, await Code(r)));
+        Assert.False(await NewContext().TicketLabels.AnyAsync(tl => tl.TicketId == t));
+    }
+
+    [Fact]
+    public async Task Deleting_a_label_removes_it_from_its_tickets_with_activity_and_renaming_shows_everywhere()
+    {
+        await SetUpAsync();
+        var video = await LabelId("Video");
+        var keep = await LabelId("Blog");
+        var a = await AddTicket("a");
+        var b = await AddTicket("b");
+        await ApplyLabel(a, video);
+        await ApplyLabel(b, video);
+        await ApplyLabel(b, keep);
+
+        await As(_admin).PutAsJsonAsync($"/api/boards/{_board.Id}/labels/{keep}", new { name = "Articles", color = "Green" });
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{video}")).StatusCode);
+
+        var ticketB = await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/tickets/{b}"));
+        Assert.Equal(["Articles"], Names(ticketB));
+        Assert.Equal("Green", ticketB.GetProperty("labels")[0].GetProperty("color").GetString());
+        Assert.False(await NewContext().TicketLabels.AnyAsync(tl => tl.LabelId == video));
+        Assert.Equal(2, await NewContext().TicketActivity.CountAsync(x => x.Type == TicketActivityType.LabelRemoved && x.OldValue == "Video"));
+    }
+
+    [Fact]
+    public async Task Labelling_racing_the_label_delete_never_fails_with_a_server_error()
+    {
+        await SetUpAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var label = await LabelId($"L{round}");
+            var t = await AddTicket($"t{round}");
+
+            var responses = await Task.WhenAll(ApplyLabel(t, label), As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{label}"));
+
+            Assert.Contains(responses[0].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound });
+            Assert.Equal(HttpStatusCode.NoContent, responses[1].StatusCode);
+            Assert.False(await NewContext().TicketLabels.AnyAsync(tl => tl.LabelId == label));
+        }
+    }
+
+    [Fact]
+    public async Task Deleting_a_label_while_its_tickets_are_deleted_never_fails_with_a_server_error()
+    {
+        await SetUpAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var label = await LabelId($"L{round}");
+            var tickets = new List<Guid>();
+            for (var i = 0; i < 3; i++)
+            {
+                var t = await AddTicket($"t{round}.{i}");
+                await ApplyLabel(t, label);
+                tickets.Add(t);
+            }
+
+            var responses = await Task.WhenAll(
+                tickets.Select(t => As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{t}"))
+                    .Append(As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{label}")));
+
+            Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
+        }
+    }
+
+    [Fact]
+    public async Task Deleting_a_ticket_removes_its_labels_but_keeps_the_label()
+    {
+        await SetUpAsync();
+        var video = await LabelId("Video");
+        var t = await AddTicket("t");
+        await ApplyLabel(t, video);
+
+        await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{t}");
+
+        Assert.False(await NewContext().TicketLabels.AnyAsync(tl => tl.TicketId == t));
+        Assert.True(await NewContext().Labels.AnyAsync(l => l.Id == video));
+    }
+}

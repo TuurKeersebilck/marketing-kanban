@@ -1,0 +1,44 @@
+namespace MarketingKanban.Domain.Entities;
+
+/// <summary>The fixed palette (business-rules#Labels): the UI maps each to its own chip colours.</summary>
+public enum LabelColor
+{
+    Gray,
+    Red,
+    Orange,
+    Amber,
+    Green,
+    Teal,
+    Blue,
+    Indigo,
+    Purple,
+    Pink,
+}
+
+/// <summary>A board's label. Names are unique on the board, case-insensitive (through NormalizedName).</summary>
+public class Label
+{
+    public const int MaxNameLength = 30;
+
+    public Guid Id { get; set; }
+    public Guid BoardId { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>The name upper-cased (invariant): the unique index that makes "Video" and "video" the same label.</summary>
+    public string NormalizedName { get; set; } = "";
+    public LabelColor Color { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Board Board { get; set; } = null!;
+
+    public static string Normalize(string name) => name.ToUpperInvariant();
+}
+
+/// <summary>A label on a ticket. Removed with either of them.</summary>
+public class TicketLabel
+{
+    public Guid TicketId { get; set; }
+    public Guid LabelId { get; set; }
+
+    public Ticket Ticket { get; set; } = null!;
+    public Label Label { get; set; } = null!;
+}

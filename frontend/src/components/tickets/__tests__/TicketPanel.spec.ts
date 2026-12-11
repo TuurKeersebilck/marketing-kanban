@@ -8,7 +8,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    move: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
 }));
 const success = vi.fn();
@@ -26,7 +26,7 @@ const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "T
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: "t1", boardId: "b1", columnId: "todo", number: 12, key: "SOC-012", title: "Launch post", dueDate: null,
   priority: null, position: "a0", isArchived: false, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
-  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, assignees: [], ...over,
+  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, assignees: [], labels: [], ...over,
 });
 
 const conflict = {
@@ -128,7 +128,7 @@ describe("TicketPanel", () => {
   it("assigns and unassigns without touching a half-typed title, taking the new version", async () => {
     const ann = { id: "u1", displayName: "Ann", isDisabled: false };
     vi.mocked(ticketService.assign).mockResolvedValue(ticket({ assignees: [ann], version: 8 }));
-    vi.mocked(ticketService.unassign).mockResolvedValue(ticket({ assignees: [], version: 9 }));
+    vi.mocked(ticketService.unassign).mockResolvedValue(ticket({ assignees: [], labels: [], version: 9 }));
     const wrapper = await mountPanel();
     const vm = wrapper.vm as unknown as { onToggleAssignee: (id: string, on: boolean) => Promise<void> };
 
@@ -141,6 +141,30 @@ describe("TicketPanel", () => {
     expect(ticketService.unassign).toHaveBeenCalledWith("b1", "t1", "u1");
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch p");
     expect(wrapper.emitted("changed")).toHaveLength(2);
+    wrapper.unmount();
+  });
+
+  it("adds and removes labels, keeping a half-typed title, and reloads when the label is gone", async () => {
+    const video = { id: "l1", name: "Video", color: "Red" as const };
+    vi.mocked(ticketService.addLabel).mockResolvedValue(ticket({ labels: [video], version: 8 }));
+    vi.mocked(ticketService.removeLabel).mockRejectedValue({
+      isAxiosError: true, response: { status: 404, data: { code: "LABEL_NOT_FOUND", message: "Label not found." } },
+    });
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ labels: [], version: 9 }));
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as { onToggleLabel: (id: string, on: boolean) => Promise<void> };
+
+    await typeTitle("Launch p");
+    await vm.onToggleLabel("l1", true);
+    expect(inBody("[data-testid=ticket-labels]")!.textContent).toContain("Video");
+    await vm.onToggleLabel("l1", false);
+
+    expect(ticketService.addLabel).toHaveBeenCalledWith("b1", "t1", "l1");
+    expect(error).toHaveBeenCalledWith("Label not found.");
+    expect(wrapper.emitted("close")).toBeUndefined(); // a missing label isn't a missing ticket
+    expect(wrapper.emitted("labelsStale")).toHaveLength(1);
+    expect(inBody("[data-testid=ticket-labels]")!.textContent).not.toContain("Video"); // reloaded
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch p");
     wrapper.unmount();
   });
 

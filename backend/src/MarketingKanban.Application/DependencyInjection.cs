@@ -1,5 +1,6 @@
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Boards;
+using MarketingKanban.Application.Labels;
 using MarketingKanban.Application.Tickets;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Email;
@@ -38,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<BoardService>();
         services.AddScoped<BoardMemberService>();
         services.AddScoped<ColumnService>();
+        services.AddScoped<LabelService>();
         services.AddScoped<TicketService>();
         return services;
     }
