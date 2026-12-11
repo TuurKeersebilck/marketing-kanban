@@ -8,7 +8,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    move: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    move: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
 }));
 const success = vi.fn();
@@ -26,7 +26,7 @@ const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "T
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: "t1", boardId: "b1", columnId: "todo", number: 12, key: "SOC-012", title: "Launch post", dueDate: null,
   priority: null, position: "a0", isArchived: false, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
-  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, ...over,
+  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, assignees: [], ...over,
 });
 
 const conflict = {
@@ -122,6 +122,25 @@ describe("TicketPanel", () => {
 
     expect(ticketService.get).toHaveBeenCalledWith("b1", "t1");
     expect(inBody("[data-testid=ticket-status-select]")).toBeNull(); // read-only now
+    wrapper.unmount();
+  });
+
+  it("assigns and unassigns without touching a half-typed title, taking the new version", async () => {
+    const ann = { id: "u1", displayName: "Ann", isDisabled: false };
+    vi.mocked(ticketService.assign).mockResolvedValue(ticket({ assignees: [ann], version: 8 }));
+    vi.mocked(ticketService.unassign).mockResolvedValue(ticket({ assignees: [], version: 9 }));
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as { onToggleAssignee: (id: string, on: boolean) => Promise<void> };
+
+    await typeTitle("Launch p");
+    await vm.onToggleAssignee("u1", true);
+    expect(inBody("[data-testid=ticket-assignees]")!.textContent).toContain("Ann");
+    await vm.onToggleAssignee("u1", false);
+
+    expect(ticketService.assign).toHaveBeenCalledWith("b1", "t1", "u1");
+    expect(ticketService.unassign).toHaveBeenCalledWith("b1", "t1", "u1");
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch p");
+    expect(wrapper.emitted("changed")).toHaveLength(2);
     wrapper.unmount();
   });
 

@@ -378,6 +378,24 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("TicketActivity");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketAssignee", b =>
+                {
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TicketId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("TicketAssignees");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -708,6 +726,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketAssignee", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
+                        .WithMany("Assignees")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Ticket");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.UserSession", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.User", "User")
@@ -756,6 +793,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Ticket", b =>
                 {
                     b.Navigation("Activity");
+
+                    b.Navigation("Assignees");
                 });
 #pragma warning restore 612, 618
         }

@@ -29,6 +29,19 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
     }
 }
 
+public sealed class TicketAssigneeConfiguration : IEntityTypeConfiguration<TicketAssignee>
+{
+    public void Configure(EntityTypeBuilder<TicketAssignee> builder)
+    {
+        builder.HasKey(a => new { a.TicketId, a.UserId });
+        // "Tickets assigned to me" (reminders, a user's lane) and member removal go by user.
+        builder.HasIndex(a => a.UserId);
+        builder.HasOne(a => a.Ticket).WithMany(t => t.Assignees).HasForeignKey(a => a.TicketId).OnDelete(DeleteBehavior.Cascade);
+        // Users are disabled, never deleted.
+        builder.HasOne(a => a.User).WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public sealed class TicketActivityConfiguration : IEntityTypeConfiguration<TicketActivity>
 {
     public void Configure(EntityTypeBuilder<TicketActivity> builder)

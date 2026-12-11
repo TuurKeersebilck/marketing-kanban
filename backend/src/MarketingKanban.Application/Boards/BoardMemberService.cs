@@ -17,7 +17,7 @@ public sealed record UserLookupDto(Guid Id, string DisplayName, string Email);
 /// A board always keeps a Board Admin, except when a Workspace Admin (who can manage every board
 /// anyway) takes the last one away.
 /// </summary>
-public sealed class BoardMemberService(IAppDbContext db, IAccessService access)
+public sealed class BoardMemberService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time)
 {
     public const int LookupLimit = 20;
 
@@ -63,8 +63,34 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access)
         if (ManagerRoles.Contains(member.Role))
             await EnsureAnotherBoardAdminAsync(boardId, userId, ct);
         db.BoardMembers.Remove(member);
+        await UnassignLeaverAsync(boardId, userId, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Someone who leaves a board stops being an assignee there, logged on each ticket: tickets mustn't
+    /// show assignees who can't see them. Not for roles that see every board (Workspace Admins), who
+    /// still can and stay assignable.
+    /// </summary>
+    private async Task UnassignLeaverAsync(Guid boardId, Guid userId, CancellationToken ct)
+    {
+        var user = await db.Users.Where(u => u.Id == userId).Select(u => new { u.DisplayName, u.WorkspaceRole }).SingleAsync(ct);
+        if (RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView))
+            return;
+        var ticketIds = await db.TicketAssignees.Where(a => a.UserId == userId && a.Ticket.BoardId == boardId)
+            .Select(a => a.TicketId).ToListAsync(ct);
+        if (ticketIds.Count == 0)
+            return;
+        var now = time.GetUtcNow();
+        await db.TicketAssignees.Where(a => a.UserId == userId && ticketIds.Contains(a.TicketId)).ExecuteDeleteAsync(ct);
+        await db.Tickets.Where(t => ticketIds.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+        foreach (var ticketId in ticketIds)
+            db.TicketActivity.Add(new TicketActivity
+            {
+                Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value,
+                Type = TicketActivityType.AssigneeRemoved, OldValue = user.DisplayName, CreatedAt = now,
+            });
     }
 
     /// <summary>
