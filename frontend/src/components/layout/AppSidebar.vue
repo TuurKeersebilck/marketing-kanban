@@ -2,7 +2,7 @@
 import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import { Archive, Bell, KanbanSquare, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun } from "@lucide/vue";
+import { Archive, Bell, CircleHelp, KanbanSquare, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun } from "@lucide/vue";
 import {
   Sidebar,
   SidebarContent,
@@ -139,6 +139,14 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
 
     <SidebarFooter>
       <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton as-child tooltip="Help" :is-active="route.path.startsWith('/help')">
+            <RouterLink to="/help" data-testid="help-link">
+              <CircleHelp />
+              <span>Help</span>
+            </RouterLink>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton as-child tooltip="Settings" :is-active="route.path.startsWith('/settings')">
             <RouterLink :to="auth.can('WorkspaceManageSettings') ? '/settings' : '/settings/notifications'">

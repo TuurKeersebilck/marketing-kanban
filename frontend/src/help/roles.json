@@ -1,0 +1,21 @@
+{
+  "$comment": "The role table on the Roles help page (#65). RoleTableTests (backend) checks every cell against RolePermissions: change both together.",
+  "rows": [
+    { "permission": "BoardView", "label": "See the board, its tickets, comments and files", "workspaceAdmin": true, "boardAdmin": true, "boardMember": true, "archivedBoard": true },
+    { "permission": "TicketCreate", "label": "Create tickets", "workspaceAdmin": true, "boardAdmin": true, "boardMember": true, "archivedBoard": false },
+    { "permission": "TicketEdit", "label": "Edit, move, assign, label and archive tickets", "workspaceAdmin": true, "boardAdmin": true, "boardMember": true, "archivedBoard": false },
+    { "permission": "TicketDelete", "label": "Delete tickets", "workspaceAdmin": true, "boardAdmin": true, "boardMember": true, "archivedBoard": false },
+    { "permission": "TicketComment", "label": "Comment, and edit or delete your own comments", "workspaceAdmin": true, "boardAdmin": true, "boardMember": true, "archivedBoard": false },
+    { "permission": "TicketWatch", "label": "Watch tickets and change who watches them", "workspaceAdmin": true, "boardAdmin": true, "boardMember": true, "archivedBoard": false },
+    { "permission": "RecurringManage", "label": "Create, edit, pause and delete recurring tickets", "workspaceAdmin": true, "boardAdmin": true, "boardMember": true, "archivedBoard": false },
+    { "permission": "CommentDeleteAny", "label": "Delete anyone's comment", "workspaceAdmin": true, "boardAdmin": true, "boardMember": false, "archivedBoard": false },
+    { "permission": "BoardManage", "label": "Board settings: name, columns, labels, auto-archive", "workspaceAdmin": true, "boardAdmin": true, "boardMember": false, "archivedBoard": false },
+    { "permission": "BoardManageMembers", "label": "Add, remove and change the role of board members", "workspaceAdmin": true, "boardAdmin": true, "boardMember": false, "archivedBoard": false },
+    { "permission": "BoardInvite", "label": "Invite people to the board by email", "workspaceAdmin": true, "boardAdmin": true, "boardMember": false, "archivedBoard": false },
+    { "permission": "BoardChangePrefix", "label": "Change a board's prefix (until it has tickets)", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": false },
+    { "permission": "BoardArchive", "label": "Archive and restore boards", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": true },
+    { "permission": "BoardCreate", "label": "Create boards", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": null },
+    { "permission": "WorkspaceManageUsers", "label": "Invite, disable and change the role of users", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": null },
+    { "permission": "WorkspaceManageSettings", "label": "Workspace settings and notification defaults", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": null }
+  ]
+}

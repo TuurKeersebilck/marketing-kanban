@@ -1,0 +1,32 @@
+<script setup lang="ts">
+import HelpLink from "../HelpLink.vue";
+</script>
+
+<template>
+  <p>A <strong>board</strong> holds the work of one team or stream, for example "Social" or "Website". The sidebar lists the boards you are on; Workspace Admins see every board.</p>
+
+  <h2>Ticket keys and the prefix</h2>
+  <p>Every board has a short prefix of 2 to 6 letters, such as <code>SOC</code>. Its tickets are numbered from 1 and get keys like <code>SOC-001</code>, <code>SOC-012</code> or <code>SOC-1000</code>. A number is never used twice on a board, not even after a ticket is deleted, so a key you shared always means the same ticket.</p>
+  <p>The prefix can only change while the board has never had a ticket, and only a Workspace Admin can change it. Anyone who manages the board can rename it at any time.</p>
+
+  <h2>Columns and their categories</h2>
+  <p>Columns show where a ticket stands. A new board starts with <strong>Backlog, To Do, In Progress, Review</strong> and <strong>Done</strong>. In <strong>Board settings → Columns</strong> you can rename, reorder, add and delete columns.</p>
+  <p>Each column has a <strong>category</strong> that tells the app what it means:</p>
+  <ul>
+    <li><strong>Backlog</strong>: ideas and work not planned yet. Every board has exactly one, shown on its own Backlog tab, not on the board.</li>
+    <li><strong>To do</strong>: planned, not started.</li>
+    <li><strong>In progress</strong>: being worked on (In Progress and Review both are).</li>
+    <li><strong>Done</strong>: finished.</li>
+  </ul>
+
+  <h2>What Done means</h2>
+  <p>A ticket that enters a Done column counts as <strong>completed</strong>: it is never shown as overdue, gets no due-date reminders, and leaves <RouterLink to="/my-tasks">My tasks</RouterLink>. Moving it out of Done reopens it. A board always keeps at least one Done column.</p>
+
+  <h2>Changing columns</h2>
+  <ul>
+    <li>A column that still has tickets (archived ones too) can't be deleted: move them first.</li>
+    <li>The Backlog column can be renamed, but not moved, recategorised or deleted.</li>
+    <li>Changing a column's category to or from Done completes or reopens its tickets.</li>
+  </ul>
+  <p>Who can change board settings is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
+</template>

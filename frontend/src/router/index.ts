@@ -39,6 +39,7 @@ export const routes: RouteRecordRaw[] = [
     children: [
       { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
       { path: "my-tasks", name: "my-tasks", component: () => import("@/views/MyTasksView.vue"), meta: { title: "My tasks" } },
+      { path: "help/:topic?", name: "help", component: () => import("@/views/HelpView.vue"), meta: { title: "Help" } },
       {
         path: "settings",
         name: "settings",
