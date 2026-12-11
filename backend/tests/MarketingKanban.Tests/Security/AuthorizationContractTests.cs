@@ -42,6 +42,8 @@ public class AuthorizationContractTests
         // Changing the prefix also needs BoardChangePrefix, checked in BoardService.UpdateAsync with HasAsync
         // (without it the sent prefix is ignored). Guarded by BoardTests.A_board_admin_renames_but_their_prefix_is_ignored.
         ["PUT /api/boards/{boardId:guid}"] = Requires(Permission.BoardManage),
+        ["GET /api/boards/{boardId:guid}/auto-archive"] = Requires(Permission.BoardManage),
+        ["PUT /api/boards/{boardId:guid}/auto-archive"] = Requires(Permission.BoardManage),
         ["POST /api/boards/{boardId:guid}/archive"] = Requires(Permission.BoardArchive),
         ["POST /api/boards/{boardId:guid}/columns"] = Requires(Permission.BoardManage),
         ["PUT /api/boards/{boardId:guid}/columns/{columnId:guid}"] = Requires(Permission.BoardManage),

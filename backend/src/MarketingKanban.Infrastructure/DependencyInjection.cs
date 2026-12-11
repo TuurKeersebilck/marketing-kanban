@@ -46,6 +46,9 @@ public static class DependencyInjection
         // Off in tests (they run passes themselves). Safe with more instances: SentReminders' key stops doubles.
         if (configuration.GetValue("REMINDER_WORKER_ENABLED", true))
             services.AddHostedService<ReminderWorker>();
+        // Off in tests (they run passes themselves). Safe with more instances: each archive re-checks in its UPDATE.
+        if (configuration.GetValue("AUTO_ARCHIVE_WORKER_ENABLED", true))
+            services.AddHostedService<Recurring.AutoArchiveWorker>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AppDbContext>("database");

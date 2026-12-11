@@ -29,6 +29,7 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("NOTIFICATION_WORKER_ENABLED", "false");
         builder.UseSetting("RECURRING_WORKER_ENABLED", "false");
         builder.UseSetting("REMINDER_WORKER_ENABLED", "false");
+        builder.UseSetting("AUTO_ARCHIVE_WORKER_ENABLED", "false");
         builder.UseSetting("ATTACHMENT_SWEEP_ENABLED", "false");
         builder.UseSetting("ATTACHMENTS_PATH", AttachmentsPath);
     }

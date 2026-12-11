@@ -13,8 +13,11 @@ public sealed record BoardRequest(
     [Required, MaxLength(Board.MaxNameLength * 2)] string? Name,
     [Required, MaxLength(64)] string? Prefix);
 
+/// <param name="Days">1 to 365, or null to switch it off.</param>
+public sealed record AutoArchiveRequest(int? Days);
+
 [Route("api/boards")]
-public sealed class BoardsController(BoardService boards) : ApiControllerBase
+public sealed class BoardsController(BoardService boards, AutoArchiveService autoArchive) : ApiControllerBase
 {
     /// <summary>The boards the caller can see (any signed-in user: the list itself is scoped).</summary>
     [HttpGet]
@@ -37,6 +40,17 @@ public sealed class BoardsController(BoardService boards) : ApiControllerBase
     [RequiresPermission(Permission.BoardManage)]
     public Task<BoardDto> Update(Guid boardId, BoardRequest request, CancellationToken ct) =>
         boards.UpdateAsync(boardId, request.Name!, request.Prefix!, ct);
+
+    /// <summary>The setting, and how many tickets a run would archive now (with <paramref name="days"/>: a preview for the form).</summary>
+    [HttpGet("{boardId:guid}/auto-archive")]
+    [RequiresPermission(Permission.BoardManage)]
+    public Task<AutoArchiveDto> GetAutoArchive(Guid boardId, [FromQuery] int? days, CancellationToken ct) =>
+        autoArchive.GetAsync(boardId, days, ct);
+
+    [HttpPut("{boardId:guid}/auto-archive")]
+    [RequiresPermission(Permission.BoardManage)]
+    public Task<AutoArchiveDto> SetAutoArchive(Guid boardId, AutoArchiveRequest request, CancellationToken ct) =>
+        autoArchive.SetAsync(boardId, request.Days, ct);
 
     [HttpPost("{boardId:guid}/archive")]
     [RequiresPermission(Permission.BoardArchive)]

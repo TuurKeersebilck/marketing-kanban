@@ -104,7 +104,22 @@ export const boardService = {
   async restore(id: string): Promise<Board> {
     return (await api.post<Board>(`/boards/${id}/restore`)).data;
   },
+  /** With `previewDays`: how many a run would archive with that many days, before saving it. */
+  async getAutoArchive(id: string, previewDays?: number): Promise<AutoArchive> {
+    return (await api.get<AutoArchive>(`/boards/${id}/auto-archive`, { params: { days: previewDays } })).data;
+  },
+  async setAutoArchive(id: string, days: number | null): Promise<AutoArchive> {
+    return (await api.put<AutoArchive>(`/boards/${id}/auto-archive`, { days })).data;
+  },
 };
+
+/** Auto-archive of done tickets (#68): `days` null is off; `wouldArchive` is what a run now would archive. */
+export interface AutoArchive {
+  days: number | null;
+  wouldArchive: number;
+}
+
+export const MAX_AUTO_ARCHIVE_DAYS = 365;
 
 /** A prefix suggestion from a board name: initials of 2+ words, else the first letters (2 to 6, A to Z). */
 export function suggestPrefix(name: string): string {

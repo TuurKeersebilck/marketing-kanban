@@ -225,6 +225,7 @@ public sealed class TicketService(
             var changed = await db.Tickets.Where(t => t.Id == ticketId && t.IsArchived != archived)
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsArchived, archived)
                     .SetProperty(t => t.ArchivedAt, archived ? now : null)
+                    .SetProperty(t => t.RestoredAt, t => archived ? t.RestoredAt : now)
                     .SetProperty(t => t.Position, position).SetProperty(t => t.UpdatedAt, now), ct);
             if (changed == 1)
             {

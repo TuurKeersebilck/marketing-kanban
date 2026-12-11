@@ -39,6 +39,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Recurring ticket templates: a Recurring tab per board to create, edit, pause and delete them (every day, week on chosen days, month on day N, year, or every N days/weeks/months), and Repeat in the ticket panel to start one from a ticket. Tickets are created from them by #31 (#30)
 - Recurring tickets are created automatically at 06:00 workspace time on each date, due that day, with the template's content; missed days are caught up and no date is ever created twice. The timeline shows them as created by Automation (#31)
 - Due-date reminders: from 07:00 workspace time, one email with what is due tomorrow, due today and overdue for tickets you're assigned to (and, if you choose, tickets you watch); each sent once per due date, never for done or archived tickets. Choose them in Settings, Notifications (#32)
+- Auto-archive: a board setting archives done tickets a chosen number of days after they're done, shown in the timeline as archived by Automation; a restored ticket gets the full number of days again. The setting shows how many tickets it would archive now (#68)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer
