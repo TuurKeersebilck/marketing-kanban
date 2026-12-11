@@ -27,8 +27,7 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
             : db.Users.Where(u => db.TicketWatchers.Any(w => w.TicketId == ticketId && w.UserId == u.Id));
         var recipients = await candidates.Where(u => u.Id != actorId && !u.IsDisabled).Select(u => u.Id).ToListAsync(ct);
         var wanted = await preferences.WhoWantsAsync(recipients, notificationEvent, ct);
-        if (text.Length > PendingNotification.MaxTextLength)
-            text = text[..(PendingNotification.MaxTextLength - 1)] + "…";
+        text = Cut(text, PendingNotification.MaxTextLength);
         var now = time.GetUtcNow();
         foreach (var recipient in recipients.Where(wanted.Contains))
             db.PendingNotifications.Add(new PendingNotification
@@ -52,7 +51,18 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
     {
         var text = WebUtility.HtmlDecode(Tag().Replace(html, " "));
         text = Space().Replace(text, " ").Trim();
-        return text.Length <= max ? text : text[..(max - 1)].TrimEnd() + "…";
+        return Cut(text, max);
+    }
+
+    /// <summary>At most <paramref name="max"/> characters, ending in an ellipsis when cut; never splits an emoji's surrogate pair.</summary>
+    private static string Cut(string text, int max)
+    {
+        if (text.Length <= max)
+            return text;
+        var end = max - 1;
+        if (char.IsLowSurrogate(text[end]))
+            end--;
+        return text[..end].TrimEnd() + "…";
     }
 
     [GeneratedRegex("<[^>]*>")]

@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MarketingKanban.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261211141704_PendingNotifications")]
+    [Migration("20261211143942_PendingNotifications")]
     partial class PendingNotifications
     {
         /// <inheritdoc />
@@ -408,6 +408,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("ActorId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");

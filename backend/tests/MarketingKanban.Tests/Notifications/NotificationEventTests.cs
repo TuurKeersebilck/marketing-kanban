@@ -244,6 +244,54 @@ public class NotificationEventTests(PostgresFixture fixture) : DatabaseTestBase(
         Assert.Equal(before, NewContext().PendingNotifications.Count());
     }
 
+    [Fact]
+    public async Task Unwatching_or_switching_off_before_the_email_goes_drops_those_changes()
+    {
+        await SetUpAsync();
+        await Move("In Progress");
+        await As(_mover).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/comments", new { body = "<p>Hi</p>" });
+
+        await As(_bob).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/watchers/{_bob.Id}");
+        await As(_ann).PutAsJsonAsync("/api/me/notifications/Commented", new { enabled = false });
+        _time.Advance(NotificationDigestProcessor.Window);
+        await Digest();
+
+        Assert.Empty(MailsTo(_bob));
+        var ann = Assert.Single(MailsTo(_ann)).TextBody;
+        Assert.Contains("moved it", ann);
+        Assert.DoesNotContain("commented", ann);
+        Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Fact]
+    public async Task A_group_that_keeps_failing_is_dropped_after_three_passes()
+    {
+        await SetUpAsync();
+        await Move("In Progress");
+        _time.Advance(NotificationDigestProcessor.Window);
+        // Rendering needs the workspace; without it every group fails.
+        var db = NewContext();
+        var workspace = db.Workspaces.Single();
+        db.Workspaces.Remove(workspace);
+        await db.SaveChangesAsync();
+
+        await Digest();
+        await Digest();
+        Assert.NotEmpty(NewContext().PendingNotifications); // retried
+        await Digest();
+
+        Assert.Empty(NewContext().PendingNotifications); // given up: it can't block the queue for ever
+        Assert.Empty(Mails());
+    }
+
+    [Fact]
+    public void Excerpts_never_split_an_emoji()
+    {
+        var excerpt = TicketNotifier.Excerpt("<p>" + new string('x', 198) + "😀 and more</p>");
+        Assert.False(char.IsHighSurrogate(excerpt[^2]), "a lone high surrogate before the ellipsis");
+        Assert.EndsWith("…", excerpt);
+    }
+
     [Theory]
     [InlineData("<p>Hello <em>there</em></p><ul><li><p>one</p></li></ul>", "Hello there one")]
     [InlineData("<p>a &lt;b&gt; &amp; c</p>", "a <b> & c")]

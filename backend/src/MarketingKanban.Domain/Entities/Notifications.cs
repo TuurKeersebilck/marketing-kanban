@@ -61,6 +61,9 @@ public class PendingNotification
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>Digest passes that failed on this row's group; the group is dropped at NotificationDigestProcessor.MaxAttempts.</summary>
+    public int Attempts { get; set; }
+
     public Ticket Ticket { get; set; } = null!;
     public User Recipient { get; set; } = null!;
     public User Actor { get; set; } = null!;

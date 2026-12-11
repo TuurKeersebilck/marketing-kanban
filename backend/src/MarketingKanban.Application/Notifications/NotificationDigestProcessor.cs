@@ -15,12 +15,15 @@ namespace MarketingKanban.Application.Notifications;
 /// </summary>
 public sealed class NotificationDigestProcessor(
     IAppDbContext db, EmailOutbox outbox, Branding branding, AppLinks links, TimeProvider time,
-    ILogger<NotificationDigestProcessor> logger)
+    NotificationPreferenceService preferences, ILogger<NotificationDigestProcessor> logger)
 {
     /// <summary>How long the first change of a group waits for more.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
     private const int BatchSize = 50;
+
+    /// <summary>A group that failed this many passes is dropped (logged), so it can't hold up the queue.</summary>
+    public const int MaxAttempts = 3;
 
     /// <summary>Workspace roles that see every board (Workspace Admin), from RolePermissions, not by name.</summary>
     private static readonly WorkspaceRole[] SeeEveryBoard = Enum.GetValues<WorkspaceRole>()
@@ -33,7 +36,8 @@ public sealed class NotificationDigestProcessor(
         var groups = await db.PendingNotifications
             .GroupBy(n => new { n.RecipientId, n.TicketId })
             .Where(g => g.Min(n => n.CreatedAt) <= cutoff)
-            .OrderBy(g => g.Min(n => n.CreatedAt))
+            // Groups that failed before go last: they can't crowd out the rest of a batch.
+            .OrderBy(g => g.Max(n => n.Attempts)).ThenBy(g => g.Min(n => n.CreatedAt))
             .Select(g => g.Key)
             .Take(BatchSize)
             .ToListAsync(ct);
@@ -47,8 +51,9 @@ public sealed class NotificationDigestProcessor(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                // One bad group mustn't hold up the others; it is tried again on the next pass.
-                logger.LogError(ex, "Notification digest for ticket {TicketId} failed", group.TicketId);
+                // One bad group mustn't hold up the others: tried again on the next passes, then dropped.
+                db.ChangeTracker.Clear();
+                await FailedAsync(group.RecipientId, group.TicketId, ex, ct);
             }
             finally
             {
@@ -56,6 +61,20 @@ public sealed class NotificationDigestProcessor(
             }
         }
         return queued;
+    }
+
+    private async Task FailedAsync(Guid recipientId, Guid ticketId, Exception ex, CancellationToken ct)
+    {
+        var rows = db.PendingNotifications.Where(n => n.RecipientId == recipientId && n.TicketId == ticketId);
+        await rows.ExecuteUpdateAsync(s => s.SetProperty(n => n.Attempts, n => n.Attempts + 1), ct);
+        if (await rows.AnyAsync(n => n.Attempts >= MaxAttempts, ct))
+        {
+            var dropped = await rows.ExecuteDeleteAsync(ct);
+            logger.LogError(ex, "Notification digest for ticket {TicketId} failed {Attempts} times; dropped {Count} changes for {RecipientId}",
+                ticketId, MaxAttempts, dropped, recipientId);
+        }
+        else
+            logger.LogWarning(ex, "Notification digest for ticket {TicketId} failed; trying again on the next pass", ticketId);
     }
 
     /// <summary>One recipient's changes to one ticket: queued as one email (if they may still get it), then deleted, in one save.</summary>
@@ -78,20 +97,37 @@ public sealed class NotificationDigestProcessor(
             })
             .SingleAsync(ct);
 
+        // Checked again now, not only when queued: someone who unwatched or switched an event off in the
+        // last five minutes doesn't get it. "Assigned you" doesn't need watching.
+        var watching = await db.TicketWatchers.AnyAsync(w => w.TicketId == ticketId && w.UserId == recipientId, ct);
+        var wanted = new HashSet<NotificationEvent>();
+        foreach (var e in rows.Select(r => r.Event).Distinct())
+            if ((await preferences.WhoWantsAsync([recipientId], e, ct)).Contains(recipientId))
+                wanted.Add(e);
+        var send = rows.Where(r => wanted.Contains(r.Event) && (watching || r.Event == NotificationEvent.Assigned)).ToList();
+
         var sent = false;
-        if (!recipient.IsDisabled && recipient.CanSee && recipient.Email is { Length: > 0 } email)
+        string? skipped = recipient.IsDisabled ? "disabled" : !recipient.CanSee ? "no longer sees the board"
+            : recipient.Email is not { Length: > 0 } ? "no email address" : send.Count == 0 ? "unwatched or switched off" : null;
+        if (skipped is null)
         {
+            var email = recipient.Email!;
             var key = Ticket.FormatKey(ticket.Prefix, ticket.Number);
             var zone = await TimeZoneAsync(ct);
-            var lines = rows.Select(r =>
+            var lines = send.Select(r =>
                 $"{actors.GetValueOrDefault(r.ActorId, "Someone")} {r.Text} ({TimeZoneInfo.ConvertTime(r.CreatedAt, zone).ToString("HH:mm", CultureInfo.InvariantCulture)})");
             var content = EmailTemplate.Render(await branding.GetAsync(ct), $"{key} {ticket.Title}",
-                [rows.Count == 1 ? $"An update to {key} {ticket.Title}:" : $"{rows.Count} updates to {key} {ticket.Title}:", .. lines],
+                [send.Count == 1 ? $"An update to {key} {ticket.Title}:" : $"{send.Count} updates to {key} {ticket.Title}:", .. lines],
                 new EmailAction($"Open {key}", links.Absolute($"/b/{ticket.Prefix}/{key}")),
-                $"You get this because you watch {key}. Choose which emails you get in Settings, Notifications.");
+                $"You get this because you {(watching ? "watch" : "were assigned to")} {key}. Choose which emails you get in Settings, Notifications.");
             // Named by the group's first row: a retry of this pass (the delete below failed) can't send it twice.
             sent = await outbox.EnqueueAsync($"notify:{recipientId}:{rows[0].Id}", email, content, ct);
+            if (!sent)
+                skipped = "already queued";
         }
+        if (skipped is not null)
+            logger.LogInformation("Dropped {Count} notifications on ticket {TicketId} for {RecipientId}: {Reason}",
+                rows.Count, ticketId, recipientId, skipped);
         db.PendingNotifications.RemoveRange(rows);
         await db.SaveChangesAsync(ct);
         return sent;
