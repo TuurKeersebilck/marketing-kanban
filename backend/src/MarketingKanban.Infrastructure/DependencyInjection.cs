@@ -28,8 +28,9 @@ public static class DependencyInjection
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddSingleton<IDescriptionSanitizer, DescriptionSanitizer>();
         // /data/attachments (a named volume) in the container; next to the app when run locally.
-        services.AddSingleton<IAttachmentStorage>(
-            new LocalAttachmentStorage(configuration["ATTACHMENTS_PATH"] is { Length: > 0 } path ? path : "data/attachments"));
+        services.AddSingleton<IAttachmentStorage>(sp => new LocalAttachmentStorage(
+            configuration["ATTACHMENTS_PATH"] is { Length: > 0 } path ? path : "data/attachments",
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LocalAttachmentStorage>>()));
         // Off in tests (they run sweeps themselves).
         if (configuration.GetValue("ATTACHMENT_SWEEP_ENABLED", true))
             services.AddHostedService<AttachmentSweepWorker>();

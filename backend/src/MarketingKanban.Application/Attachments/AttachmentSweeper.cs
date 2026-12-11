@@ -39,7 +39,7 @@ public sealed class AttachmentSweeper(IAppDbContext db, IAttachmentStorage stora
         if (unused.Count > 0)
             await db.Attachments.Where(a => unused.Contains(a.Id)).ExecuteDeleteAsync(ct);
         foreach (var id in unused)
-            storage.Delete(id);
+            storage.Delete(id); // never throws: one stuck file doesn't stop the rest
 
         var orphanCutoff = now - OrphanGrace;
         var old = storage.List().Where(f => f.WrittenAt < orphanCutoff).Select(f => f.Id).Distinct().ToList();
@@ -49,8 +49,7 @@ public sealed class AttachmentSweeper(IAppDbContext db, IAttachmentStorage stora
             var known = await db.Attachments.Where(a => batch.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
             orphans.AddRange(batch.Except(known));
         }
-        foreach (var id in orphans)
-            storage.Delete(id);
+        orphans = orphans.Where(storage.Delete).ToList();
 
         if (unused.Count + orphans.Count > 0)
             logger.LogInformation("Attachment sweep removed {Inline} unused inline images and {Orphans} orphan files", unused.Count, orphans.Count);

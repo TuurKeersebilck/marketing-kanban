@@ -74,8 +74,6 @@ public sealed class AttachmentService(
             if (!inline)
                 Log(ticketId, TicketActivityType.AttachmentAdded, null, attachment.FileName, now);
             await db.SaveChangesAsync(ct);
-            if (!inline)
-                await TouchAsync(ticketId, now, ct);
         }
         catch (DbUpdateException)
         {
@@ -90,6 +88,10 @@ public sealed class AttachmentService(
             storage.Delete(attachment.Id);
             throw;
         }
+        // After the row is saved, never in the block above: its failure must not delete a file that has a row.
+        // Not the request token either: a client going away now doesn't undo a finished upload.
+        if (!inline)
+            await TouchAsync(ticketId, now, CancellationToken.None);
         return await Project(db.Attachments.AsNoTracking().Where(a => a.Id == attachment.Id)).SingleAsync(ct);
     }
 
@@ -120,11 +122,21 @@ public sealed class AttachmentService(
         if (!attachment.IsInline)
         {
             Log(attachment.TicketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException)
+            {
+                // The ticket (and so this file) was deleted meanwhile: the activity row lost its ticket (FK).
+                if (!await db.Tickets.AnyAsync(t => t.Id == attachment.TicketId, CancellationToken.None))
+                    throw NotFound();
+                throw;
+            }
             await TouchAsync(attachment.TicketId, now, ct);
         }
         await tx.CommitAsync(ct);
-        storage.Delete(attachmentId);
+        storage.Delete(attachmentId); // logs instead of failing: a file left behind is the sweep's
     }
 
     private Task TouchAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct) =>

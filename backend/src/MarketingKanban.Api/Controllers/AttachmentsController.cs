@@ -53,8 +53,16 @@ public sealed class AttachmentsController(AttachmentService attachments) : ApiCo
         var inline = Attachment.InlineImageTypes.Contains(file.ContentType);
         Response.Headers[HeaderNames.XContentTypeOptions] = "nosniff";
         Response.Headers[HeaderNames.ContentSecurityPolicy] = "sandbox; default-src 'none'";
-        // Files never change under an id; private: only this signed-in browser keeps it.
-        Response.Headers[HeaderNames.CacheControl] = "private, max-age=3600";
+        // Revalidated every time (access is checked above), but the bytes under an id never change: the ETag
+        // makes a repeat a 304 without the body. Someone removed from the board gets 404 at once.
+        var etag = $"\"{attachmentId:N}\"";
+        Response.Headers[HeaderNames.CacheControl] = "private, no-cache";
+        Response.Headers[HeaderNames.ETag] = etag;
+        if (Request.Headers.IfNoneMatch.Contains(etag))
+        {
+            await file.Content.DisposeAsync();
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
         var disposition = new ContentDispositionHeaderValue(inline ? "inline" : "attachment");
         disposition.SetHttpFileName(file.FileName);
         Response.Headers[HeaderNames.ContentDisposition] = disposition.ToString();

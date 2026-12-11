@@ -1,4 +1,6 @@
 using MarketingKanban.Application.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MarketingKanban.Infrastructure.Storage;
 
@@ -10,9 +12,11 @@ public sealed class LocalAttachmentStorage : IAttachmentStorage
 {
     private const string PartialSuffix = ".partial";
     private readonly string _root;
+    private readonly ILogger _logger;
 
-    public LocalAttachmentStorage(string root)
+    public LocalAttachmentStorage(string root, ILogger<LocalAttachmentStorage>? logger = null)
     {
+        _logger = logger ?? NullLogger<LocalAttachmentStorage>.Instance;
         _root = Path.GetFullPath(root);
         Directory.CreateDirectory(_root);
     }
@@ -33,7 +37,7 @@ public sealed class LocalAttachmentStorage : IAttachmentStorage
         }
         catch
         {
-            File.Delete(partial);
+            try { File.Delete(partial); } catch (IOException) { } // the sweep removes it otherwise
             throw;
         }
     }
@@ -50,10 +54,19 @@ public sealed class LocalAttachmentStorage : IAttachmentStorage
         }
     }
 
-    public void Delete(Guid id)
+    public bool Delete(Guid id)
     {
-        File.Delete(PathOf(id));
-        File.Delete(PathOf(id) + PartialSuffix);
+        try
+        {
+            File.Delete(PathOf(id));
+            File.Delete(PathOf(id) + PartialSuffix);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Attachment file {Id} could not be deleted; the orphan sweep tries again", id);
+            return false;
+        }
     }
 
     /// <summary>Leftover ".partial" files (a crash mid-upload) are listed too, by the id in their name.</summary>

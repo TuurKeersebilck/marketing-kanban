@@ -77,9 +77,11 @@ async function insertFiles(editor: Editor, files: File[], pos: number | null) {
   const images = files.filter((f) => INLINE_IMAGE_TYPES.includes(f.type));
   const others = files.filter((f) => !INLINE_IMAGE_TYPES.includes(f.type));
   if (others.length) emit("files", others);
+  const revision = props.revision;
   for (const file of images) {
     const src = await props.uploadImage(file);
-    if (!src || editor.isDestroyed) continue;
+    // Another ticket (or a reload) is in the editor now: the image belongs to the one it was pasted into.
+    if (!src || editor.isDestroyed || props.revision !== revision) continue;
     const image = { type: "image", attrs: { src, alt: file.name } };
     if (pos === null) editor.chain().focus().insertContent(image).run();
     else editor.chain().focus().insertContentAt(Math.min(pos, editor.state.doc.content.size), image).run();

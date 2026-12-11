@@ -12,8 +12,11 @@ public interface IAttachmentStorage
     /// <summary>Null when the file is missing.</summary>
     Stream? OpenRead(Guid id);
 
-    /// <summary>No error when it is already gone.</summary>
-    void Delete(Guid id);
+    /// <summary>
+    /// Never throws: runs after the row is gone, so a failure (a locked file, a read-only volume) is logged and
+    /// the file left for the orphan sweep. False when it couldn't be removed; already gone counts as removed.
+    /// </summary>
+    bool Delete(Guid id);
 
     /// <summary>Every stored file with its last write time, for the orphan sweep.</summary>
     IEnumerable<(Guid Id, DateTimeOffset WrittenAt)> List();

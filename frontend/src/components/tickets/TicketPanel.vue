@@ -276,7 +276,6 @@ async function merge(current: Ticket, baseDescription: string | null, sent: Tick
   return true;
 }
 
-/** While typing, save a second after the last keystroke; leaving the editor saves at once. */
 const attachmentsSection = ref<InstanceType<typeof TicketAttachments> | null>(null);
 
 /** An image pasted or dropped into the description: stored as an inline attachment, its address goes in the text. */
@@ -295,6 +294,7 @@ async function uploadImage(file: File): Promise<string | null> {
   }
 }
 
+/** While typing, save a second after the last keystroke; leaving the editor saves at once. */
 function onDescription(html: string | null) {
   draft.description = html;
   clearTimeout(descriptionTimer);

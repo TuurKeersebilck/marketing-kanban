@@ -104,6 +104,15 @@ public class DescriptionSanitizerTests
     }
 
     [Fact]
+    public void Attachment_links_are_stored_in_lower_case()
+    {
+        const string id = "ABCDEFAB-CDEF-ABCD-EFAB-CDEFABCDEFAB";
+
+        Assert.Equal($"<img src=\"/api/boards/{Board}/attachments/{id.ToLowerInvariant()}\">",
+            Clean($"<img src=\"/api/boards/{Board}/attachments/{id}\">"));
+    }
+
+    [Fact]
     public void An_image_alone_or_a_rule_alone_is_a_description()
     {
         Assert.NotNull(Clean($"<img src=\"{Attachment}\">"));

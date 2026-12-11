@@ -140,6 +140,15 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
         Assert.Equal(name, r.Content.Headers.ContentDisposition.FileNameStar);
         Assert.Equal("nosniff", r.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.StartsWith("sandbox", r.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal("no-cache", r.Headers.CacheControl!.NoCache ? "no-cache" : null);
+
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/api/boards/{_board.Id}/attachments/{id}");
+        request.Headers.IfNoneMatch.Add(r.Headers.ETag!);
+        var again = await As(_member).SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotModified, again.StatusCode); // after the access check, without the body
+        var outsider = new HttpRequestMessage(HttpMethod.Get, $"/api/boards/{_board.Id}/attachments/{id}");
+        outsider.Headers.IfNoneMatch.Add(r.Headers.ETag!);
+        Assert.Equal(HttpStatusCode.NotFound, (await As(_outsider).SendAsync(outsider)).StatusCode);
     }
 
     [Fact]
@@ -210,6 +219,22 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
         Assert.Empty(NewContext().Attachments);
         Assert.Equal("chart.png", NewContext().TicketActivity.Single(a => a.Type == TicketActivityType.AttachmentRemoved).OldValue);
         Assert.Equal(HttpStatusCode.NotFound, (await Download(id)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_file_that_cant_be_removed_doesnt_fail_the_delete()
+    {
+        await SetUpAsync();
+        var id = await UploadId(Png, "chart.png", "image/png");
+        // Something the storage can't delete as a file (like a locked file or a read-only volume).
+        File.Delete(FileOf(id));
+        Directory.CreateDirectory(FileOf(id));
+
+        var r = await As(_member).DeleteAsync($"/api/boards/{_board.Id}/attachments/{id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+        Assert.Empty(NewContext().Attachments);
+        Directory.Delete(FileOf(id));
     }
 
     [Fact]
