@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { useWorkspaceStore } from "./workspace";
+import { restartLive } from "@/services/live";
 import { authService, type Me, type WorkspacePermission } from "@/services/auth";
 
 /** Who is signed in. `checked` is false until the first /auth/me answer, so guards can wait for it. */
@@ -13,7 +14,9 @@ export const useAuthStore = defineStore("auth", () => {
   // Sign-out and an expired session reload the page today, which empties every store; this also
   // covers any future in-app switch of user, so nobody sees the previous user's boards.
   watch(() => user.value?.id, (id, previous) => {
-    if (id !== previous) useWorkspaceStore().resetBoards();
+    if (id === previous) return;
+    useWorkspaceStore().resetBoards();
+    if (previous) void restartLive(); // the hub connection is still the previous user's
   });
 
   /** Asks the server whether the cookie is still a valid session. Never throws. */

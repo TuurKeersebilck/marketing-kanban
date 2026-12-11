@@ -22,7 +22,8 @@ public sealed record BoardDto(
     IReadOnlyList<ColumnDto> Columns,
     IReadOnlyList<Permission> Permissions);
 
-public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time)
+public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
+    Realtime.IBoardEvents events)
 {
     public async Task<IReadOnlyList<BoardSummaryDto>> ListAsync(CancellationToken ct)
     {
@@ -91,6 +92,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
                 throw PrefixLocked();
         }
 
+        await events.BoardChangedAsync(boardId, ct); // a new name or prefix: every key changes
         return await ReadAsync(boardId, ct);
     }
 
@@ -99,6 +101,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     {
         await access.RequireAsync(Permission.BoardArchive, boardId, ct);
         await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, archived), ct);
+        await events.BoardChangedAsync(boardId, ct); // read-only now (or again editable)
         return await ReadAsync(boardId, ct);
     }
 

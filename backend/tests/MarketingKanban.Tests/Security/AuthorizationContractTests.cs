@@ -106,6 +106,9 @@ public class AuthorizationContractTests
         ["GET /api/me/notifications"] = EndpointInventory.Authenticated,
         ["GET /api/search"] = EndpointInventory.Authenticated,
         ["GET /api/me/tasks"] = EndpointInventory.Authenticated,
+        // Live updates (#35): signing in is enough to connect; joining a board checks BoardView in the hub.
+        ["ANY /api/hubs/boards"] = EndpointInventory.Authenticated,
+        ["ANY /api/hubs/boards/negotiate"] = EndpointInventory.Authenticated,
         ["PUT /api/me/notifications/{notificationEvent}"] = EndpointInventory.Authenticated,
         ["DELETE /api/me/notifications/{notificationEvent}"] = EndpointInventory.Authenticated,
         ["DELETE /api/settings/workspace/logo"] = Requires(Permission.WorkspaceManageSettings),

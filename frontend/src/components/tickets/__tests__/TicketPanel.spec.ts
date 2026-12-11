@@ -554,4 +554,43 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
   });
+
+  describe("live updates (#35)", () => {
+    beforeEach(() => vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket()));
+
+    it("shows someone else's change in fields you haven't touched", async () => {
+      const wrapper = await mountPanel();
+      vi.mocked(ticketService.get).mockResolvedValue(ticket({ title: "Their title", dueDate: "2026-12-20", version: 8 }));
+
+      await (wrapper.vm as unknown as { remoteChanged(t: Ticket): Promise<void> }).remoteChanged(ticket({ version: 8 }));
+      await flushPromises();
+
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Their title");
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-due]")!.value).toBe("2026-12-20");
+      wrapper.unmount();
+    });
+
+    it("keeps what you are typing when they changed the same field", async () => {
+      const wrapper = await mountPanel();
+      await typeTitle("My draft");
+      vi.mocked(ticketService.get).mockResolvedValue(ticket({ title: "Their title", version: 8 }));
+
+      await (wrapper.vm as unknown as { remoteChanged(t: Ticket): Promise<void> }).remoteChanged(ticket({ version: 8 }));
+      await flushPromises();
+
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("My draft");
+      wrapper.unmount();
+    });
+
+    it("ignores an update it already has, or for another ticket", async () => {
+      const wrapper = await mountPanel();
+      const vm = wrapper.vm as unknown as { remoteChanged(t: Ticket): Promise<void> };
+
+      await vm.remoteChanged(ticket({ version: 7 }));
+      await vm.remoteChanged(ticket({ id: "t2", version: 9 }));
+
+      expect(ticketService.get).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+  });
 });

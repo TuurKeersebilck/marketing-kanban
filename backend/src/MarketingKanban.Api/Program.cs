@@ -41,6 +41,11 @@ try
     builder.Services
         .AddControllers(o => o.Filters.Add<PermissionDeclarationFilter>())
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    // Live board updates (#35): enums as names, like the REST API.
+    builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    builder.Services.AddSingleton<MarketingKanban.Api.Realtime.BoardConnections>();
+    builder.Services.AddSingleton<MarketingKanban.Application.Realtime.IBoardEvents, MarketingKanban.Api.Realtime.BoardEvents>();
+
     // Same settings for everything written outside MVC (middleware, minimal endpoints).
     builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -124,6 +129,7 @@ try
     // get the standard error shape.
     app.UseStatusCodePages(ctx => ApiStatusCodeResponses.WriteAsync(ctx.HttpContext));
     app.UseMiddleware<RequireAjaxHeaderMiddleware>();
+    app.UseMiddleware<HubOriginMiddleware>();
 
     app.UseAuthentication();
     app.UseAuthorization();
@@ -139,6 +145,7 @@ try
     }).AllowAnonymous();
 
     app.MapControllers();
+    app.MapHub<MarketingKanban.Api.Realtime.BoardHub>(MarketingKanban.Api.Realtime.BoardHub.Path);
 
     await app.RunAsync();
 }

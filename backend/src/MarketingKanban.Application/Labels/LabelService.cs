@@ -13,7 +13,7 @@ public sealed record LabelDto(Guid Id, string Name, LabelColor Color);
 /// Board settings → Labels (business-rules#Labels). Every change runs under the board lock, like ticket
 /// labelling, so a name check can't race another create and a delete can't race someone adding it.
 /// </summary>
-public sealed class LabelService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time)
+public sealed class LabelService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, Realtime.IBoardEvents events)
 {
     /// <summary>For everyone on the board (pickers, filters), by name.</summary>
     public async Task<IReadOnlyList<LabelDto>> ListAsync(Guid boardId, CancellationToken ct)
@@ -39,6 +39,7 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         db.Labels.Add(label);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
         return new LabelDto(label.Id, label.Name, label.Color);
     }
 
@@ -57,6 +58,7 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         label.Color = color;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
         return new LabelDto(label.Id, label.Name, label.Color);
     }
 
@@ -84,6 +86,7 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         await db.SaveChangesAsync(ct);
         await db.Labels.Where(l => l.Id == labelId).ExecuteDeleteAsync(ct); // the TicketLabels rows go by cascade
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
     }
 
     private async Task EnsureFreeAsync(Guid boardId, string name, Guid? except, CancellationToken ct)

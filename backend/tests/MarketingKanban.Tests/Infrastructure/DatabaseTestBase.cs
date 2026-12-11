@@ -50,7 +50,7 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
     /// <summary>An HTTP client for the real API over this test's database.</summary>
     protected HttpClient CreateClient() => CreateApi().CreateClient();
 
-    public async Task DisposeAsync()
+    public virtual async Task DisposeAsync()
     {
         foreach (var factory in _factories) await factory.DisposeAsync();
         foreach (var context in _contexts) await context.DisposeAsync();

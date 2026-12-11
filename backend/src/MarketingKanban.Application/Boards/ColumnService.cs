@@ -14,7 +14,7 @@ namespace MarketingKanban.Application.Boards;
 /// starts by locking the board row, so the "at least one Done" check and the neighbours a new
 /// position is computed from can't change underneath it.
 /// </summary>
-public sealed class ColumnService(IAppDbContext db, IAccessService access, BoardService boards, TimeProvider time)
+public sealed class ColumnService(IAppDbContext db, IAccessService access, BoardService boards, TimeProvider time, Realtime.IBoardEvents events)
 {
     /// <summary>A moved column's key longer than this triggers fresh keys for the whole board.</summary>
     public const int RebalanceLength = 50;
@@ -36,6 +36,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
         return await boards.ReadAsync(boardId, ct);
     }
 
@@ -61,6 +62,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         column.Name = name;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
         return await boards.ReadAsync(boardId, ct);
     }
 
@@ -106,6 +108,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
         return await boards.ReadAsync(boardId, ct);
     }
 
@@ -127,6 +130,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         db.Columns.Remove(column);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
         return await boards.ReadAsync(boardId, ct);
     }
 

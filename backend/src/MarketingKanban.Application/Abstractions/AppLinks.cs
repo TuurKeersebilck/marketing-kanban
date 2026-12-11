@@ -16,6 +16,9 @@ public sealed class AppLinks(string? appUrl)
 
     public bool IsConfigured => _base is not null;
 
+    /// <summary>The app's origin (scheme, host and port), as browsers send it in an <c>Origin</c> header.</summary>
+    public string? Origin => _base?.GetLeftPart(UriPartial.Authority);
+
     public string Invite(string token) => $"{Base()}/invite#{token}";
     public string ResetPassword(string token) => $"{Base()}/reset-password#{token}";
     public string Home() => $"{Base()}/";

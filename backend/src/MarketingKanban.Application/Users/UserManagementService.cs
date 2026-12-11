@@ -22,7 +22,8 @@ public sealed record UserDto(
 /// There must always be one enabled user who can manage users (a Workspace Admin), or nobody could
 /// manage the workspace again. Who that is comes from the permission table, not a role name.
 /// </summary>
-public sealed class UserManagementService(IAppDbContext db, IAccessService access, ICurrentUser currentUser)
+public sealed class UserManagementService(IAppDbContext db, IAccessService access, ICurrentUser currentUser,
+    Realtime.IBoardEvents events)
 {
     public async Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken ct)
     {
@@ -47,6 +48,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         user.WorkspaceRole = role;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
         return await GetAsync(userId, ct);
     }
 
@@ -72,6 +74,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         user.IsDisabled = disabled;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
         return await GetAsync(userId, ct);
     }
 

@@ -17,7 +17,7 @@ namespace MarketingKanban.Application.Recurring;
 /// a unique violation and moves on.
 /// </summary>
 public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock clock, TimeProvider time,
-    IDescriptionSanitizer sanitizer, ILogger<RecurringTicketGenerator> logger)
+    IDescriptionSanitizer sanitizer, Realtime.IBoardEvents events, ILogger<RecurringTicketGenerator> logger)
 {
     /// <summary>Per template and pass: a long outage catches up over a few passes, not in one huge one.</summary>
     public const int MaxPerTemplate = 31;
@@ -40,11 +40,15 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
             .OrderBy(r => r.LastFailedAt != null).ThenBy(r => r.NextRunDate).ThenBy(r => r.Id).Take(BatchSize)
             .Select(r => r.Id).ToListAsync(ct);
         var created = 0;
+        var changedBoards = new HashSet<Guid>();
         foreach (var id in due)
         {
             try
             {
-                created += await RunTemplateAsync(id, now, zone, ct);
+                var (made, boardId) = await RunTemplateAsync(id, now, zone, ct);
+                created += made;
+                if (made > 0)
+                    changedBoards.Add(boardId);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -58,19 +62,24 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
                 db.ChangeTracker.Clear();
             }
         }
+        foreach (var boardId in changedBoards) // live boards show the new tickets
+            await events.BoardChangedAsync(boardId, ct);
         return created;
     }
 
-    private async Task<int> RunTemplateAsync(Guid id, DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
+    /// <summary>How many tickets this template created, and on which board.</summary>
+    private async Task<(int Created, Guid BoardId)> RunTemplateAsync(Guid id, DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
     {
         var created = 0;
+        var boardId = Guid.Empty;
         for (var i = 0; i < MaxPerTemplate; i++)
         {
             var task = await db.RecurringTasks.AsNoTracking().Include(r => r.Assignees).Include(r => r.Labels)
                 .Where(r => r.Id == id).Select(r => new { Task = r, BoardArchived = r.Board.IsArchived }).SingleOrDefaultAsync(ct);
             // Deleted, paused or ended meanwhile, or the next date isn't due yet (06:00 hasn't come).
             if (task is null || task.Task.IsPaused || task.Task.NextRunDate is not { } date || Recurrence.RunAt(date, zone) > now)
-                return created;
+                return (created, boardId);
+            boardId = task.Task.BoardId;
 
             // An archived board is read-only: its dates pass without tickets (not caught up after a restore).
             if (!task.BoardArchived && await CreateAsync(task.Task, date, now, ct))
@@ -82,7 +91,7 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
                     .SetProperty(r => r.NextRunDate, Recurrence.NextOccurrence(task.Task.Rule, date.AddDays(1)))
                     .SetProperty(r => r.LastFailedAt, (DateTimeOffset?)null), ct);
         }
-        return created;
+        return (created, boardId);
     }
 
     /// <summary>One ticket for one date, in one transaction with its occurrence row. False: that date already had its ticket.</summary>

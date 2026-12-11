@@ -17,7 +17,8 @@ public sealed record UserLookupDto(Guid Id, string DisplayName, string Email);
 /// A board always keeps a Board Admin, except when a Workspace Admin (who can manage every board
 /// anyway) takes the last one away.
 /// </summary>
-public sealed class BoardMemberService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time)
+public sealed class BoardMemberService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
+    Realtime.IBoardEvents events)
 {
     public const int LookupLimit = 20;
 
@@ -47,6 +48,7 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
             await db.SaveChangesAsync(ct);
         }
         await tx.CommitAsync(ct);
+        await events.AccessChangedAsync(userId, ct);
         return await GetAsync(boardId, userId, ct);
     }
 
@@ -69,6 +71,8 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         await UnassignLeaverAsync(boardId, userId, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.AccessChangedAsync(userId, ct); // off the board's live updates at once
+        await events.BoardChangedAsync(boardId, ct); // their assignee spots are gone
     }
 
     /// <summary>

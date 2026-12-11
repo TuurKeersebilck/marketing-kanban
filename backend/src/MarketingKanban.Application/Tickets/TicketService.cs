@@ -68,7 +68,7 @@ public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnly
 /// </summary>
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    IAttachmentStorage storage, TicketNotifier notifier)
+    IAttachmentStorage storage, TicketNotifier notifier, Realtime.IBoardEvents events)
 {
     /// <summary>
     /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
@@ -178,7 +178,7 @@ public sealed class TicketService(
         Log(ticket.Id, TicketActivityType.Created, null, title, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await ReadAsync(boardId, ticket.Id, ct);
+        return await ChangedAsync(boardId, ticket.Id, ct);
     }
 
     /// <summary>
@@ -238,7 +238,7 @@ public sealed class TicketService(
                 throw;
             }
         }
-        return await ReadAsync(boardId, ticketId, ct);
+        return await ChangedAsync(boardId, ticketId, ct);
     }
 
     /// <summary>
@@ -271,7 +271,7 @@ public sealed class TicketService(
             }
         }
         await tx.CommitAsync(ct);
-        return await ReadAsync(boardId, ticketId, ct);
+        return await ChangedAsync(boardId, ticketId, ct);
     }
 
     /// <summary>A moved ticket's key longer than this hands every ticket in its column a fresh short key, in order.</summary>
@@ -340,7 +340,8 @@ public sealed class TicketService(
 
         // Statements without the xmin condition (like archive): a move isn't a content edit, so an edit
         // saved at the same moment must not make it fail.
-        if (position.Length > RebalanceLength)
+        var rebalanced = position.Length > RebalanceLength;
+        if (rebalanced)
         {
             var order = others.Select(t => t.Id).ToList();
             order.Insert(slot, ticketId);
@@ -380,7 +381,9 @@ public sealed class TicketService(
             await ChangeLaneAsync(boardId, ticketId, lane, now, ct);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
-        return await ReadAsync(boardId, ticketId, ct);
+        if (rebalanced)
+            await events.BoardChangedAsync(boardId, ct); // every card in the column got a new position
+        return await ChangedAsync(boardId, ticketId, ct);
     }
 
     /// <summary>The single-assignee rule of a lane drag (business-rules#Swimlanes), checked under the board lock.</summary>
@@ -466,7 +469,7 @@ public sealed class TicketService(
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
-        return await ReadAsync(boardId, ticketId, ct);
+        return await ChangedAsync(boardId, ticketId, ct);
     }
 
     /// <summary>
@@ -572,7 +575,7 @@ public sealed class TicketService(
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
-        return await ReadAsync(boardId, ticketId, ct);
+        return await ChangedAsync(boardId, ticketId, ct);
     }
 
     private IQueryable<User> Assignable(Guid boardId) => Assignees.Assignable(db, boardId);
@@ -596,6 +599,7 @@ public sealed class TicketService(
             throw NotFound();
         foreach (var id in files)
             storage.Delete(id);
+        await events.TicketDeletedAsync(boardId, ticketId, currentUser.UserId!.Value, ct);
     }
 
     /// <summary>
@@ -616,6 +620,14 @@ public sealed class TicketService(
                 ? t.Watchers.OrderBy(w => w.User.DisplayName).ThenBy(w => w.UserId)
                     .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled)).ToList()
                 : null));
+
+    /// <summary>After a saved change: the ticket for the caller, and its card for everyone watching the board live (#35).</summary>
+    private async Task<TicketDto> ChangedAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        var ticket = await ReadAsync(boardId, ticketId, ct);
+        await events.TicketChangedAsync(ticket with { Description = null, Watchers = null }, ct);
+        return ticket;
+    }
 
     private async Task<TicketDto> ReadAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
         await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId))
