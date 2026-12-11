@@ -60,6 +60,12 @@ public sealed record TicketActivityDto(
 /// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
 /// change writes its activity in the same SaveChanges (one transaction).
 /// </summary>
+/// <summary>A board on the My tasks page: its columns for the status picker, and whether the caller may move its tickets.</summary>
+public sealed record MyTasksBoardDto(Guid Id, string Name, string Prefix, IReadOnlyList<Boards.ColumnDto> Columns, bool CanEdit);
+
+/// <summary>The caller's open tickets (#34), soonest due first, undated last.</summary>
+public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnlyList<TicketDto> Tickets);
+
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
     IAttachmentStorage storage, TicketNotifier notifier)
@@ -68,6 +74,35 @@ public sealed class TicketService(
     /// The board's tickets: active ones in board order (column, then position), or the archived ones,
     /// most recently archived first.
     /// </summary>
+    /// <summary>
+    /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
+    /// on boards they can see that aren't archived. Grouping by due date is the page's (workspace "today").
+    /// </summary>
+    public async Task<MyTasksDto> MyTasksAsync(CancellationToken ct)
+    {
+        var me = currentUser.UserId!.Value;
+        var visible = (await access.VisibleBoardsAsync(ct)).Where(b => !b.IsArchived);
+        var tickets = db.Tickets.AsNoTracking()
+            .Where(t => !t.IsArchived && t.Column.Category != ColumnCategory.Done
+                        && visible.Any(b => b.Id == t.BoardId)
+                        && db.TicketAssignees.Any(a => a.TicketId == t.Id && a.UserId == me))
+            .OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenBy(t => t.Board.Name).ThenBy(t => t.Number);
+        var list = await Project(tickets, withDescription: false).ToListAsync(ct);
+
+        var boardIds = list.Select(t => t.BoardId).Distinct().ToList();
+        var boards = await db.Boards.AsNoTracking().Where(b => boardIds.Contains(b.Id)).OrderBy(b => b.Name)
+            .Select(b => new
+            {
+                b.Id, b.Name, b.Prefix,
+                Columns = b.Columns.OrderBy(c => c.Position).Select(c => new Boards.ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
+            })
+            .ToListAsync(ct);
+        var result = new List<MyTasksBoardDto>();
+        foreach (var b in boards)
+            result.Add(new MyTasksBoardDto(b.Id, b.Name, b.Prefix, b.Columns, await access.HasAsync(Permission.TicketEdit, b.Id, ct)));
+        return new MyTasksDto(result, list);
+    }
+
     public async Task<IReadOnlyList<TicketDto>> ListAsync(Guid boardId, bool archived, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);

@@ -2,7 +2,7 @@
 import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import { Archive, Bell, KanbanSquare, Laptop, LogOut, Moon, Plus, Settings, Sun } from "@lucide/vue";
+import { Archive, Bell, KanbanSquare, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun } from "@lucide/vue";
 import {
   Sidebar,
   SidebarContent,
@@ -78,6 +78,20 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
     </SidebarHeader>
 
     <SidebarContent>
+      <SidebarGroup>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton as-child tooltip="My tasks" :is-active="route.path === '/my-tasks'">
+                <RouterLink to="/my-tasks" data-testid="my-tasks-link">
+                  <ListTodo />
+                  <span>My tasks</span>
+                </RouterLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
       <SidebarGroup>
         <SidebarGroupLabel>Boards</SidebarGroupLabel>
         <SidebarGroupAction
