@@ -1,7 +1,7 @@
 namespace MarketingKanban.Domain.Entities;
 
 /// <summary>
-/// What a watcher can be emailed about (business-rules#Notifications). Reminder types join in Phase 3.
+/// What someone can be emailed about (business-rules#Notifications and #Reminders).
 /// Stored by name: never renumber, only add.
 /// </summary>
 public enum NotificationEvent
@@ -14,6 +14,27 @@ public enum NotificationEvent
     DueDateChanged,
     /// <summary>Someone commented on a ticket you watch.</summary>
     Commented,
+    /// <summary>Reminder (#32): a ticket you're assigned to is due tomorrow.</summary>
+    DueTomorrow,
+    /// <summary>Reminder: a ticket you're assigned to is due today.</summary>
+    DueToday,
+    /// <summary>Reminder, once: a ticket you're assigned to is past its due date.</summary>
+    Overdue,
+    /// <summary>Not an email of its own: the three reminders also for tickets you only watch. Off unless chosen.</summary>
+    RemindersForWatched,
+}
+
+/// <summary>A reminder that went out (#32): once per ticket, person, kind and due date. A new due date is a new key.</summary>
+public class SentReminder
+{
+    public Guid TicketId { get; set; }
+    public Guid UserId { get; set; }
+
+    /// <summary>DueTomorrow, DueToday or Overdue.</summary>
+    public NotificationEvent Kind { get; set; }
+
+    public DateOnly DueDate { get; set; }
+    public DateTimeOffset SentAt { get; set; }
 }
 
 /// <summary>
@@ -22,8 +43,8 @@ public enum NotificationEvent
 /// </summary>
 public class NotificationDefault
 {
-    /// <summary>Every event is on until an admin turns it off.</summary>
-    public const bool BuiltIn = true;
+    /// <summary>Every event is on until an admin turns it off, except reminders for watched tickets (opt in).</summary>
+    public static bool BuiltIn(NotificationEvent notificationEvent) => notificationEvent != NotificationEvent.RemindersForWatched;
 
     public NotificationEvent Event { get; set; }
     public bool Enabled { get; set; }

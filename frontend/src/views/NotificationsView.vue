@@ -9,7 +9,7 @@ import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
 import { useAuthStore } from "@/stores/auth";
 import {
-  NOTIFICATION_EVENTS,
+  NOTIFICATION_GROUPS,
   notificationService,
   type NotificationEvent,
   type NotificationPreference,
@@ -110,13 +110,15 @@ async function setDefault(event: NotificationEvent, value: unknown) {
           <div>
             <h2 class="font-medium">Your email notifications</h2>
             <p class="text-sm text-muted-foreground">
-              Emails about tickets you watch. You watch tickets you created or are assigned to, and any you choose to watch.
-              Changes you make yourself never email you.
+              Choose per email: the workspace default, on or off.
             </p>
           </div>
         </div>
-        <ul class="divide-y">
-          <li v-for="e in NOTIFICATION_EVENTS" :key="e.event" class="flex items-center justify-between gap-4 py-3">
+        <template v-for="g in NOTIFICATION_GROUPS" :key="g.title">
+          <h3 class="mt-4 text-sm font-semibold first:mt-0">{{ g.title }}</h3>
+          <p class="text-xs text-muted-foreground">{{ g.hint }}</p>
+          <ul class="divide-y">
+          <li v-for="e in g.events" :key="e.event" class="flex items-center justify-between gap-4 py-3">
             <div class="min-w-0">
               <p class="text-sm font-medium">{{ e.label }}</p>
               <p class="text-sm text-muted-foreground">{{ e.description }}</p>
@@ -138,6 +140,7 @@ async function setDefault(event: NotificationEvent, value: unknown) {
             </Select>
           </li>
         </ul>
+        </template>
       </section>
 
       <section v-if="isAdmin()" class="rounded-xl border bg-card p-5" data-testid="notification-defaults">
@@ -148,8 +151,11 @@ async function setDefault(event: NotificationEvent, value: unknown) {
             <p class="text-sm text-muted-foreground">What people get until they choose for themselves.</p>
           </div>
         </div>
-        <ul class="divide-y">
-          <li v-for="e in NOTIFICATION_EVENTS" :key="e.event" class="flex items-center justify-between gap-4 py-3">
+        <template v-for="g in NOTIFICATION_GROUPS" :key="g.title">
+          <h3 class="mt-4 text-sm font-semibold first:mt-0">{{ g.title }}</h3>
+          <p class="text-xs text-muted-foreground">{{ g.hint }}</p>
+          <ul class="divide-y">
+          <li v-for="e in g.events" :key="e.event" class="flex items-center justify-between gap-4 py-3">
             <p class="text-sm font-medium">{{ e.label }}</p>
             <Select :model-value="defaults[e.event] ? 'on' : 'off'" @update:model-value="(v) => setDefault(e.event, v)">
               <SelectTrigger size="sm" class="w-36 shrink-0" :aria-label="`${e.label} default`" :data-testid="`default-${e.event}`">
@@ -162,6 +168,7 @@ async function setDefault(event: NotificationEvent, value: unknown) {
             </Select>
           </li>
         </ul>
+        </template>
       </section>
     </template>
   </div>

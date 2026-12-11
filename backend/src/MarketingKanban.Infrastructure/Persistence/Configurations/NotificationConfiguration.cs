@@ -40,3 +40,15 @@ public sealed class PendingNotificationConfiguration : IEntityTypeConfiguration<
         builder.HasOne(n => n.Actor).WithMany().HasForeignKey(n => n.ActorId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+public sealed class SentReminderConfiguration : IEntityTypeConfiguration<SentReminder>
+{
+    public void Configure(EntityTypeBuilder<SentReminder> builder)
+    {
+        // Once per ticket, person, kind and due date, also with two instances sending at once.
+        builder.HasKey(r => new { r.TicketId, r.UserId, r.Kind, r.DueDate });
+        builder.Property(r => r.Kind).HasConversion<string>().HasMaxLength(40);
+        builder.HasOne<Ticket>().WithMany().HasForeignKey(r => r.TicketId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<User>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

@@ -566,6 +566,31 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("RecurringTaskLabels");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.SentReminder", b =>
+                {
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TicketId", "UserId", "Kind", "DueDate");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("SentReminders");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Ticket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1175,6 +1200,21 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Label");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.SentReminder", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Ticket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Ticket", b =>
