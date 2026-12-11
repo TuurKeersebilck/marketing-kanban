@@ -36,6 +36,8 @@ public sealed record AssignRequest([Required] Guid? UserId);
 
 public sealed record AddLabelRequest([Required] Guid? LabelId);
 
+public sealed record WatcherRequest([Required] Guid? UserId);
+
 [Route("api/boards/{boardId:guid}/tickets")]
 public sealed class TicketsController(TicketService tickets) : ApiControllerBase
 {
@@ -103,6 +105,17 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Unassign(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
         tickets.UnassignAsync(boardId, ticketId, userId, ct);
+
+    /// <summary>Anyone on the board adds watchers, themselves included (who can be assigned can watch).</summary>
+    [HttpPost("{ticketId:guid}/watchers")]
+    [RequiresPermission(Permission.TicketWatch)]
+    public Task<TicketDto> AddWatcher(Guid boardId, Guid ticketId, WatcherRequest request, CancellationToken ct) =>
+        tickets.AddWatcherAsync(boardId, ticketId, request.UserId!.Value, ct);
+
+    [HttpDelete("{ticketId:guid}/watchers/{userId:guid}")]
+    [RequiresPermission(Permission.TicketWatch)]
+    public Task<TicketDto> RemoveWatcher(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        tickets.RemoveWatcherAsync(boardId, ticketId, userId, ct);
 
     [HttpPost("{ticketId:guid}/move-to-board")]
     [RequiresPermission(Permission.TicketEdit)]

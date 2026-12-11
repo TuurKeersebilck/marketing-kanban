@@ -107,3 +107,16 @@ public sealed class CommentConfiguration : IEntityTypeConfiguration<Comment>
         builder.HasOne(c => c.Author).WithMany().HasForeignKey(c => c.AuthorId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+public sealed class TicketWatcherConfiguration : IEntityTypeConfiguration<TicketWatcher>
+{
+    public void Configure(EntityTypeBuilder<TicketWatcher> builder)
+    {
+        builder.HasKey(w => new { w.TicketId, w.UserId });
+        // Member removal and "what do I watch" go by user.
+        builder.HasIndex(w => w.UserId);
+        builder.HasOne(w => w.Ticket).WithMany(t => t.Watchers).HasForeignKey(w => w.TicketId).OnDelete(DeleteBehavior.Cascade);
+        // Users are disabled, never deleted.
+        builder.HasOne(w => w.User).WithMany().HasForeignKey(w => w.UserId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

@@ -71,6 +71,8 @@ public class AuthorizationContractTests
         ["DELETE /api/boards/{boardId:guid}/attachments/{attachmentId:guid}"] = Requires(Permission.TicketEdit),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/assignees"] = Requires(Permission.TicketEdit),
         ["DELETE /api/boards/{boardId:guid}/tickets/{ticketId:guid}/assignees/{userId:guid}"] = Requires(Permission.TicketEdit),
+        ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/watchers"] = Requires(Permission.TicketWatch),
+        ["DELETE /api/boards/{boardId:guid}/tickets/{ticketId:guid}/watchers/{userId:guid}"] = Requires(Permission.TicketWatch),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/archive"] = Requires(Permission.TicketEdit),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/restore"] = Requires(Permission.TicketEdit),
         ["DELETE /api/boards/{boardId:guid}/tickets/{ticketId:guid}"] = Requires(Permission.TicketDelete),

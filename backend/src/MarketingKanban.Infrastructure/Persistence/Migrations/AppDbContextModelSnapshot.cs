@@ -532,6 +532,24 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("TicketLabels");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketWatcher", b =>
+                {
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TicketId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("TicketWatchers");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -949,6 +967,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketWatcher", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
+                        .WithMany("Watchers")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Ticket");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.UserSession", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.User", "User")
@@ -1005,6 +1042,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Comments");
 
                     b.Navigation("Labels");
+
+                    b.Navigation("Watchers");
                 });
 #pragma warning restore 612, 618
         }

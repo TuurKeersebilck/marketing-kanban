@@ -33,6 +33,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Archived tab on every board: archived tickets, most recently archived first, open read-only, restore to the bottom of their column, delete with a confirm (#24)
 - Comments on tickets: write in the side panel with a small rich-text editor (Ctrl + Enter posts), newest first. Authors edit and delete their own, Board Admins delete any after a confirm. Kept on archived tickets (read-only), removed with the ticket, cleaned by the server before storing (#25)
 - Activity in the ticket panel: comments and changes in one timeline, newest first ("Anna moved this from To Do to In Progress"), with long runs of changes folded (#26)
+- Watchers: a ticket's creator and assignees watch it automatically; Watch/Unwatch and a picker in the side panel let anyone on the board change who watches. Leaving a board stops your watches there. Existing tickets got their creators and assignees as watchers (#27)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

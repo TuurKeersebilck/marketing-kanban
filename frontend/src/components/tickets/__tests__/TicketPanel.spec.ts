@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
+import { useAuthStore } from "@/stores/auth";
 import type { Board, BoardPermission } from "@/services/boards";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { attachmentService } from "@/services/attachments";
@@ -10,7 +12,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    activity: vi.fn().mockResolvedValue([]), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
 }));
 vi.mock("@/services/attachments", async (orig) => ({
@@ -63,6 +65,10 @@ describe("TicketPanel", () => {
   beforeEach(() => {
     // reset, not clear: queued mockImplementationOnce answers from a failed test must not leak into the next
     vi.resetAllMocks();
+    setActivePinia(createPinia());
+    useAuthStore().user = {
+      id: "me", email: "me@example.test", displayName: "Me", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels",
+    };
     vi.mocked(attachmentService.list).mockResolvedValue([]);
     vi.mocked(commentService.list).mockResolvedValue([]);
     vi.mocked(ticketService.activity).mockResolvedValue([]);
@@ -463,5 +469,53 @@ describe("TicketPanel", () => {
     expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1");
     expect(archived.emitted("changed")?.[0]?.[0]).toMatchObject({ isArchived: false });
     archived.unmount();
+  });
+
+  describe("watchers", () => {
+    const me = { id: "me", displayName: "Me", isDisabled: false };
+    const ann = { id: "u1", displayName: "Ann", isDisabled: false };
+    const withWatch = (): Board => board(["BoardView", "TicketCreate", "TicketEdit", "TicketDelete", "TicketWatch"]);
+
+    it("watches and unwatches for yourself, taking only the watcher list from the answer", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ watchers: [ann] }));
+      // An answer with an older version must not replace the panel's ticket: watching isn't an edit.
+      vi.mocked(ticketService.addWatcher).mockResolvedValue(ticket({ watchers: [ann, me], version: 3, title: "Stale" }));
+      vi.mocked(ticketService.removeWatcher).mockResolvedValue(ticket({ watchers: [ann], version: 3 }));
+      const wrapper = await mountPanel(withWatch());
+      const toggle = () => inBody<HTMLButtonElement>("[data-testid=ticket-watch-toggle]")!;
+      expect(toggle().textContent).toContain("Watch");
+      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("1 watching");
+
+      toggle().click();
+      await flushPromises();
+      expect(ticketService.addWatcher).toHaveBeenCalledWith("b1", "t1", "me");
+      expect(toggle().textContent).toContain("Unwatch");
+      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("2 watching");
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch post");
+      expect(wrapper.emitted("changed")).toBeUndefined();
+
+      toggle().click();
+      await flushPromises();
+      expect(ticketService.removeWatcher).toHaveBeenCalledWith("b1", "t1", "me");
+      expect(toggle().textContent).toContain("Watch");
+      wrapper.unmount();
+    });
+
+    it("lets you watch an archived ticket", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ isArchived: true, watchers: [] }));
+      const wrapper = await mountPanel(withWatch());
+
+      expect(inBody("[data-testid=ticket-watch-toggle]")).not.toBeNull();
+      wrapper.unmount();
+    });
+
+    it("only lists the watchers without TicketWatch", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ watchers: [ann] }));
+      const wrapper = await mountPanel(board(["BoardView"]));
+
+      expect(inBody("[data-testid=ticket-watch-toggle]")).toBeNull();
+      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("Ann");
+      wrapper.unmount();
+    });
   });
 });

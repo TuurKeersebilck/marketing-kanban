@@ -41,7 +41,9 @@ public sealed record TicketDto(
     /// <summary>In the order they were assigned.</summary>
     IReadOnlyList<AssigneeDto> Assignees,
     /// <summary>By name.</summary>
-    IReadOnlyList<TicketLabelDto> Labels);
+    IReadOnlyList<TicketLabelDto> Labels,
+    /// <summary>By name. Null in board and backlog lists: read the ticket.</summary>
+    IReadOnlyList<AssigneeDto>? Watchers = null);
 
 public sealed record TicketActivityDto(
     Guid Id,
@@ -134,6 +136,7 @@ public sealed class TicketService(
             CreatedById = currentUser.UserId!.Value, CreatedAt = now, UpdatedAt = now,
         };
         db.Tickets.Add(ticket);
+        db.TicketWatchers.Add(new TicketWatcher { TicketId = ticket.Id, UserId = ticket.CreatedById, AddedAt = now });
         Log(ticket.Id, TicketActivityType.Created, null, title, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -349,6 +352,7 @@ public sealed class TicketService(
             var name = await Assignable(boardId).Where(u => u.Id == to).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = to, AssignedAt = now });
+            await WatchAsync(ticketId, to, now, ct);
             Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
         }
         if (current.SingleOrDefault() is { } old)
@@ -402,6 +406,7 @@ public sealed class TicketService(
             var name = await Assignable(boardId).Where(u => u.Id == userId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
+            await WatchAsync(ticketId, userId, now, ct);
             Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
         }
         else
@@ -412,6 +417,54 @@ public sealed class TicketService(
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
+        await tx.CommitAsync(ct);
+        return await ReadAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>
+    /// Assignees watch the ticket (business-rules#Notifications); someone who already does keeps their row.
+    /// Callers hold the board lock, so two adds can't both insert. Unassigning doesn't unwatch.
+    /// </summary>
+    private async Task WatchAsync(Guid ticketId, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!await db.TicketWatchers.AnyAsync(w => w.TicketId == ticketId && w.UserId == userId, ct))
+            db.TicketWatchers.Add(new TicketWatcher { TicketId = ticketId, UserId = userId, AddedAt = now });
+    }
+
+    /// <summary>Adds a watcher: someone who can be assigned here (enabled, sees the board). One who already watches changes nothing.</summary>
+    public Task<TicketDto> AddWatcherAsync(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        ChangeWatcherAsync(boardId, ticketId, userId, watch: true, ct);
+
+    /// <summary>Removes a watcher (anyone, disabled ones too); someone who doesn't watch changes nothing.</summary>
+    public Task<TicketDto> RemoveWatcherAsync(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        ChangeWatcherAsync(boardId, ticketId, userId, watch: false, ct);
+
+    /// <summary>
+    /// Watching is personal, not a change to the ticket: no activity, no version, no UpdatedAt, and also on
+    /// archived tickets. Under the board lock like assignees, so two adds of one person can't both insert.
+    /// </summary>
+    private async Task<TicketDto> ChangeWatcherAsync(Guid boardId, Guid ticketId, Guid userId, bool watch, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketWatch, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        if (!await db.Tickets.AnyAsync(t => t.Id == ticketId && t.BoardId == boardId, ct))
+            throw NotFound();
+        var watching = await db.TicketWatchers.AnyAsync(w => w.TicketId == ticketId && w.UserId == userId, ct);
+        if (watching != watch)
+        {
+            if (watch)
+            {
+                if (!await Assignable(boardId).AnyAsync(u => u.Id == userId, ct))
+                    throw new ValidationException("WATCHER_NOT_ALLOWED", "Only members of this board and Workspace Admins can watch its tickets.");
+                db.TicketWatchers.Add(new TicketWatcher { TicketId = ticketId, UserId = userId, AddedAt = time.GetUtcNow() });
+                await SaveOrNotFoundAsync(ticketId, ct);
+            }
+            else
+            {
+                await db.TicketWatchers.Where(w => w.TicketId == ticketId && w.UserId == userId).ExecuteDeleteAsync(ct);
+            }
+        }
         await tx.CommitAsync(ct);
         return await ReadAsync(boardId, ticketId, ct);
     }
@@ -517,7 +570,11 @@ public sealed class TicketService(
             t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName)
                 .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled)).ToList(),
             t.Labels.OrderBy(l => l.Label.NormalizedName)
-                .Select(l => new TicketLabelDto(l.LabelId, l.Label.Name, l.Label.Color)).ToList()));
+                .Select(l => new TicketLabelDto(l.LabelId, l.Label.Name, l.Label.Color)).ToList(),
+            withDescription
+                ? t.Watchers.OrderBy(w => w.User.DisplayName).ThenBy(w => w.UserId)
+                    .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled)).ToList()
+                : null));
 
     private async Task<TicketDto> ReadAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
         await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId))

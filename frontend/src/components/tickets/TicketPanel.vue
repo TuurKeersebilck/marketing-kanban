@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { Archive, ArchiveRestore, Loader2, Trash2 } from "@lucide/vue";
+import { Archive, ArchiveRestore, Eye, EyeOff, Loader2, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
+import { useAuthStore } from "@/stores/auth";
 import { toApiError } from "@/lib/apiError";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
@@ -63,6 +64,7 @@ const emit = defineEmits<{
 }>();
 
 const toast = useAppToast();
+const auth = useAuthStore();
 const ticket = ref<Ticket | null>(null);
 const loading = ref(false);
 const draft = reactive<TicketFields>({ title: "", description: null, dueDate: null, priority: null });
@@ -484,6 +486,35 @@ async function onToggleLabel(labelId: string, add: boolean) {
   void save();
 }
 
+const watchers = computed(() => ticket.value?.watchers ?? []);
+const watching = computed(() => watchers.value.some((w) => w.id === auth.user?.id));
+const watchBusy = ref(false);
+
+/**
+ * Watching isn't a change to the ticket (no new version): only the watcher list is taken from the answer,
+ * so it can't put an older version over a save that finished meanwhile. Archived tickets too.
+ */
+async function onToggleWatcher(userId: string, watch: boolean) {
+  const current = ticket.value;
+  if (!current || !can("TicketWatch") || watchBusy.value) return;
+  watchBusy.value = true;
+  try {
+    const updated = watch
+      ? await ticketService.addWatcher(current.boardId, current.id, userId)
+      : await ticketService.removeWatcher(current.boardId, current.id, userId);
+    if (ticket.value?.id === current.id) ticket.value = { ...ticket.value, watchers: updated.watchers };
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    }
+  } finally {
+    watchBusy.value = false;
+  }
+}
+
 async function setArchived(archived: boolean) {
   // After a running save: its answer, arriving last, would undo the archive on screen.
   if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
@@ -602,6 +633,38 @@ const created = computed(() =>
               </LabelMenu>
               <LabelChips v-else-if="ticket.labels.length" :labels="ticket.labels" />
               <span v-else class="text-muted-foreground">None</span>
+            </dd>
+
+            <dt class="text-muted-foreground">Watchers</dt>
+            <dd class="flex min-w-0 items-center gap-2" data-testid="ticket-watchers">
+              <template v-if="can('TicketWatch')">
+                <AssigneeMenu
+                  :assignees="watchers"
+                  :options="assignable ?? []"
+                  :disabled="watchBusy"
+                  label="Watchers"
+                  testid="watcher"
+                  @toggle="onToggleWatcher"
+                >
+                  <Button variant="outline" size="sm" class="h-auto min-h-8 min-w-0 justify-start py-1" data-testid="ticket-watchers-button">
+                    <AssigneeAvatars v-if="watchers.length" :assignees="watchers" :max="4" sr-prefix="Watched by" />
+                    <span class="truncate">{{ watchers.length ? `${watchers.length} watching` : "Nobody" }}</span>
+                  </Button>
+                </AssigneeMenu>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="shrink-0"
+                  :disabled="watchBusy || !auth.user"
+                  :aria-pressed="watching"
+                  data-testid="ticket-watch-toggle"
+                  @click="auth.user && onToggleWatcher(auth.user.id, !watching)"
+                >
+                  <component :is="watching ? EyeOff : Eye" class="size-4" />
+                  {{ watching ? "Unwatch" : "Watch" }}
+                </Button>
+              </template>
+              <span v-else class="truncate">{{ watchers.map((w) => w.displayName).join(", ") || "Nobody" }}</span>
             </dd>
 
             <dt><Label for="ticket-due" class="font-normal text-muted-foreground">Due date</Label></dt>

@@ -35,6 +35,8 @@ public enum Permission
     TicketComment,
     /// <summary>Delete anyone's comment (on top of TicketComment).</summary>
     CommentDeleteAny,
+    /// <summary>Add and remove a ticket's watchers, yourself included.</summary>
+    TicketWatch,
 }
 
 public enum PermissionScope
