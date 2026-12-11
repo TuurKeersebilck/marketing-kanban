@@ -143,6 +143,17 @@ public class TicketListTests(PostgresFixture fixture) : DatabaseTestBase(fixture
     }
 
     [Theory]
+    [InlineData("limit=5")]
+    [InlineData("beforeNumber=3&beforeArchivedAt=2026-12-01T09:00:00Z")]
+    public async Task The_board_list_has_no_pages(string query)
+    {
+        await SetUpAsync();
+        // The whole board or a clear refusal, never a silently ignored parameter.
+        var r = await As(_member).GetAsync($"/api/boards/{_board.Id}/tickets?{query}");
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Theory]
     [InlineData("limit=0")]
     [InlineData("limit=501")]
     [InlineData("beforeNumber=3")] // a cursor needs both parts

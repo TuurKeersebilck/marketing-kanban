@@ -93,6 +93,21 @@ export const ticketService = {
     }
     return (await api.get<Ticket[]>(`/boards/${boardId}/tickets`, { params })).data;
   },
+  /**
+   * A reload of the Archived tab: the newest `count` (at least a page), in requests of at most the
+   * server's maximum. `more`: the archive may go on after them.
+   */
+  async listArchivedUpTo(boardId: string, count: number): Promise<{ tickets: Ticket[]; more: boolean }> {
+    const wanted = Math.max(ARCHIVED_PAGE, count);
+    const tickets: Ticket[] = [];
+    for (;;) {
+      const limit = Math.min(ARCHIVED_MAX_PAGE, wanted - tickets.length);
+      const page = await ticketService.listArchived(boardId, { after: tickets.at(-1), limit });
+      tickets.push(...page);
+      if (page.length < limit) return { tickets, more: false };
+      if (tickets.length >= wanted) return { tickets, more: true };
+    }
+  },
   async get(boardId: string, ticketId: string): Promise<Ticket> {
     return (await api.get<Ticket>(`/boards/${boardId}/tickets/${ticketId}`)).data;
   },

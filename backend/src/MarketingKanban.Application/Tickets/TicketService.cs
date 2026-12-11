@@ -100,10 +100,6 @@ public sealed class TicketService(
             RolePermissions.Grants(workspaceRole, b.Role, Permission.TicketEdit, b.IsArchived))).ToList(), list);
     }
 
-    /// <summary>
-    /// The board's tickets: active ones in board order (column, then position), or the archived ones,
-    /// most recently archived first.
-    /// </summary>
     /// <summary>The Archived tab's page (#37): it grows for ever (auto-archive), the board doesn't.</summary>
     public const int ArchivedPageSize = 100;
     public const int MaxArchivedPage = 500;
@@ -130,6 +126,9 @@ public sealed class TicketService(
         }
         else
         {
+            if (beforeArchivedAt is not null || beforeNumber is not null || limit is not null)
+                throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                    new Dictionary<string, string[]> { ["archived"] = ["Only archived tickets come in pages; the board list is always whole."] });
             tickets = tickets.OrderBy(t => t.Column.Position).ThenBy(t => t.Position).ThenBy(t => t.Number);
         }
         return await Project(tickets, withDescription: false).AsSplitQuery().ToListAsync(ct);

@@ -37,7 +37,7 @@ import { boardService } from "@/services/boards";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { ARCHIVED_MAX_PAGE, ARCHIVED_PAGE, ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
+import { ARCHIVED_PAGE, ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
@@ -349,18 +349,16 @@ let latestArchived = 0;
 /** The last page came back full: there may be older ones (#37: the list grows for ever, so it comes in pages). */
 const archivedMore = ref(false);
 const loadingMoreArchived = ref(false);
-/** Loads the list again, as many rows as are shown (rounded up to a page), so a reload doesn't fold it back. */
+/** Loads the list again, as many rows as are shown (at least a page), so a reload doesn't fold it back. */
 async function loadArchived() {
   const b = board.value;
   if (!b) return;
   const request = ++latestArchived;
-  const shown = archived.value?.length ?? 0;
-  const limit = Math.min(ARCHIVED_MAX_PAGE, Math.max(ARCHIVED_PAGE, Math.ceil(shown / ARCHIVED_PAGE) * ARCHIVED_PAGE));
   try {
-    const loaded = await ticketService.listArchived(b.id, { limit });
+    const { tickets: loaded, more } = await ticketService.listArchivedUpTo(b.id, archived.value?.length ?? 0);
     if (request === latestArchived && board.value?.id === b.id) {
       archived.value = loaded;
-      archivedMore.value = loaded.length === limit;
+      archivedMore.value = more;
       archivedError.value = null;
     }
   } catch (err) {
