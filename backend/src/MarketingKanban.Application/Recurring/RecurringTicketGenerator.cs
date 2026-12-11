@@ -17,7 +17,7 @@ namespace MarketingKanban.Application.Recurring;
 /// a unique violation and moves on.
 /// </summary>
 public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock clock, TimeProvider time,
-    IDescriptionSanitizer sanitizer, ILogger<RecurringTicketGenerator> logger)
+    IDescriptionSanitizer sanitizer, Realtime.IBoardEvents events, ILogger<RecurringTicketGenerator> logger)
 {
     /// <summary>Per template and pass: a long outage catches up over a few passes, not in one huge one.</summary>
     public const int MaxPerTemplate = 31;
@@ -44,7 +44,10 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
         {
             try
             {
-                created += await RunTemplateAsync(id, now, zone, ct);
+                var made = await RunTemplateAsync(id, now, zone, ct);
+                created += made;
+                if (made > 0) // live boards show the new tickets
+                    await events.BoardChangedAsync(await db.RecurringTasks.Where(r => r.Id == id).Select(r => r.BoardId).SingleAsync(ct), ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

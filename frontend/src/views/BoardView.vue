@@ -35,6 +35,8 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { boardService } from "@/services/boards";
 import { useBoardSearch } from "@/composables/useBoardSearch";
+import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
@@ -460,7 +462,73 @@ async function onDragEnd(event: SortableEvent) {
   }
 }
 
-// No live updates until SignalR (Phase 4): coming back to the tab shows what others changed meanwhile.
+/**
+ * Live updates (#35). A whole-board reload waits until no drag or move is under way (it would undo
+ * the drop); single cards merge at once (the lists rebuild when the move settles).
+ */
+const panel = ref<InstanceType<typeof TicketPanel> | null>(null);
+const workspace = useWorkspaceStore();
+let reloadWhenSettled = false;
+function reloadBoard() {
+  if (dragging.value || movesInFlight.value > 0) {
+    reloadWhenSettled = true;
+    return;
+  }
+  reloadWhenSettled = false;
+  void refreshBoard();
+  void loadTickets();
+  void loadLabels();
+  if (tab.value === "archived") void loadArchived();
+}
+watch([dragging, movesInFlight], () => {
+  if (reloadWhenSettled) reloadBoard();
+});
+/** Name, prefix, columns or archived state may have changed: the board itself, and the address if its prefix did. */
+async function refreshBoard() {
+  const current = board.value;
+  if (!current) return;
+  try {
+    const fresh = await boardService.get(current.id);
+    if (board.value?.id !== fresh.id) return;
+    apply(fresh);
+    if (fresh.prefix !== current.prefix) {
+      const key = route.params.ticketKey;
+      const number = typeof key === "string" ? ticketNumberFromKey(key, current.prefix) : null;
+      const ticketKey = number ? `${fresh.prefix}-${String(number).padStart(3, "0")}` : undefined;
+      void router.replace({ name: routeName.value, params: { prefix: fresh.prefix, ticketKey }, query: route.query });
+    }
+  } catch (err) {
+    const status = toApiError(err).status;
+    if (status === 403 || status === 404) lostAccess();
+  }
+}
+function lostAccess() {
+  const name = board.value?.name ?? "this board";
+  toast.error(`You no longer have access to ${name}.`);
+  void workspace.loadBoards();
+  void router.push("/");
+}
+useLiveBoard(computed(() => board.value?.id), {
+  ticketChanged(card) {
+    const shown = tickets.value.find((t) => t.id === card.id) ?? archived.value?.find((t) => t.id === card.id);
+    if (!isNotOlder(card, shown)) return;
+    upsert(card);
+    void panel.value?.remoteChanged(card);
+  },
+  ticketDeleted(ticketId) {
+    const open = tickets.value.find((t) => t.id === ticketId) ?? archived.value?.find((t) => t.id === ticketId);
+    removeTicket(ticketId);
+    if (open && openNumber.value === open.number) {
+      toast.info(`${open.key} was deleted.`);
+      closeTicket(true);
+    }
+  },
+  boardChanged: reloadBoard,
+  reconnected: reloadBoard,
+  accessLost: lostAccess,
+});
+
+// Coming back to the tab also catches up (a dropped connection, a laptop that slept).
 useEventListener(document, "visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   refreshToday();
@@ -792,6 +860,7 @@ async function onRestore() {
       </div>
 
       <TicketPanel
+        ref="panel"
         :board="board"
         :number="openNumber"
         :assignable="assignable"

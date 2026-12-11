@@ -42,6 +42,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Auto-archive: a board setting archives done tickets a chosen number of days after they're done, shown in the timeline as archived by Automation; a restored ticket gets the full number of days again. The setting shows how many tickets it would archive now (#68)
 - Search: a search box on the board (key, title and description, kept in the address) and a quick jump with Ctrl/Cmd+K across every board you can see (#33)
 - My tasks: a page in the sidebar with your open tickets on every board, grouped by due date (overdue, today, this week, later, no date), with the status changeable in place (#34)
+- Live board: changes by others (new, edited, moved and deleted tickets, columns, labels) show without a reload; an open ticket keeps what you are typing; someone removed from a board leaves it at once (#35)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

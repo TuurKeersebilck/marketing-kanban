@@ -343,6 +343,43 @@ function saveLeft() {
 }
 onBeforeUnmount(saveLeft);
 
+/**
+ * Someone else changed the open ticket (a live update, #35). Their change shows at once in every field
+ * you haven't touched; what you are typing stays. When you both changed the same field, nothing is taken
+ * here: your save then meets their version and the usual conflict handling decides (merge or reload).
+ */
+async function remoteChanged(card: Ticket) {
+  const current = ticket.value;
+  if (!current || card.id !== current.id || card.version === current.version || saving.value || busy.value) return;
+  let fresh: Ticket;
+  try {
+    fresh = await ticketService.get(current.boardId, current.id);
+  } catch {
+    return; // gone or not allowed: the board's own update says so
+  }
+  if (ticket.value !== current || saving.value || busy.value) return; // moved on meanwhile
+  const local = fieldsToSave();
+  const mine = { ...changes(current, descriptionBase.value, local), title: local.title !== current.title || draft.title !== current.title };
+  const theirs = {
+    title: fresh.title !== current.title,
+    description: fresh.description !== current.description,
+    dueDate: fresh.dueDate !== current.dueDate,
+    priority: fresh.priority !== current.priority,
+  };
+  const keys = Object.keys(theirs) as (keyof typeof theirs)[];
+  if (keys.some((k) => theirs[k] && mine[k])) return;
+  ticket.value = fresh;
+  if (theirs.title) draft.title = committedTitle.value = fresh.title;
+  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
+  if (theirs.priority) draft.priority = fresh.priority;
+  if (theirs.description) {
+    draft.description = descriptionBase.value = fresh.description;
+    editorRevision.value++;
+  }
+}
+
+defineExpose({ remoteChanged });
+
 async function reload(stale: Ticket) {
   try {
     const fresh = await ticketService.get(stale.boardId, stale.id);

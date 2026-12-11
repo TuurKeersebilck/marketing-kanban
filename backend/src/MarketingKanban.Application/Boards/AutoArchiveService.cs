@@ -19,7 +19,7 @@ public sealed record AutoArchiveDto(int? Days, int WouldArchive);
 /// not a rule builder.
 /// </summary>
 public sealed class AutoArchiveService(IAppDbContext db, IAccessService access, WorkspaceClock clock, TimeProvider time,
-    ILogger<AutoArchiveService> logger)
+    Realtime.IBoardEvents events, ILogger<AutoArchiveService> logger)
 {
     /// <param name="previewDays">Count for this many days instead of the saved setting (the form, before saving).</param>
     public async Task<AutoArchiveDto> GetAsync(Guid boardId, int? previewDays, CancellationToken ct)
@@ -50,6 +50,7 @@ public sealed class AutoArchiveService(IAppDbContext db, IAccessService access, 
         {
             var cutoff = await CutoffAsync(board.Days, ct);
             var ids = await Due(board.Id, cutoff).Select(t => t.Id).ToListAsync(ct);
+            var before = archived;
             foreach (var id in ids)
             {
                 try
@@ -65,6 +66,8 @@ public sealed class AutoArchiveService(IAppDbContext db, IAccessService access, 
                     db.ChangeTracker.Clear();
                 }
             }
+            if (archived > before)
+                await events.BoardChangedAsync(board.Id, ct); // live boards drop the archived cards
         }
         return archived;
     }
