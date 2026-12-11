@@ -74,10 +74,39 @@ export function ticketNumberFromKey(key: string, prefix: string): number | null 
   return number > 0 ? number : null;
 }
 
+/** Archived tickets come in pages (#37); a reload asks for what is shown, up to the server's maximum. */
+export const ARCHIVED_PAGE = 100;
+export const ARCHIVED_MAX_PAGE = 500;
+
 export const ticketService = {
-  /** Active tickets in board order, or the archived ones. */
-  async list(boardId: string, archived = false): Promise<Ticket[]> {
-    return (await api.get<Ticket[]>(`/boards/${boardId}/tickets`, { params: archived ? { archived: true } : {} })).data;
+  /** Active tickets in board order. */
+  async list(boardId: string): Promise<Ticket[]> {
+    return (await api.get<Ticket[]>(`/boards/${boardId}/tickets`)).data;
+  },
+  /** Archived tickets, most recently archived first: `limit` of them after `after` (the last row shown). */
+  async listArchived(boardId: string, options: { after?: Ticket; limit?: number } = {}): Promise<Ticket[]> {
+    const { after, limit = ARCHIVED_PAGE } = options;
+    const params: Record<string, string | number | boolean> = { archived: true, limit };
+    if (after?.archivedAt) {
+      params.beforeArchivedAt = after.archivedAt;
+      params.beforeNumber = after.number;
+    }
+    return (await api.get<Ticket[]>(`/boards/${boardId}/tickets`, { params })).data;
+  },
+  /**
+   * A reload of the Archived tab: the newest `count` (at least a page), in requests of at most the
+   * server's maximum. `more`: the archive may go on after them.
+   */
+  async listArchivedUpTo(boardId: string, count: number): Promise<{ tickets: Ticket[]; more: boolean }> {
+    const wanted = Math.max(ARCHIVED_PAGE, count);
+    const tickets: Ticket[] = [];
+    for (;;) {
+      const limit = Math.min(ARCHIVED_MAX_PAGE, wanted - tickets.length);
+      const page = await ticketService.listArchived(boardId, { after: tickets.at(-1), limit });
+      tickets.push(...page);
+      if (page.length < limit) return { tickets, more: false };
+      if (tickets.length >= wanted) return { tickets, more: true };
+    }
   },
   async get(boardId: string, ticketId: string): Promise<Ticket> {
     return (await api.get<Ticket>(`/boards/${boardId}/tickets/${ticketId}`)).data;

@@ -100,18 +100,49 @@ public sealed class TicketService(
             RolePermissions.Grants(workspaceRole, b.Role, Permission.TicketEdit, b.IsArchived))).ToList(), list);
     }
 
+    /// <summary>The Archived tab's page (#37): it grows for ever (auto-archive), the board doesn't.</summary>
+    public const int ArchivedPageSize = 100;
+    public const int MaxArchivedPage = 500;
+
     /// <summary>
-    /// The board's tickets: active ones in board order (column, then position), or the archived ones,
-    /// most recently archived first.
+    /// Active tickets in board order (all of them), or archived ones most recently archived first, one page:
+    /// <paramref name="limit"/> rows (default <see cref="ArchivedPageSize"/>) after the cursor
+    /// (<paramref name="beforeArchivedAt"/> and <paramref name="beforeNumber"/> of the last row shown).
+    /// Split into one query per collection: with several assignees and labels per ticket a single query
+    /// returns and sorts their product (measured: half the time on a 500-ticket board). The parts aren't
+    /// one snapshot; a change landing between them shows on the next load or live update.
     /// </summary>
-    public async Task<IReadOnlyList<TicketDto>> ListAsync(Guid boardId, bool archived, CancellationToken ct)
+    public async Task<IReadOnlyList<TicketDto>> ListAsync(Guid boardId, bool archived, CancellationToken ct,
+        DateTimeOffset? beforeArchivedAt = null, int? beforeNumber = null, int? limit = null)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
         var tickets = db.Tickets.AsNoTracking().Where(t => t.BoardId == boardId && t.IsArchived == archived);
-        tickets = archived
-            ? tickets.OrderByDescending(t => t.ArchivedAt).ThenByDescending(t => t.Number)
-            : tickets.OrderBy(t => t.Column.Position).ThenBy(t => t.Position).ThenBy(t => t.Number);
-        return await Project(tickets, withDescription: false).ToListAsync(ct);
+        if (archived)
+        {
+            ValidatePage(beforeArchivedAt, beforeNumber, limit);
+            if (beforeArchivedAt is { } at && beforeNumber is { } number)
+                tickets = tickets.Where(t => t.ArchivedAt < at || (t.ArchivedAt == at && t.Number < number));
+            tickets = tickets.OrderByDescending(t => t.ArchivedAt).ThenByDescending(t => t.Number).Take(limit ?? ArchivedPageSize);
+        }
+        else
+        {
+            if (beforeArchivedAt is not null || beforeNumber is not null || limit is not null)
+                throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                    new Dictionary<string, string[]> { ["archived"] = ["Only archived tickets come in pages; the board list is always whole."] });
+            tickets = tickets.OrderBy(t => t.Column.Position).ThenBy(t => t.Position).ThenBy(t => t.Number);
+        }
+        return await Project(tickets, withDescription: false).AsSplitQuery().ToListAsync(ct);
+    }
+
+    private static void ValidatePage(DateTimeOffset? beforeArchivedAt, int? beforeNumber, int? limit)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (limit is < 1 or > MaxArchivedPage)
+            errors["limit"] = [$"Between 1 and {MaxArchivedPage}."];
+        if (beforeArchivedAt.HasValue != beforeNumber.HasValue)
+            errors["before"] = ["Give both beforeArchivedAt and beforeNumber, or neither."];
+        if (errors.Count > 0)
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.", errors);
     }
 
     public async Task<TicketDto> GetAsync(Guid boardId, Guid ticketId, CancellationToken ct)

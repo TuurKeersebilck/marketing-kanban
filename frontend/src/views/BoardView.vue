@@ -37,7 +37,7 @@ import { boardService } from "@/services/boards";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
+import { ARCHIVED_PAGE, ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
@@ -346,22 +346,49 @@ const archivedTime = (t: Ticket) => (t.archivedAt ? Date.parse(t.archivedAt) : 0
 const archivedOrder = (a: Ticket, b: Ticket) => archivedTime(b) - archivedTime(a) || b.number - a.number;
 /** Moved by every request and every local change: an answer from before either is dropped. */
 let latestArchived = 0;
+/** The last page came back full: there may be older ones (#37: the list grows for ever, so it comes in pages). */
+const archivedMore = ref(false);
+const loadingMoreArchived = ref(false);
+/** Loads the list again, as many rows as are shown (at least a page), so a reload doesn't fold it back. */
 async function loadArchived() {
   const b = board.value;
   if (!b) return;
   const request = ++latestArchived;
   try {
-    const loaded = await ticketService.list(b.id, true);
+    const { tickets: loaded, more } = await ticketService.listArchivedUpTo(b.id, archived.value?.length ?? 0);
     if (request === latestArchived && board.value?.id === b.id) {
       archived.value = loaded;
+      archivedMore.value = more;
       archivedError.value = null;
     }
   } catch (err) {
     if (request === latestArchived && board.value?.id === b.id) archivedError.value = toApiError(err).message;
   }
 }
+/** The next page after the last row shown. */
+async function loadMoreArchived() {
+  const b = board.value;
+  const last = archived.value?.at(-1);
+  if (!b || !last || loadingMoreArchived.value) return;
+  const request = ++latestArchived;
+  loadingMoreArchived.value = true;
+  try {
+    const page = await ticketService.listArchived(b.id, { after: last });
+    if (request === latestArchived && board.value?.id === b.id && archived.value) {
+      const known = new Set(archived.value.map((t) => t.id));
+      archived.value = [...archived.value, ...page.filter((t) => !known.has(t.id))];
+      archivedMore.value = page.length === ARCHIVED_PAGE;
+      archivedError.value = null;
+    }
+  } catch (err) {
+    if (request === latestArchived && board.value?.id === b.id) archivedError.value = toApiError(err).message;
+  } finally {
+    loadingMoreArchived.value = false;
+  }
+}
 watch(() => board.value?.id, () => {
   archived.value = null;
+  archivedMore.value = false;
   archivedError.value = null;
 }); // a board switch drops the old list; the watcher below loads the new one
 watch([tab, () => board.value?.id], () => {
@@ -709,6 +736,17 @@ async function onRestore() {
             <p v-else class="py-6 text-center text-sm text-muted-foreground" data-testid="archived-empty">
               No archived tickets. Archiving a ticket hides it from the board; it shows here and can be restored.
             </p>
+            <Button
+              v-if="archived.length && archivedMore"
+              variant="outline"
+              class="self-center"
+              :disabled="loadingMoreArchived"
+              data-testid="archived-more"
+              @click="loadMoreArchived"
+            >
+              <Loader2 v-if="loadingMoreArchived" class="size-4 animate-spin" />
+              Show older
+            </Button>
           </template>
         </div>
         <AlertDialog v-model:open="confirmDeleteOpen">
