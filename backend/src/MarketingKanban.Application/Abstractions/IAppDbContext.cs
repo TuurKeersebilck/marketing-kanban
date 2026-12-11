@@ -31,9 +31,13 @@ public interface IAppDbContext
     DbSet<TicketWatcher> TicketWatchers { get; }
     DbSet<NotificationDefault> NotificationDefaults { get; }
     DbSet<UserNotificationPreference> UserNotificationPreferences { get; }
+    DbSet<PendingNotification> PendingNotifications { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
+
+    /// <summary>For batch workers: forget what a failed step left tracked, so the next step's save doesn't carry it.</summary>
+    ChangeTracker ChangeTracker { get; }
 
     /// <summary>For explicit transactions, when an atomic claim (ExecuteUpdate) and tracked changes must commit together.</summary>
     DatabaseFacade Database { get; }

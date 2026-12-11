@@ -37,6 +37,9 @@ public static class DependencyInjection
         // Off in tests (they run passes themselves) and anywhere a second instance must not send.
         if (configuration.GetValue("EMAIL_WORKER_ENABLED", true))
             services.AddHostedService<EmailOutboxWorker>();
+        // Off in tests (they run passes themselves); one instance only, like the outbox.
+        if (configuration.GetValue("NOTIFICATION_WORKER_ENABLED", true))
+            services.AddHostedService<NotificationDigestWorker>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AppDbContext>("database");

@@ -33,6 +33,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TicketWatcher> TicketWatchers => Set<TicketWatcher>();
     public DbSet<NotificationDefault> NotificationDefaults => Set<NotificationDefault>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
+    public DbSet<PendingNotification> PendingNotifications => Set<PendingNotification>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
