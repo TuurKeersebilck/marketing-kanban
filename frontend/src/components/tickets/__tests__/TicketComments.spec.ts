@@ -127,6 +127,36 @@ describe("TicketComments", () => {
     wrapper.unmount();
   });
 
+  it("says why the server refused the text", async () => {
+    vi.mocked(commentService.add).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 400, data: { code: "VALIDATION_FAILED", message: "Some fields are invalid.", errors: { body: ["This comment is too long."] } } },
+    });
+    const wrapper = await mountComments();
+
+    await type(wrapper, "comment-editor", "<p>Long</p>");
+    await wrapper.find("[data-testid=comment-post]").trigger("click");
+    await flushPromises();
+
+    expect(error).toHaveBeenCalledWith("This comment is too long.");
+    wrapper.unmount();
+  });
+
+  it("closes an open edit when the ticket is archived meanwhile", async () => {
+    vi.mocked(commentService.list).mockResolvedValue([comment()]);
+    const wrapper = await mountComments();
+    await wrapper.find("[data-testid=comment-edit]").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=comment-edit-editor]").exists()).toBe(true);
+
+    vi.mocked(commentService.list).mockResolvedValue([comment({ canEdit: false, canDelete: false })]);
+    await wrapper.setProps({ canComment: false });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid=comment-edit-editor]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("edits in place", async () => {
     vi.mocked(commentService.list).mockResolvedValue([comment()]);
     vi.mocked(commentService.edit).mockResolvedValue(comment({ body: "<p>Changed</p>", editedAt: "2026-12-11T10:00:00Z" }));

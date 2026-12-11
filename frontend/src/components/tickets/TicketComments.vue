@@ -56,6 +56,7 @@ watch(() => [props.boardId, props.ticketId, props.canComment], (now, before) => 
     draft.value = null;
     editing.value = null;
   }
+  if (!now[2]) editing.value = null; // archived meanwhile: nothing can be saved any more
   void load(); // archived or restored: the edit and delete flags changed too
 }, { immediate: true });
 
@@ -63,6 +64,12 @@ defineExpose({ reload: load });
 
 const composer = ref<{ clear: () => void } | null>(null);
 const posting = ref(false);
+
+/** The field's own reason when the server gives one ("This comment is too long."), not "Some fields are invalid." */
+function message(err: unknown) {
+  const error = toApiError(err);
+  return error.fieldErrors.body?.[0] ?? error.message;
+}
 
 const tooLong = (html: string | null) => (html?.length ?? 0) > COMMENT_MAX_BODY;
 
@@ -78,7 +85,7 @@ async function post() {
     composer.value?.clear();
     draft.value = null;
   } catch (err) {
-    toast.error(toApiError(err).message);
+    toast.error(message(err));
   } finally {
     posting.value = false;
   }
@@ -106,7 +113,7 @@ async function saveEdit(comment: Comment) {
     editing.value = null;
   } catch (err) {
     const error = toApiError(err);
-    toast.error(error.message);
+    toast.error(message(err));
     if (error.status === 404) {
       comments.value = comments.value.filter((c) => c.id !== comment.id);
       editing.value = null;
