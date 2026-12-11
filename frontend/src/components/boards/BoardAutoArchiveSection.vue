@@ -19,14 +19,14 @@ const mode = ref<"off" | "on">("off");
 const days = ref("30");
 const preview = ref<number | null>(null);
 
-const { execute: fetch, loading, error: loadError } = useApiCall((id: string) => boardService.getAutoArchive(id));
+const { execute: loadSaved, loading, error: loadError } = useApiCall((id: string) => boardService.getAutoArchive(id));
 const { execute: save, loading: saving } = useApiCall(
   (id: string, d: number | null) => boardService.setAutoArchive(id, d),
   { errorToast: true },
 );
 
 async function load() {
-  const result = await fetch(props.boardId);
+  const result = await loadSaved(props.boardId);
   if (!result) return;
   saved.value = result;
   mode.value = result.days === null ? "off" : "on";
@@ -50,7 +50,7 @@ let asked = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(wanted, (value) => {
   clearTimeout(timer);
-  asked++;
+  const ticket = ++asked; // an answer still on its way for an older value no longer counts
   if (saved.value && value === saved.value.days) {
     preview.value = saved.value.wouldArchive; // the saved value: its count came with it
     return;
@@ -59,7 +59,6 @@ watch(wanted, (value) => {
     preview.value = mode.value === "off" ? 0 : null;
     return;
   }
-  const ticket = ++asked;
   preview.value = null; // no old count while the new one loads
   timer = setTimeout(async () => {
     try {

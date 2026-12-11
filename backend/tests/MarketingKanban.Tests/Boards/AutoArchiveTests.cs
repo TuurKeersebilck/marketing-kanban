@@ -206,5 +206,9 @@ public class AutoArchiveTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         At(20, 9);
         Assert.Equal(0, await Run());
         Assert.False(Archived(id));
+        // Read-only while archived: the setting can't be changed, not even by a Workspace Admin.
+        var admin = await TestUsers.AddAsync(NewContext(), "admin@example.test", WorkspaceRole.Admin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SetDaysAsync(_board, 30)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SetDaysAsync(_board, 30, admin)).StatusCode);
     }
 }

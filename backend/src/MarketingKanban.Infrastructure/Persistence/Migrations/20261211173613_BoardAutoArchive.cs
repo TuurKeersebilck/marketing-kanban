@@ -22,6 +22,14 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                 table: "Boards",
                 type: "integer",
                 nullable: true);
+
+            // Tickets restored before this column existed: their latest restore, so auto-archive gives them
+            // the full days too instead of re-archiving them at once on a long-ago CompletedAt.
+            migrationBuilder.Sql("""
+                UPDATE "Tickets" t SET "RestoredAt" = r.at
+                FROM (SELECT "TicketId", max("CreatedAt") AS at FROM "TicketActivity" WHERE "Type" = 'Restored' GROUP BY "TicketId") r
+                WHERE r."TicketId" = t."Id" AND NOT t."IsArchived";
+                """);
         }
 
         /// <inheritdoc />
