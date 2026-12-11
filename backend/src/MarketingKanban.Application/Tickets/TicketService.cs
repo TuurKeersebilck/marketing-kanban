@@ -62,14 +62,14 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         return await ReadAsync(boardId, ticketId, ct);
     }
 
-    /// <summary>Newest first.</summary>
+    /// <summary>Newest first; rows of one edit in the order they were written (title, due date, priority).</summary>
     public async Task<IReadOnlyList<TicketActivityDto>> ActivityAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
         if (!await db.Tickets.AnyAsync(t => t.Id == ticketId && t.BoardId == boardId, ct))
             throw NotFound();
         return await db.TicketActivity.AsNoTracking().Where(a => a.TicketId == ticketId)
-            .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
+            .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Step)
             .Select(a => new TicketActivityDto(a.Id, a.Type, new UserRefDto(a.ActorId, a.Actor.DisplayName),
                 a.OldValue, a.NewValue, a.CreatedAt))
             .ToListAsync(ct);
@@ -108,7 +108,7 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             CreatedById = currentUser.UserId!.Value, CreatedAt = now, UpdatedAt = now,
         };
         db.Tickets.Add(ticket);
-        Log(ticket, TicketActivityType.Created, null, title, now);
+        Log(ticket.Id, TicketActivityType.Created, null, title, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await ReadAsync(boardId, ticket.Id, ct);
@@ -135,11 +135,11 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
 
         var now = time.GetUtcNow();
         if (ticket.Title != title)
-            Log(ticket, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
+            Log(ticket.Id, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
         if (ticket.DueDate != dueDate)
-            Log(ticket, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
+            Log(ticket.Id, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
         if (ticket.Priority != priority)
-            Log(ticket, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
+            Log(ticket.Id, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
 
         if (db.Entry(ticket).State == EntityState.Modified)
         {
@@ -148,9 +148,14 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             {
                 await db.SaveChangesAsync(ct);
             }
-            catch (DbUpdateConcurrencyException)
+            catch (DbUpdateException e)
             {
-                throw Changed();
+                // Deleted meanwhile: the UPDATE found nothing, or the activity rows lost their ticket (FK).
+                if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
+                    throw NotFound();
+                if (e is DbUpdateConcurrencyException)
+                    throw Changed();
+                throw;
             }
         }
         return await ReadAsync(boardId, ticketId, ct);
@@ -158,7 +163,9 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
 
     /// <summary>
     /// Archive hides the ticket from the board and backlog; restore puts it back at the bottom of its
-    /// column. Doing what is already done is a no-op. Not a content edit, so no version check.
+    /// column. Doing what is already done is a no-op. Not a content edit, so no version check: one
+    /// statement without the xmin condition, so an edit saved at the same moment doesn't make it fail.
+    /// The state is re-checked in the statement, so two archives at once log one Archived.
     /// </summary>
     public async Task<TicketDto> SetArchivedAsync(Guid boardId, Guid ticketId, bool archived, CancellationToken ct)
     {
@@ -166,16 +173,20 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!archived)
             await LockBoardAsync(boardId, ct); // the bottom of the column can't move while we compute it
-        var ticket = await FindAsync(boardId, ticketId, ct);
+        var ticket = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => new { t.ColumnId, t.IsArchived, t.Position }).SingleOrDefaultAsync(ct) ?? throw NotFound();
         if (ticket.IsArchived != archived)
         {
             var now = time.GetUtcNow();
-            if (!archived)
-                ticket.Position = await BottomOfAsync(ticket.ColumnId, ticket.Id, ct);
-            ticket.IsArchived = archived;
-            ticket.UpdatedAt = now;
-            Log(ticket, archived ? TicketActivityType.Archived : TicketActivityType.Restored, null, null, now);
-            await db.SaveChangesAsync(ct);
+            var position = archived ? ticket.Position : await BottomOfAsync(ticket.ColumnId, ticketId, ct);
+            var changed = await db.Tickets.Where(t => t.Id == ticketId && t.IsArchived != archived)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsArchived, archived)
+                    .SetProperty(t => t.Position, position).SetProperty(t => t.UpdatedAt, now), ct);
+            if (changed == 1)
+            {
+                Log(ticketId, archived ? TicketActivityType.Archived : TicketActivityType.Restored, null, null, now);
+                await db.SaveChangesAsync(ct);
+            }
         }
         await tx.CommitAsync(ct);
         return await ReadAsync(boardId, ticketId, ct);
@@ -189,8 +200,10 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketDelete, boardId, ct);
-        db.Tickets.Remove(await FindAsync(boardId, ticketId, ct));
-        await db.SaveChangesAsync(ct);
+        // One statement without the xmin condition: an edit saved at the same moment can't make it fail,
+        // and of two deletes at once the second finds nothing (404). Activity goes by the FK cascade.
+        if (await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
+            throw NotFound();
     }
 
     private IQueryable<TicketDto> Project(IQueryable<Ticket> tickets) =>
@@ -218,10 +231,13 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     private Task LockBoardAsync(Guid boardId, CancellationToken ct) =>
         db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
 
-    private void Log(Ticket ticket, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now) =>
+    /// <summary>Numbers the rows of one change: EF doesn't insert them in the order they were added.</summary>
+    private int _step;
+
+    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now) =>
         db.TicketActivity.Add(new TicketActivity
         {
-            Id = Guid.NewGuid(), TicketId = ticket.Id, ActorId = currentUser.UserId!.Value, Type = type,
+            Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
             OldValue = oldValue, NewValue = newValue, CreatedAt = now,
         });
 

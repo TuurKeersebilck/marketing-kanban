@@ -146,12 +146,13 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         {
             var now = time.GetUtcNow();
             await db.Tickets.Where(t => t.ColumnId == columnId && t.CompletedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedAt, now), ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedAt, now).SetProperty(t => t.UpdatedAt, now), ct);
         }
         else if (from == ColumnCategory.Done && to != ColumnCategory.Done)
         {
+            var now = time.GetUtcNow();
             await db.Tickets.Where(t => t.ColumnId == columnId)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedAt, (DateTimeOffset?)null), ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedAt, (DateTimeOffset?)null).SetProperty(t => t.UpdatedAt, now), ct);
         }
     }
 

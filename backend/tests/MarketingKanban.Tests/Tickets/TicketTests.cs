@@ -73,7 +73,7 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     private static uint Version(JsonElement t) => t.GetProperty("version").GetUInt32();
 
     private async Task<List<(TicketActivityType Type, string? Old, string? New)>> ActivityOf(Guid ticketId) =>
-        (await NewContext().TicketActivity.Where(a => a.TicketId == ticketId).OrderBy(a => a.CreatedAt).ThenBy(a => a.Type)
+        (await NewContext().TicketActivity.Where(a => a.TicketId == ticketId).OrderBy(a => a.CreatedAt).ThenBy(a => a.Step)
             .Select(a => new { a.Type, a.OldValue, a.NewValue }).ToListAsync())
         .Select(a => (a.Type, a.OldValue, a.NewValue)).ToList();
 
@@ -176,11 +176,10 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
         Assert.Equal(
             [
-                // Rows of one edit share a timestamp; ActivityOf breaks ties by the stored type name.
                 (TicketActivityType.Created, null, "Draft"),
+                (TicketActivityType.TitleChanged, "Draft", "Final"),
                 (TicketActivityType.DueDateChanged, null, "2027-02-01"),
                 (TicketActivityType.PriorityChanged, null, "Urgent"),
-                (TicketActivityType.TitleChanged, "Draft", "Final"),
                 (TicketActivityType.DueDateChanged, "2027-02-01", null),
                 (TicketActivityType.PriorityChanged, "Urgent", null),
             ],
@@ -217,6 +216,60 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
             Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], responses.Select(r => r.StatusCode).Order());
             Assert.Equal(2, (await ActivityOf(Id(created))).Count); // created + one title change
         }
+    }
+
+    [Fact]
+    public async Task The_activity_endpoint_lists_newest_first_in_written_order()
+    {
+        var (member, board) = await BoardWithMemberAsync();
+        var created = await CreateOk(As(member), board, title: "Draft");
+        await Update(As(member), board, Id(created), "Final", "2027-02-01", "Urgent", Version(created));
+
+        var activity = await Json(await As(member).GetAsync($"/api/boards/{board.Id}/tickets/{Id(created)}/activity"));
+
+        Assert.Equal(["PriorityChanged", "DueDateChanged", "TitleChanged", "Created"],
+            activity.EnumerateArray().Select(a => a.GetProperty("type").GetString()));
+        Assert.Equal(member.Id, activity[0].GetProperty("actor").GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task Archive_restore_and_delete_racing_an_edit_never_fail_with_500()
+    {
+        var (member, board) = await BoardWithMemberAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var t = await CreateOk(As(member), board);
+            var url = $"/api/boards/{board.Id}/tickets/{Id(t)}";
+
+            var archiveVsEdit = await Task.WhenAll(
+                As(member).PostAsync(url + "/archive", null),
+                Update(As(member), board, Id(t), $"Edit {round}", null, null, Version(t)));
+            var twoArchives = await Task.WhenAll(As(member).PostAsync(url + "/restore", null), As(member).PostAsync(url + "/restore", null));
+            var deleteVsEdit = await Task.WhenAll(
+                As(member).DeleteAsync(url),
+                As(member).DeleteAsync(url),
+                Update(As(member), board, Id(t), "Late", null, null, Version(await Json(twoArchives[0]))));
+
+            Assert.Equal(HttpStatusCode.OK, archiveVsEdit[0].StatusCode);
+            Assert.Contains(archiveVsEdit[1].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
+            Assert.All(twoArchives, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+            Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NotFound], deleteVsEdit.Take(2).Select(r => r.StatusCode).Order());
+            Assert.Contains(deleteVsEdit[2].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict, HttpStatusCode.NotFound });
+            Assert.False(await NewContext().Tickets.AnyAsync(x => x.Id == Id(t)));
+        }
+    }
+
+    [Fact]
+    public async Task Two_restores_at_once_log_one_restore()
+    {
+        var (member, board) = await BoardWithMemberAsync();
+        var t = await CreateOk(As(member), board);
+        var url = $"/api/boards/{board.Id}/tickets/{Id(t)}";
+        await As(member).PostAsync(url + "/archive", null);
+
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => As(member).PostAsync(url + "/restore", null)));
+
+        Assert.Equal(1, (await ActivityOf(Id(t))).Count(a => a.Type == TicketActivityType.Restored));
     }
 
     [Fact]

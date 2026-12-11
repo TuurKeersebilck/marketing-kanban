@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MarketingKanban.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261211073153_Tickets")]
+    [Migration("20261211074935_Tickets")]
     partial class Tickets
     {
         /// <inheritdoc />
@@ -360,6 +360,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("OldValue")
                         .HasColumnType("text");
+
+                    b.Property<int>("Step")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("TicketId")
                         .HasColumnType("uuid");

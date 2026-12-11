@@ -358,6 +358,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<string>("OldValue")
                         .HasColumnType("text");
 
+                    b.Property<int>("Step")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("TicketId")
                         .HasColumnType("uuid");
 

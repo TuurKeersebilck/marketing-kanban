@@ -21,6 +21,10 @@ public enum TicketActivityType
 public class TicketActivity
 {
     public Guid Id { get; set; }
+
+    /// <summary>Order within one change, whose rows share <see cref="CreatedAt"/> (title, then due date, then priority).</summary>
+    public int Step { get; set; }
+
     public Guid TicketId { get; set; }
     public Guid ActorId { get; set; }
     public TicketActivityType Type { get; set; }

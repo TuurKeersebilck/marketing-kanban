@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using MarketingKanban.Api.Contracts;
 using MarketingKanban.Domain.Exceptions;
@@ -68,6 +69,10 @@ public sealed class ExceptionHandlingMiddleware(
         ForbiddenException e => (StatusCodes.Status403Forbidden, new ErrorResponse(e.Code, e.Message)),
         UnauthorizedException e => (StatusCodes.Status401Unauthorized, new ErrorResponse(e.Code, e.Message)),
         TooManyRequestsException e => (StatusCodes.Status429TooManyRequests, new ErrorResponse(e.Code, e.Message)),
+        // Safety net: a save that lost a race on a concurrency token (ticket xmin). Services that expect
+        // it map it to their own code (TICKET_CHANGED); anything else is still a conflict, not a 500.
+        DbUpdateConcurrencyException => (StatusCodes.Status409Conflict,
+            new ErrorResponse("CONCURRENT_CHANGE", "Someone else changed this at the same moment. Reload and try again.")),
         BadHttpRequestException e => (e.StatusCode, new ErrorResponse("BAD_REQUEST", "The request could not be read.")),
         _ => (StatusCodes.Status500InternalServerError,
             new ErrorResponse(InternalErrorCode, "An unexpected error occurred.")),
