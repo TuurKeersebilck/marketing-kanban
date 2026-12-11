@@ -59,7 +59,12 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         return await ReadAsync(board.Id, ct);
     }
 
-    /// <summary>Rename, and (Workspace Admins) change the prefix while no ticket key with it exists yet.</summary>
+    /// <summary>
+    /// Rename, and (Workspace Admins) change the prefix while no ticket key with it exists yet. Without
+    /// BoardChangePrefix the sent prefix is ignored and the stored one kept: such callers can't edit it in the
+    /// UI, so a different value is a stale page (a Workspace Admin changed it meanwhile), and their rename
+    /// must still save. It also means they never get an answer that depends on other boards' prefixes.
+    /// </summary>
     public async Task<BoardDto> UpdateAsync(Guid boardId, string name, string prefix, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
@@ -67,14 +72,15 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         var current = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
             .Select(b => new { b.Prefix, b.TicketCounter }).SingleAsync(ct);
 
+        if (prefix != current.Prefix && !await access.HasAsync(Permission.BoardChangePrefix, boardId, ct))
+            prefix = current.Prefix;
+
         if (prefix == current.Prefix)
         {
             await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, name), ct);
         }
         else
         {
-            // Before any lock or uniqueness check, so who lacks it learns nothing about other boards' prefixes.
-            await access.RequireAsync(Permission.BoardChangePrefix, boardId, ct);
             if (current.TicketCounter > 0)
                 throw PrefixLocked();
             await EnsurePrefixFreeAsync(prefix, boardId, ct);
