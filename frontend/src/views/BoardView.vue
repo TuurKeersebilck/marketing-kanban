@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
+import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
@@ -13,6 +14,16 @@ import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useBoard } from "@/composables/useBoard";
@@ -36,8 +47,11 @@ const prefix = computed(() => String(route.params.prefix ?? ""));
 const { board, loading, notFound, error, load, apply, can, title } = useBoard(prefix);
 usePageTitle(title);
 
-/** Two tabs on one view: the board shows every column except the Backlog, the Backlog tab only that one. */
-const tab = computed(() => (route.name === "board-backlog" ? "backlog" : "board"));
+/**
+ * Three tabs on one view: the board shows every column except the Backlog, the Backlog tab only that
+ * one, Archived the archived tickets (business-rules#Tickets).
+ */
+const tab = computed(() => (route.name === "board-backlog" ? "backlog" : route.name === "board-archived" ? "archived" : "board"));
 const boardColumns = computed(() => board.value?.columns.filter((c) => c.category !== "Backlog") ?? []);
 const backlogColumn = computed(() => board.value?.columns.find((c) => c.category === "Backlog") ?? null);
 const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers"));
@@ -188,7 +202,9 @@ const visible = computed(() => (filterCount.value ? tickets.value.filter(matches
 /** Hidden by the filters on this tab, while the tab has tickets: say so instead of "empty". */
 const tabTickets = (list: Ticket[]) =>
   list.filter((t) => (tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId)));
-const filtersHideAll = computed(() => filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length);
+const filtersHideAll = computed(
+  () => tab.value !== "archived" && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
+);
 
 const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
 /** With an assignee filter on, only the chosen people's lanes: a shared ticket doesn't bring the others'. */
@@ -267,11 +283,89 @@ function boardOrder(a: Ticket, b: Ticket) {
 function upsert(ticket: Ticket) {
   const others = tickets.value.filter((t) => t.id !== ticket.id);
   tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
+  if (archived.value) {
+    const rest = archived.value.filter((t) => t.id !== ticket.id);
+    archived.value = ticket.isArchived ? [ticket, ...rest].sort(archivedOrder) : rest;
+  }
   rebuild();
 }
 function removeTicket(id: string) {
   tickets.value = tickets.value.filter((t) => t.id !== id);
+  if (archived.value) archived.value = archived.value.filter((t) => t.id !== id);
   rebuild();
+}
+
+/**
+ * The Archived tab: loaded when it is first shown and again when the tab comes back into view; kept in
+ * step with archive, restore and delete from the panel meanwhile. Most recently archived first, as the
+ * server sends it.
+ */
+const archived = ref<Ticket[] | null>(null);
+const archivedError = ref<string | null>(null);
+const archivedOrder = (a: Ticket, b: Ticket) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number;
+let latestArchived = 0;
+async function loadArchived() {
+  const b = board.value;
+  if (!b) return;
+  const request = ++latestArchived;
+  try {
+    const loaded = await ticketService.list(b.id, true);
+    if (request === latestArchived && board.value?.id === b.id) {
+      archived.value = loaded;
+      archivedError.value = null;
+    }
+  } catch (err) {
+    if (request === latestArchived) archivedError.value = toApiError(err).message;
+  }
+}
+watch(() => board.value?.id, () => {
+  archived.value = null;
+  archivedError.value = null;
+}); // a board switch drops the old list; the watcher below loads the new one
+watch([tab, () => board.value?.id], () => {
+  if (tab.value === "archived" && board.value) void loadArchived();
+}, { immediate: true });
+const columnName = (columnId: string) => board.value?.columns.find((c) => c.id === columnId)?.name ?? "";
+
+/** Ids with a restore or delete running, for the row's spinner. */
+const archivedBusy = ref(new Set<string>());
+async function restoreArchived(ticket: Ticket) {
+  const b = board.value;
+  if (!b || archivedBusy.value.has(ticket.id)) return;
+  archivedBusy.value.add(ticket.id);
+  try {
+    const restored = await ticketService.restore(b.id, ticket.id);
+    if (board.value?.id !== b.id) return;
+    upsert(restored);
+    toast.success(`${restored.key} restored to ${columnName(restored.columnId) || "the board"}`);
+  } catch (err) {
+    toast.error(toApiError(err).message);
+    void loadArchived(); // restored or deleted by someone else meanwhile
+  } finally {
+    archivedBusy.value.delete(ticket.id);
+  }
+}
+/** Kept apart from the dialog's open flag: AlertDialogAction closes the dialog before its click runs. */
+const deleting = ref<Ticket | null>(null);
+const confirmDeleteOpen = ref(false);
+function askDelete(ticket: Ticket) {
+  deleting.value = ticket;
+  confirmDeleteOpen.value = true;
+}
+async function deleteArchived() {
+  const b = board.value, ticket = deleting.value;
+  if (!b || !ticket || archivedBusy.value.has(ticket.id)) return;
+  archivedBusy.value.add(ticket.id);
+  try {
+    await ticketService.remove(b.id, ticket.id);
+    removeTicket(ticket.id);
+    toast.success(`${ticket.key} deleted`);
+  } catch (err) {
+    toast.error(toApiError(err).message);
+    void loadArchived();
+  } finally {
+    archivedBusy.value.delete(ticket.id);
+  }
 }
 
 const canMove = computed(() => can("TicketEdit"));
@@ -330,6 +424,7 @@ async function onDragEnd(event: SortableEvent) {
 useEventListener(document, "visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   refreshToday();
+  if (tab.value === "archived") void loadArchived();
   void loadLabels(); // labels may have changed in Board settings meanwhile
   if (!dragging.value && movesInFlight.value === 0) void loadTickets();
 });
@@ -338,7 +433,7 @@ const openNumber = computed(() => {
   const key = route.params.ticketKey;
   return board.value && typeof key === "string" && key ? ticketNumberFromKey(key, board.value.prefix) : null;
 });
-const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : "board"));
+const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : tab.value === "archived" ? "board-archived" : "board"));
 function openTicket(ticket: Ticket) {
   void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
 }
@@ -418,7 +513,11 @@ async function onRestore() {
 
       <nav class="flex items-end gap-1 border-b px-4 pt-3 sm:px-6" aria-label="Board views">
         <RouterLink
-          v-for="t in [{ id: 'board', label: 'Board', to: `/b/${board.prefix}` }, { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` }]"
+          v-for="t in [
+            { id: 'board', label: 'Board', to: `/b/${board.prefix}` },
+            { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` },
+            { id: 'archived', label: 'Archived', to: `/b/${board.prefix}/archived` },
+          ]"
           :key="t.id"
           :to="{ path: t.to, query: filtersToQuery(filters) }"
           :class="[
@@ -449,7 +548,7 @@ async function onRestore() {
         </div>
       </nav>
 
-      <BoardFilterBar :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <BoardFilterBar v-if="tab !== 'archived'" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
       <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
         No tickets match these filters.
         <button class="underline" @click="setFilters({ assignee: [], label: [], priority: [], due: [] })">Clear them</button>
@@ -458,7 +557,55 @@ async function onRestore() {
         {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
       </p>
 
-      <div v-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
+      <div v-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
+        <div class="mx-auto flex max-w-3xl flex-col gap-2">
+          <p v-if="archivedError" class="text-sm text-destructive" data-testid="archived-error">
+            {{ archivedError }} <button class="underline" @click="loadArchived">Try again</button>
+          </p>
+          <LoadingState v-else-if="!archived" />
+          <template v-else>
+            <ul v-if="archived.length" class="flex flex-col gap-2">
+              <li v-for="ticket in archived" :key="ticket.id">
+                <ArchivedRow
+                  :ticket="ticket"
+                  :column-name="columnName(ticket.columnId)"
+                  :can-restore="can('TicketEdit')"
+                  :can-delete="can('TicketDelete')"
+                  :busy="archivedBusy.has(ticket.id)"
+                  @open="openTicket(ticket)"
+                  @restore="restoreArchived(ticket)"
+                  @delete="askDelete(ticket)"
+                />
+              </li>
+            </ul>
+            <p v-else class="py-6 text-center text-sm text-muted-foreground" data-testid="archived-empty">
+              No archived tickets. Archiving a ticket hides it from the board; it shows here and can be restored.
+            </p>
+          </template>
+        </div>
+        <AlertDialog v-model:open="confirmDeleteOpen">
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {{ deleting?.key }}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                The ticket, its history and its attachments are removed for good. Restore it instead to bring it back.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                class="bg-destructive text-white hover:bg-destructive/90"
+                data-testid="confirm-delete-archived"
+                @click="deleteArchived"
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+
+      <div v-else-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
         <div v-if="backlogColumn" class="mx-auto flex max-w-3xl flex-col gap-2">
           <VueDraggable
             v-if="lists[listKey(ALL, backlogColumn.id)]"
