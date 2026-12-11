@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowRight, GripVertical, Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
+import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import TicketDueDate from "@/components/tickets/TicketDueDate.vue";
 import TicketPriorityIcon from "@/components/tickets/TicketPriorityIcon.vue";
 import type { Ticket } from "@/services/tickets";
@@ -29,6 +30,7 @@ defineEmits<{ open: []; moveToBoard: [] }>();
       <span class="min-w-0 flex-1 truncate">{{ ticket.title }}</span>
       <TicketDueDate :due-date="ticket.dueDate" :time-zone="timeZone" />
       <TicketPriorityIcon :priority="ticket.priority" />
+      <AssigneeAvatars :assignees="ticket.assignees" />
     </button>
     <Button
       v-if="canMove"

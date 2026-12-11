@@ -21,8 +21,13 @@ public sealed record UpdateTicketRequest(
     TicketPriority? Priority,
     [Required] uint? Version);
 
-/// <summary>BeforeId: the ticket that ends up directly above; AfterId: directly below. Both null: an empty column.</summary>
-public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId, Guid? AfterId);
+/// <summary>
+/// BeforeId: the ticket that ends up directly above; AfterId: directly below. Both null: an empty column.
+/// Lane: only on the board grouped by assignee, the lane left and the lane dropped in (null = Unassigned).
+/// </summary>
+public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId, Guid? AfterId, LaneChange? Lane = null);
+
+public sealed record AssignRequest([Required] Guid? UserId);
 
 [Route("api/boards/{boardId:guid}/tickets")]
 public sealed class TicketsController(TicketService tickets) : ApiControllerBase
@@ -64,7 +69,23 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [HttpPost("{ticketId:guid}/move")]
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Move(Guid boardId, Guid ticketId, MoveTicketRequest request, CancellationToken ct) =>
-        tickets.MoveAsync(boardId, ticketId, request.ColumnId!.Value, request.BeforeId, request.AfterId, ct);
+        tickets.MoveAsync(boardId, ticketId, request.ColumnId!.Value, request.BeforeId, request.AfterId, ct, request.Lane);
+
+    /// <summary>Board members and Workspace Admins, enabled ones only: who the pickers offer.</summary>
+    [HttpGet("~/api/boards/{boardId:guid}/assignable-users")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<IReadOnlyList<UserRefDto>> Assignable(Guid boardId, CancellationToken ct) =>
+        tickets.AssignableAsync(boardId, ct);
+
+    [HttpPost("{ticketId:guid}/assignees")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Assign(Guid boardId, Guid ticketId, AssignRequest request, CancellationToken ct) =>
+        tickets.AssignAsync(boardId, ticketId, request.UserId!.Value, ct);
+
+    [HttpDelete("{ticketId:guid}/assignees/{userId:guid}")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Unassign(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        tickets.UnassignAsync(boardId, ticketId, userId, ct);
 
     [HttpPost("{ticketId:guid}/move-to-board")]
     [RequiresPermission(Permission.TicketEdit)]

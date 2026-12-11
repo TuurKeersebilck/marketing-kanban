@@ -17,7 +17,7 @@ public sealed record UserLookupDto(Guid Id, string DisplayName, string Email);
 /// A board always keeps a Board Admin, except when a Workspace Admin (who can manage every board
 /// anyway) takes the last one away.
 /// </summary>
-public sealed class BoardMemberService(IAppDbContext db, IAccessService access)
+public sealed class BoardMemberService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time)
 {
     public const int LookupLimit = 20;
 
@@ -51,20 +51,49 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access)
     }
 
     /// <summary>
-    /// Takes the user off the board. Their assignments and watches on this board's tickets must go
-    /// in the same transaction (tickets arrive in #15, assignees and watchers in #19).
+    /// Takes the user off the board and, in the same transaction, off this board's tickets as assignee
+    /// (watches follow when watchers exist). Under the board lock, like assigning: an assign running at
+    /// the same moment either commits first (and is removed here) or sees the user is gone.
     /// </summary>
     public async Task RemoveAsync(Guid boardId, Guid userId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManageMembers, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Same lock as TicketService (a no-op update of the board row).
+        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
         var member = await db.BoardMembers.SingleOrDefaultAsync(m => m.BoardId == boardId && m.UserId == userId, ct)
                      ?? throw MemberNotFound();
         if (ManagerRoles.Contains(member.Role))
             await EnsureAnotherBoardAdminAsync(boardId, userId, ct);
         db.BoardMembers.Remove(member);
+        await UnassignLeaverAsync(boardId, userId, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Someone who leaves a board stops being an assignee there, logged on each ticket: tickets mustn't
+    /// show assignees who can't see them. Not for roles that see every board (Workspace Admins), who
+    /// still can and stay assignable.
+    /// </summary>
+    private async Task UnassignLeaverAsync(Guid boardId, Guid userId, CancellationToken ct)
+    {
+        var user = await db.Users.Where(u => u.Id == userId).Select(u => new { u.DisplayName, u.WorkspaceRole }).SingleAsync(ct);
+        if (RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView))
+            return;
+        var ticketIds = await db.TicketAssignees.Where(a => a.UserId == userId && a.Ticket.BoardId == boardId)
+            .Select(a => a.TicketId).ToListAsync(ct);
+        if (ticketIds.Count == 0)
+            return;
+        var now = time.GetUtcNow();
+        await db.TicketAssignees.Where(a => a.UserId == userId && ticketIds.Contains(a.TicketId)).ExecuteDeleteAsync(ct);
+        await db.Tickets.Where(t => ticketIds.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+        foreach (var ticketId in ticketIds)
+            db.TicketActivity.Add(new TicketActivity
+            {
+                Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value,
+                Type = TicketActivityType.AssigneeRemoved, OldValue = user.DisplayName, CreatedAt = now,
+            });
     }
 
     /// <summary>

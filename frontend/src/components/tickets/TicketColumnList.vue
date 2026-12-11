@@ -1,0 +1,62 @@
+<script setup lang="ts">
+import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
+import TicketCard from "@/components/tickets/TicketCard.vue";
+import type { Ticket, UserRef } from "@/services/tickets";
+
+/**
+ * One drop target on the board: a column, or a column within an assignee lane. The parent owns the
+ * lists (optimistic during a drag) and reads `data-column-id` and `data-lane-id` from the drop event.
+ */
+const tickets = defineModel<Ticket[]>({ required: true });
+defineProps<{
+  columnId: string;
+  laneId: string;
+  done?: boolean;
+  canMove: boolean;
+  canAssign: boolean;
+  assignable: UserRef[];
+  timeZone?: string;
+  /** Grouped by assignee: mark tickets that also show in other lanes. */
+  byAssignee?: boolean;
+}>();
+const emit = defineEmits<{
+  start: [];
+  end: [event: SortableEvent];
+  open: [ticket: Ticket];
+  toggleAssignee: [ticket: Ticket, userId: string, assign: boolean];
+}>();
+</script>
+
+<template>
+  <VueDraggable
+    v-model="tickets"
+    tag="ol"
+    group="tickets"
+    class="flex min-h-10 flex-col gap-2"
+    :data-column-id="columnId"
+    :data-lane-id="laneId"
+    :disabled="!canMove"
+    :animation="150"
+    ghost-class="opacity-40"
+    filter="[data-testid=card-assignees]"
+    :prevent-on-filter="false"
+    :delay="150"
+    :delay-on-touch-only="true"
+    data-testid="column-tickets"
+    @start="emit('start')"
+    @end="(e: SortableEvent) => emit('end', e)"
+  >
+    <li v-for="ticket in tickets" :key="ticket.id" :data-ticket-id="ticket.id">
+      <TicketCard
+        :ticket="ticket"
+        :done="done"
+        :time-zone="timeZone"
+        :can-assign="canAssign && !ticket.isArchived"
+        :assignable="assignable"
+        :in-several-lanes="byAssignee && ticket.assignees.length > 1"
+        @open="emit('open', ticket)"
+        @toggle-assignee="(id, on) => emit('toggleAssignee', ticket, id, on)"
+      />
+    </li>
+  </VueDraggable>
+</template>

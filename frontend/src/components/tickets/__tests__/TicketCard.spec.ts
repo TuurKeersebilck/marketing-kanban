@@ -6,7 +6,7 @@ import type { Ticket } from "@/services/tickets";
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "Launch", dueDate: null, priority: null,
   position: "a0", isArchived: false, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
-  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 1, ...over,
+  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 1, assignees: [], ...over,
 });
 
 const due = (over: Partial<Ticket>, done = false) =>
@@ -25,6 +25,18 @@ describe("TicketCard", () => {
     expect(due({ dueDate: "2026-12-12" })).toBe("soon");
     expect(due({ dueDate: "2026-12-20" })).toBe("later");
     expect(due({ dueDate: "2026-12-10" }, true)).toBe("later");
+  });
+
+  it("shows avatars, with the quick picker only for people who may assign, and marks a shared ticket", () => {
+    const assignees = [{ id: "u1", displayName: "Ann Smith", isDisabled: false }, { id: "u2", displayName: "Bob", isDisabled: true }];
+    const viewer = mount(TicketCard, { props: { ticket: ticket({ assignees }) } });
+    const editor = mount(TicketCard, { props: { ticket: ticket({ assignees }), canAssign: true, assignable: [], inSeveralLanes: true } });
+
+    expect(viewer.get("[data-testid=assignee-avatars]").text()).toContain("AS");
+    expect(viewer.get("[data-testid=assignee-avatars]").attributes("title")).toBe("Ann Smith, Bob (disabled)");
+    expect(viewer.find("[data-testid=card-assignees]").exists()).toBe(false);
+    expect(editor.find("[data-testid=card-assignees]").exists()).toBe(true);
+    expect(editor.find("[data-testid=multi-lane-marker]").exists()).toBe(true);
   });
 
   it("shows the priority as an icon with a readable label, and nothing without one", () => {

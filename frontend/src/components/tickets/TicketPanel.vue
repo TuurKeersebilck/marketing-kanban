@@ -28,12 +28,17 @@ import {
   type Ticket,
   type TicketFields,
   type TicketPriority,
+  type UserRef,
 } from "@/services/tickets";
+import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
+import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 
 const props = defineProps<{
   board: Board;
   /** The ticket to show, by its number on the board; null closes the panel. */
   number: number | null;
+  /** Who can be assigned (enabled members and Workspace Admins). */
+  assignable?: UserRef[];
 }>();
 const emit = defineEmits<{
   /** The ticket as the server now has it (edited, archived, restored). */
@@ -227,6 +232,32 @@ async function onStatus(value: unknown) {
   void save();
 }
 
+/** Like a status change: not a field edit, so it waits for a running save and is never queued with one. */
+async function onToggleAssignee(userId: string, assign: boolean) {
+  const current = ticket.value;
+  if (!current || !editable.value || busy.value || saving.value) return;
+  busy.value = true;
+  try {
+    const updated = assign
+      ? await ticketService.assign(current.boardId, current.id, userId)
+      : await ticketService.unassign(current.boardId, current.id, userId);
+    if (ticket.value?.id === current.id) ticket.value = updated; // the fields haven't changed: keep the draft
+    emit("changed", updated);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    } else if (error.status === 409) {
+      await reload(current);
+    }
+  } finally {
+    busy.value = false;
+  }
+  void save(); // a title committed meanwhile was skipped
+}
+
 async function setArchived(archived: boolean) {
   const current = ticket.value;
   // Not while a save runs: its answer, arriving last, would undo the archive on screen.
@@ -308,6 +339,25 @@ const created = computed(() =>
                 </SelectContent>
               </Select>
               <span v-else data-testid="ticket-status">{{ status }}</span>
+            </dd>
+
+            <dt class="text-muted-foreground">Assignees</dt>
+            <dd class="flex min-w-0 items-center gap-2" data-testid="ticket-assignees">
+              <AssigneeMenu
+                v-if="editable"
+                :assignees="ticket.assignees"
+                :options="assignable ?? []"
+                :disabled="busy || saving"
+                @toggle="onToggleAssignee"
+              >
+                <Button variant="outline" size="sm" class="h-auto min-h-8 max-w-full justify-start py-1" data-testid="ticket-assignees-button">
+                  <AssigneeAvatars v-if="ticket.assignees.length" :assignees="ticket.assignees" :max="5" />
+                  <span class="truncate">{{ ticket.assignees.length ? ticket.assignees.map((a) => a.displayName).join(", ") : "Assign" }}</span>
+                </Button>
+              </AssigneeMenu>
+              <span v-else class="truncate">
+                {{ ticket.assignees.map((a) => (a.isDisabled ? `${a.displayName} (disabled)` : a.displayName)).join(", ") || "Nobody" }}
+              </span>
             </dd>
 
             <dt><Label for="ticket-due" class="font-normal text-muted-foreground">Due date</Label></dt>

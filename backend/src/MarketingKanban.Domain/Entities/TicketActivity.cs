@@ -14,6 +14,10 @@ public enum TicketActivityType
     Restored,
     /// <summary>Moved to another column: old and new value are the column names at the time.</summary>
     StatusChanged,
+    /// <summary>New value: the assignee's display name at the time.</summary>
+    AssigneeAdded,
+    /// <summary>Old value: the assignee's display name at the time.</summary>
+    AssigneeRemoved,
 }
 
 /// <summary>

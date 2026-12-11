@@ -10,6 +10,12 @@ namespace MarketingKanban.Application.Tickets;
 
 public sealed record UserRefDto(Guid Id, string DisplayName);
 
+/// <summary>A disabled assignee stays on the ticket, marked (business-rules#Users).</summary>
+public sealed record AssigneeDto(Guid Id, string DisplayName, bool IsDisabled);
+
+/// <summary>A lane change on the board grouped by assignee: null is the Unassigned lane.</summary>
+public sealed record LaneChange(Guid? From, Guid? To);
+
 public sealed record TicketDto(
     Guid Id,
     Guid BoardId,
@@ -25,7 +31,9 @@ public sealed record TicketDto(
     UserRefDto CreatedBy,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    uint Version);
+    uint Version,
+    /// <summary>In the order they were assigned.</summary>
+    IReadOnlyList<AssigneeDto> Assignees);
 
 public sealed record TicketActivityDto(
     Guid Id,
@@ -211,8 +219,10 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     /// whose view is out of date can't break the order. Not a content edit: no version, last move wins.
     /// Entering a Done column completes the ticket, leaving one reopens it.
     /// </summary>
+    /// <param name="lane">On the board grouped by assignee: the lane it left and the lane it was dropped in.
+    /// Only for a ticket with at most one assignee, who must still be <c>lane.From</c>.</param>
     public Task<TicketDto> MoveAsync(Guid boardId, Guid ticketId, Guid columnId, Guid? beforeId, Guid? afterId,
-        CancellationToken ct) => MoveCoreAsync(boardId, ticketId, columnId, beforeId, afterId, ct);
+        CancellationToken ct, LaneChange? lane = null) => MoveCoreAsync(boardId, ticketId, columnId, beforeId, afterId, lane, ct);
 
     /// <summary>
     /// "Move to board" from the Backlog tab: the bottom of the board's first Unstarted column, or of its
@@ -221,11 +231,11 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     /// can't pull back a ticket someone already moved on.
     /// </summary>
     public Task<TicketDto> MoveToBoardAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
-        MoveCoreAsync(boardId, ticketId, null, null, null, ct);
+        MoveCoreAsync(boardId, ticketId, null, null, null, null, ct);
 
     /// <param name="columnId">The target column; null means "to the board" (see <see cref="MoveToBoardAsync"/>).</param>
     private async Task<TicketDto> MoveCoreAsync(Guid boardId, Guid ticketId, Guid? columnId, Guid? beforeId, Guid? afterId,
-        CancellationToken ct)
+        LaneChange? lane, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
         if (beforeId == ticketId || afterId == ticketId)
@@ -296,13 +306,122 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             throw NotFound(); // deleted meanwhile
 
         if (from.Id != to.Id)
-        {
             Log(ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
-            await db.SaveChangesAsync(ct);
-        }
+        if (lane is not null && lane.From != lane.To)
+            await ChangeLaneAsync(boardId, ticketId, lane, now, ct);
+        await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
         return await ReadAsync(boardId, ticketId, ct);
     }
+
+    /// <summary>The single-assignee rule of a lane drag (business-rules#Swimlanes), checked under the board lock.</summary>
+    private async Task ChangeLaneAsync(Guid boardId, Guid ticketId, LaneChange lane, DateTimeOffset now, CancellationToken ct)
+    {
+        var current = await db.TicketAssignees.Where(a => a.TicketId == ticketId)
+            .Select(a => new { a.UserId, a.User.DisplayName }).ToListAsync(ct);
+        if (current.Count > 1)
+            throw new ConflictException("TICKET_MULTI_ASSIGNEE",
+                "A ticket with several assignees can't change lane by drag. Change its assignees in the ticket.");
+        if (current.SingleOrDefault()?.UserId != lane.From)
+            throw new ConflictException("ASSIGNEES_CHANGED", "Someone else changed the assignees of this ticket. The board is reloaded.");
+        if (lane.To is { } to)
+        {
+            var name = await Assignable(boardId).Where(u => u.Id == to).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
+                ?? throw NotAssignable();
+            db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = to, AssignedAt = now });
+            Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+        }
+        if (current.SingleOrDefault() is { } old)
+        {
+            await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == old.UserId).ExecuteDeleteAsync(ct);
+            Log(ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now);
+        }
+        await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+    }
+
+    /// <summary>
+    /// Who can be assigned on a board: enabled users who can see it, so its members and the workspace
+    /// roles that see every board (Workspace Admins). For the assignee pickers, by name.
+    /// </summary>
+    public async Task<IReadOnlyList<UserRefDto>> AssignableAsync(Guid boardId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        return await Assignable(boardId).AsNoTracking().OrderBy(u => u.DisplayName).ThenBy(u => u.Id)
+            .Select(u => new UserRefDto(u.Id, u.DisplayName)).ToListAsync(ct);
+    }
+
+    /// <summary>Adds an assignee; assigning someone who already is changes nothing.</summary>
+    public Task<TicketDto> AssignAsync(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        ChangeAssigneeAsync(boardId, ticketId, userId, assign: true, ct);
+
+    /// <summary>Removes an assignee; removing someone who isn't one changes nothing.</summary>
+    public Task<TicketDto> UnassignAsync(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        ChangeAssigneeAsync(boardId, ticketId, userId, assign: false, ct);
+
+    /// <summary>
+    /// Under the board lock (two adds of one person can't both insert) and without the row version: an
+    /// assignment isn't a field edit, so an edit saved at the same moment must not make it fail.
+    /// </summary>
+    private async Task<TicketDto> ChangeAssigneeAsync(Guid boardId, Guid ticketId, Guid userId, bool assign, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        var archived = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (archived)
+            throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.");
+
+        var assigned = await db.TicketAssignees.AnyAsync(a => a.TicketId == ticketId && a.UserId == userId, ct);
+        if (assigned == assign)
+            return await ReadAsync(boardId, ticketId, ct);
+
+        var now = time.GetUtcNow();
+        if (assign)
+        {
+            var name = await Assignable(boardId).Where(u => u.Id == userId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
+                ?? throw NotAssignable();
+            db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
+            Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+        }
+        else
+        {
+            var name = await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName).SingleAsync(ct);
+            await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == userId).ExecuteDeleteAsync(ct);
+            Log(ticketId, TicketActivityType.AssigneeRemoved, name, null, now);
+        }
+        await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+        await SaveOrNotFoundAsync(ticketId, ct);
+        await tx.CommitAsync(ct);
+        return await ReadAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>A ticket deleted meanwhile (deletes don't take the board lock) fails the new rows' FK: 404, not 500.</summary>
+    private async Task SaveOrNotFoundAsync(Guid ticketId, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
+                throw NotFound();
+            throw;
+        }
+    }
+
+    /// <summary>Workspace roles that see every board (Workspace Admin), from RolePermissions, not by name.</summary>
+    private static readonly WorkspaceRole[] SeeEveryBoard = Enum.GetValues<WorkspaceRole>()
+        .Where(r => RolePermissions.Grants(r, null, Permission.BoardView)).ToArray();
+
+    private IQueryable<User> Assignable(Guid boardId) =>
+        db.Users.Where(u => !u.IsDisabled
+                            && (SeeEveryBoard.Contains(u.WorkspaceRole)
+                                || db.BoardMembers.Any(m => m.BoardId == boardId && m.UserId == u.Id)));
+
+    private static ValidationException NotAssignable() =>
+        new("ASSIGNEE_NOT_ALLOWED", "Only members of this board and Workspace Admins can be assigned.");
 
     /// <summary>
     /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
@@ -322,7 +441,9 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         tickets.Select(t => new TicketDto(
             t.Id, t.BoardId, t.ColumnId, t.Number, Ticket.FormatKey(t.Board.Prefix, t.Number), t.Title,
             t.DueDate, t.Priority, t.Position, t.IsArchived, t.CompletedAt,
-            new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version));
+            new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version,
+            t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName)
+                .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled)).ToList()));
 
     private async Task<TicketDto> ReadAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
         await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId))

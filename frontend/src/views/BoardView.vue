@@ -4,9 +4,10 @@ import { useEventListener } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
 import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
+import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
-import TicketCard from "@/components/tickets/TicketCard.vue";
+import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
@@ -18,7 +19,8 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { boardService } from "@/services/boards";
-import { ticketNumberFromKey, ticketService, type Ticket } from "@/services/tickets";
+import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
+import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
 import { useAuthStore } from "@/stores/auth";
 
@@ -71,14 +73,86 @@ watch(() => board.value?.id, () => {
 const lists = ref<Record<string, Ticket[]>>({});
 const dragging = ref(false);
 const movesInFlight = ref(0);
+
+/** Lists are keyed by lane and column (lib/lanes). */
+const listKey = (laneId: string, columnId: string) => `${laneId}:${columnId}`;
+
+/**
+ * Group by status or by assignee (business-rules#Swimlanes), remembered per user per board in this
+ * browser. By assignee: a lane per person with tickets on the board (by name), then Unassigned.
+ */
+type GroupBy = "status" | "assignee";
+const groupBy = ref<GroupBy>("status");
+const groupByKey = computed(() => (board.value && auth.user ? `mk.groupBy.${auth.user.id}.${board.value.id}` : null));
+function setGroupBy(value: GroupBy) {
+  groupBy.value = value;
+  if (groupByKey.value) localStorage.setItem(groupByKey.value, value);
+  rebuild();
+}
+
+const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
+const lanes = computed<Lane[]>(() =>
+  groupBy.value === "assignee" ? buildLanes(tickets.value, onBoard) : [{ id: ALL, name: "", isDisabled: false }],
+);
+
 function rebuild() {
   if (dragging.value || movesInFlight.value > 0) return; // done when the last move settles
   const next: Record<string, Ticket[]> = {};
-  for (const c of board.value?.columns ?? []) next[c.id] = [];
-  for (const t of tickets.value) next[t.columnId]?.push(t);
+  for (const c of board.value?.columns ?? []) {
+    next[listKey(ALL, c.id)] = [];
+    for (const lane of lanes.value) next[listKey(lane.id, c.id)] = [];
+  }
+  for (const t of tickets.value)
+    for (const lane of lanesOf(t, groupBy.value === "assignee", onBoard)) next[listKey(lane, t.columnId)]?.push(t);
   lists.value = next;
 }
 watch(() => board.value?.columns, rebuild);
+// After `lanes` and `rebuild` exist: an immediate watcher runs at once.
+watch(groupByKey, (key) => {
+  groupBy.value = key && localStorage.getItem(key) === "assignee" ? "assignee" : "status";
+  rebuild();
+}, { immediate: true });
+
+/** Column header counts: tickets, not cards (a shared ticket shows in several lanes). */
+const columnCount = (columnId: string) => tickets.value.filter((t) => t.columnId === columnId).length;
+
+/** For the pickers. A failure leaves them empty; assigning then says why. */
+const assignable = ref<UserRef[]>([]);
+watch(() => board.value?.id, async (id) => {
+  assignable.value = [];
+  if (!id) return;
+  try {
+    const users = await ticketService.assignable(id);
+    if (board.value?.id === id) assignable.value = users;
+  } catch {
+    // Not fatal: the board works without the pickers.
+  }
+}, { immediate: true });
+
+/**
+ * The card's picker stays open, so ticks can follow each other fast: per ticket they run one after
+ * another, so answers arrive in order and the last one shown is the server's latest state.
+ */
+const assignQueues = new Map<string, Promise<void>>();
+function toggleAssignee(ticket: Ticket, userId: string, assign: boolean) {
+  const run = (assignQueues.get(ticket.id) ?? Promise.resolve()).then(() => sendAssignee(ticket, userId, assign));
+  assignQueues.set(ticket.id, run);
+  void run.finally(() => {
+    if (assignQueues.get(ticket.id) === run) assignQueues.delete(ticket.id);
+  });
+}
+async function sendAssignee(ticket: Ticket, userId: string, assign: boolean) {
+  const b = board.value;
+  if (!b) return;
+  try {
+    const updated = assign ? await ticketService.assign(b.id, ticket.id, userId) : await ticketService.unassign(b.id, ticket.id, userId);
+    if (board.value?.id === b.id) upsert(updated);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 409 || error.status === 404) void loadTickets();
+  }
+}
 
 /** Board order: column position, then ticket position, both compared by code unit like the server's collation C. */
 function boardOrder(a: Ticket, b: Ticket) {
@@ -110,20 +184,41 @@ async function onDragEnd(event: SortableEvent) {
   dragging.value = false;
   try {
     const b = board.value;
-    const columnId = (event.to as HTMLElement).dataset.columnId;
+    const to = event.to as HTMLElement;
+    const columnId = to.dataset.columnId;
+    const toLane = to.dataset.laneId ?? ALL;
+    const fromLane = (event.from as HTMLElement).dataset.laneId ?? ALL;
     const ticketId = (event.item as HTMLElement).dataset.ticketId;
     if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex)) return;
+
+    const dropped = tickets.value.find((t) => t.id === ticketId);
+    const change = dropped ? laneChange(dropped, fromLane, toLane) : null;
+    if (change === "refused") {
+      toast.error("A ticket with several assignees can't change lane by drag. Change its assignees in the ticket.");
+      return; // the finally below puts it back
+    }
+    // A lane can belong to someone who can't be assigned any more (disabled, left): say so here,
+    // instead of a server refusal that would also undo the status change in the same drop.
+    if (change?.to && assignable.value.length && !assignable.value.some((u) => u.id === change.to)) {
+      const name = lanes.value.find((l) => l.id === change.to)?.name ?? "This person";
+      toast.error(`${name} can't be assigned on this board any more.`);
+      return;
+    }
+    const lane = change ?? undefined;
+
     await nextTick(); // v-model has the drop now
-    const list = lists.value[columnId] ?? [];
+    const list = lists.value[listKey(toLane, columnId)] ?? [];
     const index = list.findIndex((t) => t.id === ticketId);
     if (index < 0) return;
     const beforeId = list[index - 1]?.id ?? null;
     const afterId = list[index + 1]?.id ?? null;
     try {
-      const moved = await ticketService.move(b.id, ticketId, columnId, beforeId, afterId);
+      const moved = await ticketService.move(b.id, ticketId, columnId, beforeId, afterId, lane);
       if (board.value?.id === b.id) upsert(moved);
     } catch (err) {
-      toast.error(toApiError(err).message);
+      const error = toApiError(err);
+      toast.error(error.message);
+      if (error.code === "ASSIGNEES_CHANGED" || error.code === "TICKET_MULTI_ASSIGNEE") void loadTickets();
     }
   } finally {
     movesInFlight.value--;
@@ -218,7 +313,7 @@ async function onRestore() {
         </Button>
       </div>
 
-      <nav class="flex gap-1 border-b px-4 pt-3 sm:px-6" aria-label="Board views">
+      <nav class="flex items-end gap-1 border-b px-4 pt-3 sm:px-6" aria-label="Board views">
         <RouterLink
           v-for="t in [{ id: 'board', label: 'Board', to: `/b/${board.prefix}` }, { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` }]"
           :key="t.id"
@@ -232,9 +327,23 @@ async function onRestore() {
         >
           {{ t.label }}
           <span v-if="t.id === 'backlog' && backlogColumn" class="text-xs font-normal text-muted-foreground">
-            {{ lists[backlogColumn.id]?.length ?? 0 }}
+            {{ lists[listKey(ALL, backlogColumn.id)]?.length ?? 0 }}
           </span>
         </RouterLink>
+        <div v-if="tab === 'board'" class="ml-auto flex items-center gap-1 pb-1.5 text-sm" role="group" aria-label="Group by">
+          <span class="hidden pr-1 text-muted-foreground sm:inline">Group by</span>
+          <Button
+            v-for="g in (['status', 'assignee'] as const)"
+            :key="g"
+            size="sm"
+            :variant="groupBy === g ? 'secondary' : 'ghost'"
+            :aria-pressed="groupBy === g"
+            :data-testid="`group-by-${g}`"
+            @click="setGroupBy(g)"
+          >
+            {{ g === "status" ? "Status" : "Assignee" }}
+          </Button>
+        </div>
       </nav>
 
       <p v-if="ticketsError" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
@@ -244,8 +353,8 @@ async function onRestore() {
       <div v-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
         <div v-if="backlogColumn" class="mx-auto flex max-w-3xl flex-col gap-2">
           <VueDraggable
-            v-if="lists[backlogColumn.id]"
-            v-model="lists[backlogColumn.id]!"
+            v-if="lists[listKey(ALL, backlogColumn.id)]"
+            v-model="lists[listKey(ALL, backlogColumn.id)]!"
             tag="ol"
             group="backlog"
             handle=".backlog-handle"
@@ -258,7 +367,7 @@ async function onRestore() {
             @start="dragging = true"
             @end="onDragEnd"
           >
-            <li v-for="ticket in lists[backlogColumn.id]" :key="ticket.id" :data-ticket-id="ticket.id">
+            <li v-for="ticket in lists[listKey(ALL, backlogColumn.id)]" :key="ticket.id" :data-ticket-id="ticket.id">
               <BacklogRow
                 :ticket="ticket"
                 :time-zone="auth.user?.workspaceTimeZone"
@@ -269,7 +378,7 @@ async function onRestore() {
               />
             </li>
           </VueDraggable>
-          <p v-if="!lists[backlogColumn.id]?.length" class="py-6 text-center text-sm text-muted-foreground" data-testid="backlog-empty">
+          <p v-if="!lists[listKey(ALL, backlogColumn.id)]?.length" class="py-6 text-center text-sm text-muted-foreground" data-testid="backlog-empty">
             The backlog is empty. Ideas that aren't planned yet go here.
           </p>
           <ColumnAddTicket
@@ -282,7 +391,7 @@ async function onRestore() {
         </div>
       </div>
 
-      <div v-else class="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 sm:px-6" data-testid="board-columns">
+      <div v-else-if="groupBy === 'status'" class="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 sm:px-6" data-testid="board-columns">
         <section
           v-for="column in boardColumns"
           :key="column.id"
@@ -291,33 +400,25 @@ async function onRestore() {
         >
           <h3 class="mb-2 flex items-center justify-between text-sm font-medium">
             <span data-testid="column-title">{{ column.name }}</span>
-            <span class="text-xs font-normal text-muted-foreground">{{ lists[column.id]?.length ?? 0 }}</span>
+            <span class="text-xs font-normal text-muted-foreground">{{ columnCount(column.id) }}</span>
           </h3>
-          <VueDraggable
-            v-if="lists[column.id]"
-            v-model="lists[column.id]!"
-            tag="ol"
-            group="tickets"
-            class="flex min-h-10 flex-col gap-2 overflow-y-auto"
-            :data-column-id="column.id"
-            :disabled="!canMove"
-            :animation="150"
-            ghost-class="opacity-40"
-            :delay="150"
-            :delay-on-touch-only="true"
-            data-testid="column-tickets"
-            @start="dragging = true"
-            @end="onDragEnd"
-          >
-            <li v-for="ticket in lists[column.id]" :key="ticket.id" :data-ticket-id="ticket.id">
-              <TicketCard
-                :ticket="ticket"
-                :done="column.category === 'Done'"
-                :time-zone="auth.user?.workspaceTimeZone"
-                @open="openTicket(ticket)"
-              />
-            </li>
-          </VueDraggable>
+          <div class="min-h-0 overflow-y-auto">
+            <TicketColumnList
+              v-if="lists[listKey(ALL, column.id)]"
+              v-model="lists[listKey(ALL, column.id)]!"
+              :column-id="column.id"
+              :lane-id="ALL"
+              :done="column.category === 'Done'"
+              :can-move="canMove"
+              :can-assign="canMove"
+              :assignable="assignable"
+              :time-zone="auth.user?.workspaceTimeZone"
+              @start="dragging = true"
+              @end="onDragEnd"
+              @open="openTicket"
+              @toggle-assignee="toggleAssignee"
+            />
+          </div>
           <ColumnAddTicket
             v-if="can('TicketCreate')"
             :board-id="board.id"
@@ -325,11 +426,65 @@ async function onRestore() {
             :column-name="column.name"
             @created="upsert"
           />
-          <p v-else-if="!lists[column.id]?.length" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
+          <p v-else-if="!columnCount(column.id)" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
         </section>
       </div>
 
-      <TicketPanel :board="board" :number="openNumber" @changed="upsert" @removed="removeTicket" @close="closeTicket" />
+      <!-- Grouped by assignee: one row of columns per lane; new tickets are added in the status view. -->
+      <div v-else class="min-h-0 flex-1 overflow-auto p-4 sm:px-6" data-testid="board-lanes">
+        <div class="flex w-max flex-col gap-3">
+          <div class="sticky top-0 z-10 flex gap-3 bg-background pb-1">
+            <h3
+              v-for="column in boardColumns"
+              :key="column.id"
+              class="flex w-72 items-center justify-between px-3 text-sm font-medium"
+              :data-testid="`column-${column.name}`"
+            >
+              <span data-testid="column-title">{{ column.name }}</span>
+              <span class="text-xs font-normal text-muted-foreground">{{ columnCount(column.id) }}</span>
+            </h3>
+          </div>
+          <section v-for="lane in lanes" :key="lane.id" class="flex flex-col gap-2" :data-testid="`lane-${lane.name}`">
+            <h4 class="sticky left-0 flex w-fit items-center gap-2 px-1 text-sm font-medium">
+              <AssigneeAvatars
+                v-if="lane.id !== UNASSIGNED"
+                :assignees="[{ id: lane.id, displayName: lane.name, isDisabled: lane.isDisabled }]"
+              />
+              <span :class="lane.isDisabled && 'text-muted-foreground line-through'">{{ lane.name }}</span>
+              <span v-if="lane.isDisabled" class="text-xs text-muted-foreground">(disabled)</span>
+            </h4>
+            <div class="flex gap-3">
+              <div v-for="column in boardColumns" :key="column.id" class="w-72 shrink-0 rounded-xl bg-muted/50 p-2">
+                <TicketColumnList
+                  v-if="lists[listKey(lane.id, column.id)]"
+                  v-model="lists[listKey(lane.id, column.id)]!"
+                  :column-id="column.id"
+                  :lane-id="lane.id"
+                  :done="column.category === 'Done'"
+                  :can-move="canMove"
+                  :can-assign="canMove"
+                  :assignable="assignable"
+                  :time-zone="auth.user?.workspaceTimeZone"
+                  by-assignee
+                  @start="dragging = true"
+                  @end="onDragEnd"
+                  @open="openTicket"
+                  @toggle-assignee="toggleAssignee"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <TicketPanel
+        :board="board"
+        :number="openNumber"
+        :assignable="assignable"
+        @changed="upsert"
+        @removed="removeTicket"
+        @close="closeTicket"
+      />
     </template>
   </div>
 </template>

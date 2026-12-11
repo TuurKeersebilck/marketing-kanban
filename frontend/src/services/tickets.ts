@@ -28,6 +28,19 @@ export interface Ticket {
   updatedAt: string;
   /** Send back with an edit: a stale one is refused with 409 TICKET_CHANGED. */
   version: number;
+  /** In the order they were assigned. */
+  assignees: Assignee[];
+}
+
+/** A disabled assignee stays on the ticket, marked. */
+export interface Assignee extends UserRef {
+  isDisabled: boolean;
+}
+
+/** A lane change on the board grouped by assignee; null is the Unassigned lane. */
+export interface LaneChange {
+  from: string | null;
+  to: string | null;
 }
 
 /** The fields an edit sends; the server replaces all three. */
@@ -69,8 +82,20 @@ export const ticketService = {
    * Into `columnId` between two neighbours: `beforeId` ends up directly above, `afterId` directly
    * below; both null for an empty column. The server computes the position.
    */
-  async move(boardId: string, ticketId: string, columnId: string, beforeId: string | null, afterId: string | null): Promise<Ticket> {
-    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/move`, { columnId, beforeId, afterId })).data;
+  async move(
+    boardId: string, ticketId: string, columnId: string, beforeId: string | null, afterId: string | null, lane?: LaneChange,
+  ): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/move`, { columnId, beforeId, afterId, lane })).data;
+  },
+  /** Board members and Workspace Admins, enabled ones, by name. */
+  async assignable(boardId: string): Promise<UserRef[]> {
+    return (await api.get<UserRef[]>(`/boards/${boardId}/assignable-users`)).data;
+  },
+  async assign(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/assignees`, { userId })).data;
+  },
+  async unassign(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
+    return (await api.delete<Ticket>(`/boards/${boardId}/tickets/${ticketId}/assignees/${userId}`)).data;
   },
   /** From the backlog to the bottom of the board's first Unstarted column (409 TICKET_NOT_IN_BACKLOG otherwise). */
   async moveToBoard(boardId: string, ticketId: string): Promise<Ticket> {
