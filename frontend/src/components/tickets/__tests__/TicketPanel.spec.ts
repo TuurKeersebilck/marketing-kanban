@@ -501,6 +501,42 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
 
+    it("waits for a running save before watching, so the save's answer can't undo it", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ watchers: [] }));
+      let finishSave!: (t: Ticket) => void;
+      vi.mocked(ticketService.update).mockImplementation(() => new Promise((r) => (finishSave = r)));
+      vi.mocked(ticketService.addWatcher).mockResolvedValue(ticket({ title: "Renamed", version: 8, watchers: [me] }));
+      const wrapper = await mountPanel(withWatch());
+
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      inBody<HTMLButtonElement>("[data-testid=ticket-watch-toggle]")!.click();
+      await flushPromises();
+      expect(ticketService.addWatcher).not.toHaveBeenCalled();
+
+      finishSave(ticket({ title: "Renamed", version: 8, watchers: [] })); // read before the watch
+      await flushPromises();
+      expect(ticketService.addWatcher).toHaveBeenCalledTimes(1);
+      expect(inBody("[data-testid=ticket-watch-toggle]")!.textContent).toContain("Unwatch");
+      wrapper.unmount();
+    });
+
+    it("shows the server's list again when a watch is refused", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ watchers: [] }));
+      vi.mocked(ticketService.addWatcher).mockRejectedValue({
+        isAxiosError: true, response: { status: 400, data: { code: "WATCHER_NOT_ALLOWED", message: "Only members can watch." } },
+      });
+      vi.mocked(ticketService.get).mockResolvedValue(ticket({ watchers: [ann] }));
+      const wrapper = await mountPanel(withWatch());
+
+      inBody<HTMLButtonElement>("[data-testid=ticket-watch-toggle]")!.click();
+      await flushPromises();
+
+      expect(error).toHaveBeenCalledWith("Only members can watch.");
+      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("1 watching");
+      wrapper.unmount();
+    });
+
     it("lets you watch an archived ticket", async () => {
       vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ isArchived: true, watchers: [] }));
       const wrapper = await mountPanel(withWatch());

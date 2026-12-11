@@ -488,16 +488,16 @@ async function onToggleLabel(labelId: string, add: boolean) {
 
 const watchers = computed(() => ticket.value?.watchers ?? []);
 const watching = computed(() => watchers.value.some((w) => w.id === auth.user?.id));
-const watchBusy = ref(false);
 
 /**
- * Watching isn't a change to the ticket (no new version): only the watcher list is taken from the answer,
- * so it can't put an older version over a save that finished meanwhile. Archived tickets too.
+ * Watching isn't a change to the ticket (no new version): only the watcher list is taken from the answer.
+ * Like assignees it waits for a running save and holds `busy`, so no other answer (read before or after
+ * the watch) can land in between and show the old list. Archived tickets too.
  */
 async function onToggleWatcher(userId: string, watch: boolean) {
+  if (!ticket.value || !can("TicketWatch") || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
-  if (!current || !can("TicketWatch") || watchBusy.value) return;
-  watchBusy.value = true;
+  busy.value = true;
   try {
     const updated = watch
       ? await ticketService.addWatcher(current.boardId, current.id, userId)
@@ -509,10 +509,19 @@ async function onToggleWatcher(userId: string, watch: boolean) {
     if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
+    } else {
+      // Someone left the board or changed the list meanwhile: show the server's list.
+      try {
+        const fresh = await ticketService.get(current.boardId, current.id);
+        if (ticket.value?.id === current.id) ticket.value = { ...ticket.value, watchers: fresh.watchers };
+      } catch {
+        // The next action reports what is wrong.
+      }
     }
   } finally {
-    watchBusy.value = false;
+    busy.value = false;
   }
+  void save(); // a title committed meanwhile was skipped
 }
 
 async function setArchived(archived: boolean) {
@@ -641,8 +650,9 @@ const created = computed(() =>
                 <AssigneeMenu
                   :assignees="watchers"
                   :options="assignable ?? []"
-                  :disabled="watchBusy"
+                  :disabled="busy"
                   label="Watchers"
+                  empty-text="Nobody to add"
                   testid="watcher"
                   @toggle="onToggleWatcher"
                 >
@@ -655,7 +665,7 @@ const created = computed(() =>
                   variant="ghost"
                   size="sm"
                   class="shrink-0"
-                  :disabled="watchBusy || !auth.user"
+                  :disabled="busy || !auth.user"
                   :aria-pressed="watching"
                   data-testid="ticket-watch-toggle"
                   @click="auth.user && onToggleWatcher(auth.user.id, !watching)"

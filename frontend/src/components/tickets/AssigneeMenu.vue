@@ -18,7 +18,8 @@ const props = withDefaults(defineProps<{
   /** The same picker serves watchers: its heading and test ids. */
   label?: string;
   testid?: string;
-}>(), { label: "Assignees", testid: "assignee" });
+  emptyText?: string;
+}>(), { label: "Assignees", testid: "assignee", emptyText: "Nobody to assign" });
 const emit = defineEmits<{ toggle: [userId: string, assign: boolean] }>();
 
 /** Current assignees who can't be picked any more (disabled, left the board) stay listed so they can be removed. */
@@ -37,7 +38,7 @@ const assigned = (id: string) => props.assignees.some((a) => a.id === id);
     <DropdownMenuContent align="end" class="w-60" :data-testid="`${testid}-menu`">
       <DropdownMenuLabel>{{ label }}</DropdownMenuLabel>
       <DropdownMenuSeparator />
-      <p v-if="!items.length" class="px-2 py-1.5 text-sm text-muted-foreground">Nobody to pick</p>
+      <p v-if="!items.length" class="px-2 py-1.5 text-sm text-muted-foreground">{{ emptyText }}</p>
       <DropdownMenuCheckboxItem
         v-for="user in items"
         :key="user.id"
