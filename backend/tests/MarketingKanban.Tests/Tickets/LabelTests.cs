@@ -228,4 +228,25 @@ public class LabelTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.False(await NewContext().TicketLabels.AnyAsync(tl => tl.TicketId == t));
         Assert.True(await NewContext().Labels.AnyAsync(l => l.Id == video));
     }
+
+    [Fact]
+    public async Task Deleting_a_label_on_an_archived_ticket_doesnt_move_it_on_the_archived_list()
+    {
+        await SetUpAsync();
+        var older = await AddTicket("older");
+        var newer = await AddTicket("newer");
+        var temp = await LabelId("Temp");
+        Assert.Equal(HttpStatusCode.OK, (await ApplyLabel(older, temp)).StatusCode);
+        await As(_member).PostAsync($"/api/boards/{_board.Id}/tickets/{older}/archive", null);
+        await As(_member).PostAsync($"/api/boards/{_board.Id}/tickets/{newer}/archive", null);
+        var archivedAt = await NewContext().Tickets.Where(t => t.Id == older).Select(t => t.ArchivedAt).SingleAsync();
+
+        await As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{temp}"); // moves the ticket's UpdatedAt
+        var list = await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/tickets?archived=true"));
+
+        Assert.Equal(["newer", "older"], list.EnumerateArray().Select(t => t.GetProperty("title").GetString()));
+        Assert.Equal(archivedAt, list[1].GetProperty("archivedAt").GetDateTimeOffset());
+        var restored = await Json(await As(_member).PostAsync($"/api/boards/{_board.Id}/tickets/{older}/restore", null));
+        Assert.Equal(JsonValueKind.Null, restored.GetProperty("archivedAt").ValueKind);
+    }
 }

@@ -20,6 +20,7 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         builder.HasIndex(t => new { t.BoardId, t.Number }).IsUnique();
         // The board view: a column's tickets in order.
         builder.HasIndex(t => new { t.ColumnId, t.Position });
+        builder.HasIndex(t => new { t.BoardId, t.ArchivedAt }); // the Archived tab, newest first
         builder.ToTable(t => t.HasCheckConstraint("CK_Tickets_Number", "\"Number\" > 0"));
 
         builder.HasOne(t => t.Board).WithMany().HasForeignKey(t => t.BoardId).OnDelete(DeleteBehavior.Cascade);

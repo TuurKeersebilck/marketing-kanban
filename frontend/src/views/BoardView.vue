@@ -283,6 +283,7 @@ function boardOrder(a: Ticket, b: Ticket) {
 function upsert(ticket: Ticket) {
   const others = tickets.value.filter((t) => t.id !== ticket.id);
   tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
+  latestArchived++; // a list request already running is from before this change
   if (archived.value) {
     const rest = archived.value.filter((t) => t.id !== ticket.id);
     archived.value = ticket.isArchived ? [ticket, ...rest].sort(archivedOrder) : rest;
@@ -291,6 +292,7 @@ function upsert(ticket: Ticket) {
 }
 function removeTicket(id: string) {
   tickets.value = tickets.value.filter((t) => t.id !== id);
+  latestArchived++;
   if (archived.value) archived.value = archived.value.filter((t) => t.id !== id);
   rebuild();
 }
@@ -301,8 +303,11 @@ function removeTicket(id: string) {
  * server sends it.
  */
 const archived = ref<Ticket[] | null>(null);
+/** Shown above the list: a failed reload keeps the rows already there. */
 const archivedError = ref<string | null>(null);
-const archivedOrder = (a: Ticket, b: Ticket) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number;
+const archivedTime = (t: Ticket) => (t.archivedAt ? Date.parse(t.archivedAt) : 0);
+const archivedOrder = (a: Ticket, b: Ticket) => archivedTime(b) - archivedTime(a) || b.number - a.number;
+/** Moved by every request and every local change: an answer from before either is dropped. */
 let latestArchived = 0;
 async function loadArchived() {
   const b = board.value;
@@ -315,7 +320,7 @@ async function loadArchived() {
       archivedError.value = null;
     }
   } catch (err) {
-    if (request === latestArchived) archivedError.value = toApiError(err).message;
+    if (request === latestArchived && board.value?.id === b.id) archivedError.value = toApiError(err).message;
   }
 }
 watch(() => board.value?.id, () => {
@@ -559,11 +564,15 @@ async function onRestore() {
 
       <div v-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
         <div class="mx-auto flex max-w-3xl flex-col gap-2">
+          <p v-if="filterCount" class="text-sm text-muted-foreground" data-testid="archived-filters-note">
+            Filters don't apply to archived tickets; they stay on for the board.
+            <button class="underline" @click="setFilters({ assignee: [], label: [], priority: [], due: [] })">Clear them</button>
+          </p>
           <p v-if="archivedError" class="text-sm text-destructive" data-testid="archived-error">
             {{ archivedError }} <button class="underline" @click="loadArchived">Try again</button>
           </p>
-          <LoadingState v-else-if="!archived" />
-          <template v-else>
+          <LoadingState v-if="!archived && !archivedError" />
+          <template v-else-if="archived">
             <ul v-if="archived.length" class="flex flex-col gap-2">
               <li v-for="ticket in archived" :key="ticket.id">
                 <ArchivedRow

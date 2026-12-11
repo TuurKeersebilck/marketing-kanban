@@ -43,6 +43,9 @@ public class Ticket
     /// <summary>Hidden from the board and backlog, listed under Archived; keeps everything.</summary>
     public bool IsArchived { get; set; }
 
+    /// <summary>When it was archived; null while active. Its own field: other changes move UpdatedAt.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+
     /// <summary>Set when the ticket enters a Done column (or its column becomes Done), cleared when it leaves.</summary>
     public DateTimeOffset? CompletedAt { get; set; }
 

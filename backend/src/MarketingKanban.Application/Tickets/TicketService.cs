@@ -31,6 +31,8 @@ public sealed record TicketDto(
     TicketPriority? Priority,
     string Position,
     bool IsArchived,
+    /// <summary>When it was archived; null while active.</summary>
+    DateTimeOffset? ArchivedAt,
     DateTimeOffset? CompletedAt,
     UserRefDto CreatedBy,
     DateTimeOffset CreatedAt,
@@ -60,14 +62,14 @@ public sealed class TicketService(
 {
     /// <summary>
     /// The board's tickets: active ones in board order (column, then position), or the archived ones,
-    /// most recently changed first.
+    /// most recently archived first.
     /// </summary>
     public async Task<IReadOnlyList<TicketDto>> ListAsync(Guid boardId, bool archived, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
         var tickets = db.Tickets.AsNoTracking().Where(t => t.BoardId == boardId && t.IsArchived == archived);
         tickets = archived
-            ? tickets.OrderByDescending(t => t.UpdatedAt).ThenByDescending(t => t.Number)
+            ? tickets.OrderByDescending(t => t.ArchivedAt).ThenByDescending(t => t.Number)
             : tickets.OrderBy(t => t.Column.Position).ThenBy(t => t.Position).ThenBy(t => t.Number);
         return await Project(tickets, withDescription: false).ToListAsync(ct);
     }
@@ -214,6 +216,7 @@ public sealed class TicketService(
             var position = archived ? ticket.Position : await BottomOfAsync(ticket.ColumnId, ticketId, ct);
             var changed = await db.Tickets.Where(t => t.Id == ticketId && t.IsArchived != archived)
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsArchived, archived)
+                    .SetProperty(t => t.ArchivedAt, archived ? now : null)
                     .SetProperty(t => t.Position, position).SetProperty(t => t.UpdatedAt, now), ct);
             if (changed == 1)
             {
@@ -509,7 +512,7 @@ public sealed class TicketService(
         tickets.Select(t => new TicketDto(
             t.Id, t.BoardId, t.ColumnId, t.Number, Ticket.FormatKey(t.Board.Prefix, t.Number), t.Title,
             withDescription ? t.Description : null,
-            t.DueDate, t.Priority, t.Position, t.IsArchived, t.CompletedAt,
+            t.DueDate, t.Priority, t.Position, t.IsArchived, t.ArchivedAt, t.CompletedAt,
             new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version,
             t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName)
                 .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled)).ToList(),

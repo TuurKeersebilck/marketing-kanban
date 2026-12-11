@@ -14,9 +14,10 @@ defineProps<{
 }>();
 defineEmits<{ open: []; restore: []; delete: [] }>();
 
-/** Archived tickets are read-only, so their last change is the archive. */
 const archivedOn = (ticket: Ticket) =>
-  new Date(ticket.updatedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  ticket.archivedAt
+    ? new Date(ticket.archivedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+    : "";
 </script>
 
 <template>
@@ -30,7 +31,7 @@ const archivedOn = (ticket: Ticket) =>
       <span class="min-w-0 flex-1 truncate">{{ ticket.title }}</span>
       <span class="hidden max-w-60 overflow-hidden md:block"><LabelChips :labels="ticket.labels" /></span>
       <span class="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-        {{ columnName }} · archived {{ archivedOn(ticket) }}
+        {{ columnName }}<template v-if="ticket.archivedAt"> · archived {{ archivedOn(ticket) }}</template>
       </span>
     </button>
     <Button

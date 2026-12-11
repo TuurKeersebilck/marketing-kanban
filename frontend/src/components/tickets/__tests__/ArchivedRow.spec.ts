@@ -5,7 +5,7 @@ import type { Ticket } from "@/services/tickets";
 
 const ticket: Ticket = {
   id: "t1", boardId: "b1", columnId: "todo", number: 7, key: "SOC-007", title: "Old campaign", description: null, dueDate: null,
-  priority: null, position: "a0", isArchived: true, completedAt: null, createdBy: { id: "ann", displayName: "Ann" },
+  priority: null, position: "a0", isArchived: true, archivedAt: "2026-12-05T10:00:00Z", completedAt: null, createdBy: { id: "ann", displayName: "Ann" },
   createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-05T10:00:00Z", version: 3, assignees: [], labels: [],
 };
 

@@ -357,6 +357,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("BoardId")
                         .HasColumnType("uuid");
 
@@ -412,6 +415,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedById");
+
+                    b.HasIndex("BoardId", "ArchivedAt");
 
                     b.HasIndex("BoardId", "Number")
                         .IsUnique();
