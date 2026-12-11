@@ -9,6 +9,8 @@ export interface Me {
   displayName: string;
   workspaceRole: "Admin" | "Member";
   workspacePermissions: WorkspacePermission[];
+  /** IANA zone of the workspace: "today" for due dates is the date there. */
+  workspaceTimeZone: string;
 }
 
 /** The session lives in an HttpOnly cookie the browser handles: these calls never see a token. */

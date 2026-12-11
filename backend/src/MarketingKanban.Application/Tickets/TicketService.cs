@@ -200,6 +200,93 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         return await ReadAsync(boardId, ticketId, ct);
     }
 
+    /// <summary>A moved ticket's key longer than this hands every ticket in its column a fresh short key, in order.</summary>
+    public const int RebalanceLength = 50;
+
+    /// <summary>
+    /// Puts the ticket in <paramref name="columnId"/> between two neighbours the client saw:
+    /// <paramref name="beforeId"/> is the ticket that ends up directly above it, <paramref name="afterId"/>
+    /// the one directly below; only afterId means the top, both null an empty column (it goes to the bottom). The server
+    /// anchors on the first neighbour still in that column and reads the other side itself, so a client
+    /// whose view is out of date can't break the order. Not a content edit: no version, last move wins.
+    /// Entering a Done column completes the ticket, leaving one reopens it.
+    /// </summary>
+    public async Task<TicketDto> MoveAsync(Guid boardId, Guid ticketId, Guid columnId, Guid? beforeId, Guid? afterId,
+        CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        if (beforeId == ticketId || afterId == ticketId)
+            throw new ValidationException("VALIDATION_FAILED", "A ticket can't be placed next to itself.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct); // positions in the column can't change while we compute one
+        var ticket = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => new { t.ColumnId, t.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (ticket.IsArchived)
+            throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to move it.");
+        var columns = await db.Columns.Where(c => c.BoardId == boardId)
+            .Select(c => new { c.Id, c.Name, c.Category }).ToListAsync(ct);
+        var from = columns.Single(c => c.Id == ticket.ColumnId);
+        var to = columns.SingleOrDefault(c => c.Id == columnId)
+            ?? throw new NotFoundException("COLUMN_NOT_FOUND", "Column not found.");
+
+        // The column without the moved ticket, in order (archived tickets keep their spots).
+        var others = await db.Tickets.Where(t => t.ColumnId == columnId && t.Id != ticketId)
+            .OrderBy(t => t.Position).ThenBy(t => t.Number).Select(t => new { t.Id, t.Position }).ToListAsync(ct);
+        var above = beforeId is null ? -1 : others.FindIndex(t => t.Id == beforeId);
+        var below = afterId is null ? -1 : others.FindIndex(t => t.Id == afterId);
+        // Index in `others` to insert at. No ticket above (beforeId null) is a drop at the top, also when
+        // the ticket below has left meanwhile; a ticket above that isn't here any more falls back to the bottom.
+        var slot = above >= 0 ? above + 1
+            : below >= 0 ? below
+            : beforeId is null && afterId is not null ? 0
+            : others.Count;
+        var position = FractionalIndex.Between(
+            slot > 0 ? others[slot - 1].Position : null,
+            slot < others.Count ? others[slot].Position : null);
+
+        // Statements without the xmin condition (like archive): a move isn't a content edit, so an edit
+        // saved at the same moment must not make it fail.
+        if (position.Length > RebalanceLength)
+        {
+            var order = others.Select(t => t.Id).ToList();
+            order.Insert(slot, ticketId);
+            string? previous = null;
+            foreach (var id in order)
+            {
+                var key = previous = FractionalIndex.Between(previous, null);
+                if (id == ticketId)
+                    position = key;
+                else
+                    await db.Tickets.Where(t => t.Id == id).ExecuteUpdateAsync(u => u.SetProperty(t => t.Position, key), ct);
+            }
+        }
+
+        var now = time.GetUtcNow();
+        var moved = from.Id == to.Id
+            ? await db.Tickets.Where(t => t.Id == ticketId)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Position, position), ct)
+            : to.Category != ColumnCategory.Done
+                ? await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u
+                    .SetProperty(t => t.ColumnId, to.Id).SetProperty(t => t.Position, position)
+                    .SetProperty(t => t.CompletedAt, (DateTimeOffset?)null).SetProperty(t => t.UpdatedAt, now), ct)
+                : await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u
+                    .SetProperty(t => t.ColumnId, to.Id).SetProperty(t => t.Position, position)
+                    // Done to Done keeps the original completion time.
+                    .SetProperty(t => t.CompletedAt, t => from.Category == ColumnCategory.Done ? t.CompletedAt : now)
+                    .SetProperty(t => t.UpdatedAt, now), ct);
+        if (moved == 0)
+            throw NotFound(); // deleted meanwhile
+
+        if (from.Id != to.Id)
+        {
+            Log(ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return await ReadAsync(boardId, ticketId, ct);
+    }
+
     /// <summary>
     /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
     /// never goes down. Comments, attachments (with their files) and assignments are removed here

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MarketingKanban.Api.Authorization;
 using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -75,6 +76,7 @@ public class AuthEndpointTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         var body = await Json(me);
         Assert.Equal("Member", body.GetProperty("workspaceRole").GetString());
         Assert.Empty(body.GetProperty("workspacePermissions").EnumerateArray());
+        Assert.Equal(Workspace.DefaultTimeZone, body.GetProperty("workspaceTimeZone").GetString());
     }
 
     [Fact]

@@ -18,7 +18,7 @@ vi.mock("@/services/workspace", async (orig) => ({
   workspaceService: { info: vi.fn(() => Promise.resolve({ name: "Marketing Kanban", logoUrl: null })) },
 }));
 
-const me = { id: "1", email: "ann@example.test", displayName: "Ann Smith", workspaceRole: "Member" as const, workspacePermissions: [] };
+const me = { id: "1", email: "ann@example.test", displayName: "Ann Smith", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels" };
 
 async function signedInApp() {
   const pinia = createPinia();

@@ -65,6 +65,13 @@ export const ticketService = {
   async update(boardId: string, ticketId: string, fields: TicketFields, version: number): Promise<Ticket> {
     return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}`, { ...fields, version })).data;
   },
+  /**
+   * Into `columnId` between two neighbours: `beforeId` ends up directly above, `afterId` directly
+   * below; both null for an empty column. The server computes the position.
+   */
+  async move(boardId: string, ticketId: string, columnId: string, beforeId: string | null, afterId: string | null): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/move`, { columnId, beforeId, afterId })).data;
+  },
   async archive(boardId: string, ticketId: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/archive`)).data;
   },

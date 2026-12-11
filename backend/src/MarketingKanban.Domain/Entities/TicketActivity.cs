@@ -12,6 +12,8 @@ public enum TicketActivityType
     PriorityChanged,
     Archived,
     Restored,
+    /// <summary>Moved to another column: old and new value are the column names at the time.</summary>
+    StatusChanged,
 }
 
 /// <summary>

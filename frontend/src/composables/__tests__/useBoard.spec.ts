@@ -95,7 +95,7 @@ describe("workspace boards and the signed-in user", () => {
     workspace.allBoards = summaries;
     workspace.boardsLoaded = true;
     vi.mocked(authService.login).mockResolvedValue({
-      id: "2", email: "b@example.test", displayName: "B", workspaceRole: "Member", workspacePermissions: [],
+      id: "2", email: "b@example.test", displayName: "B", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels",
     });
 
     await useAuthStore().login("b@example.test", "pw");
