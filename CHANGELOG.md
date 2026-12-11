@@ -45,6 +45,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Live board: changes by others (new, edited, moved and deleted tickets, columns, labels) show without a reload; an open ticket keeps what you are typing; someone removed from a board leaves it at once (#35)
 - Faster boards: the ticket list loads in fewer, smaller queries, new indexes for active tickets and due-date reminders, and the Archived tab loads 100 at a time with "Show older" (#37)
 - Phones: the board's tabs and filters scroll sideways on one line, columns snap one at a time, and a swipe never drags a card (#36)
+- Help: Sidebar → Help explains boards, tickets, the backlog, people, labels and search, formatting and files, archive vs delete, recurring tickets, notifications and roles, with a role table checked against the permission table by a test (#65)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer
