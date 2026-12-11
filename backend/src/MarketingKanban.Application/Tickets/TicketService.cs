@@ -288,6 +288,28 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     }
 
     /// <summary>
+    /// "Move to board" from the Backlog tab: the bottom of the board's first Unstarted column, or of its
+    /// first column outside the backlog when it has no Unstarted one (every board keeps a Done column).
+    /// Only for a ticket still in the backlog, so a stale backlog page can't pull a ticket someone
+    /// already moved on.
+    /// </summary>
+    public async Task<TicketDto> MoveToBoardAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        var columns = await db.Columns.Where(c => c.BoardId == boardId).OrderBy(c => c.Position)
+            .Select(c => new { c.Id, c.Category }).ToListAsync(ct);
+        var current = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => (Guid?)t.ColumnId).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (columns.Single(c => c.Id == current).Category != ColumnCategory.Backlog)
+            throw new ConflictException("TICKET_NOT_IN_BACKLOG", "This ticket is already on the board.");
+        var target = columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted)
+            ?? columns.First(c => c.Category != ColumnCategory.Backlog);
+        // MoveAsync re-reads the ticket under the board lock; a ticket moved out of the backlog in
+        // between still lands on the board, which is what was asked.
+        return await MoveAsync(boardId, ticketId, target.Id, null, null, ct);
+    }
+
+    /// <summary>
     /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
     /// never goes down. Comments, attachments (with their files) and assignments are removed here
     /// too once they exist (#19, #22).

@@ -189,4 +189,67 @@ public class TicketMoveTests(PostgresFixture fixture) : DatabaseTestBase(fixture
             Assert.Contains(responses[1].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
         }
     }
+
+    private Task<HttpResponseMessage> MoveToBoard(Guid id) =>
+        As(_member).PostAsync($"/api/boards/{_board.Id}/tickets/{id}/move-to-board", null);
+
+    [Fact]
+    public async Task Move_to_board_puts_a_backlog_ticket_at_the_bottom_of_the_first_unstarted_column()
+    {
+        await SetUpAsync();
+        await Add("existing");
+        var idea = await Add("idea", "Backlog");
+        await Add("other idea", "Backlog");
+        // A second Unstarted column after To Do: "first" is by position, not by name.
+        var db = NewContext();
+        db.Columns.Add(new Column { Id = Guid.NewGuid(), BoardId = _board.Id, Name = "Ready", Category = ColumnCategory.Unstarted, Position = "z" });
+        await db.SaveChangesAsync();
+
+        var response = await MoveToBoard(idea);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(await Col("To Do"), (await Json(response)).GetProperty("columnId").GetGuid());
+        Assert.Equal(["existing", "idea"], await Titles("To Do"));
+        Assert.Equal(["other idea"], await Titles("Backlog"));
+    }
+
+    [Fact]
+    public async Task Move_to_board_without_an_unstarted_column_uses_the_first_column_after_the_backlog()
+    {
+        await SetUpAsync();
+        var idea = await Add("idea", "Backlog");
+        await NewContext().Columns.Where(c => c.BoardId == _board.Id && c.Category == ColumnCategory.Unstarted)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.Category, ColumnCategory.Started));
+
+        await MoveToBoard(idea);
+
+        Assert.Equal(["idea"], await Titles("To Do"));
+    }
+
+    [Fact]
+    public async Task Move_to_board_refuses_a_ticket_that_is_no_longer_in_the_backlog()
+    {
+        await SetUpAsync();
+        var t = await Add("t", "Review");
+
+        var response = await MoveToBoard(t);
+
+        Assert.Equal((HttpStatusCode.Conflict, "TICKET_NOT_IN_BACKLOG"), (response.StatusCode, await Code(response)));
+        Assert.Equal(["t"], await Titles("Review"));
+    }
+
+    [Fact]
+    public async Task Backlog_tickets_reorder_and_go_back_to_the_backlog_with_a_move()
+    {
+        await SetUpAsync();
+        var a = await Add("a", "Backlog");
+        var b = await Add("b", "Backlog");
+        var t = await Add("t");
+        var backlog = await Col("Backlog");
+
+        await Move(b, backlog, afterId: a);
+        await Move(t, backlog);
+
+        Assert.Equal(["b", "a", "t"], await Titles("Backlog"));
+    }
 }

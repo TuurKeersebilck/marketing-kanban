@@ -66,6 +66,11 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     public Task<TicketDto> Move(Guid boardId, Guid ticketId, MoveTicketRequest request, CancellationToken ct) =>
         tickets.MoveAsync(boardId, ticketId, request.ColumnId!.Value, request.BeforeId, request.AfterId, ct);
 
+    [HttpPost("{ticketId:guid}/move-to-board")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> MoveToBoard(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.MoveToBoardAsync(boardId, ticketId, ct);
+
     [HttpPost("{ticketId:guid}/archive")]
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Archive(Guid boardId, Guid ticketId, CancellationToken ct) =>

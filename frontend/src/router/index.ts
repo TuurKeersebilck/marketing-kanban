@@ -47,6 +47,13 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: "Board" },
       },
       {
+        // Same view as the board (tickets stay loaded when switching tabs), showing the Backlog column.
+        path: "b/:prefix/backlog/:ticketKey([A-Za-z]{2,6}-\\d+)?",
+        name: "board-backlog",
+        component: () => import("@/views/BoardView.vue"),
+        meta: { title: "Backlog" },
+      },
+      {
         path: "b/:prefix/settings",
         name: "board-settings",
         component: () => import("@/views/BoardSettingsView.vue"),
