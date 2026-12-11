@@ -149,5 +149,5 @@
 }
 
 /* Help pages (#65): the rich-text look, with room between sections. */
-.help-page h2 { margin-top: 1.5rem; }
+.help-page h3 { margin-top: 1.5rem; font-size: 1.0625rem; }
 .help-page kbd { border-radius: 0.25rem; border: 1px solid var(--border); padding: 0 0.3rem; font-size: 0.75rem; }

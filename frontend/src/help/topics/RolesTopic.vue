@@ -3,7 +3,7 @@ import RolesTable from "../RolesTable.vue";
 </script>
 
 <template>
-  <h2>The roles</h2>
+  <h3>The roles</h3>
   <ul>
     <li><strong>Workspace Admin</strong>: can do everything, on every board, and manages users and workspace settings.</li>
     <li><strong>Workspace Member</strong>: everyone else. Sees only the boards they were added to, and has a board role on each.</li>
@@ -12,11 +12,11 @@ import RolesTable from "../RolesTable.vue";
   </ul>
   <p>Someone who isn't on a board (and isn't a Workspace Admin) can't see it at all, and doesn't see who is on it. That is how outside partners work with you: they are Workspace Members on their own board only.</p>
 
-  <h2>Who can do what</h2>
+  <h3>Who can do what</h3>
   <RolesTable />
-  <p>"On an archived board" shows what still works on a board that is archived: it is read-only until a Workspace Admin restores it.</p>
+  <p>"On an archived board" shows what still works on a board that is archived, for whoever may do it otherwise: the board is read-only until a Workspace Admin restores it. "n/a" marks things that aren't about one board.</p>
 
-  <h2>Inviting people</h2>
+  <h3>Inviting people</h3>
   <ul>
     <li>There is no public sign-up: people join by invitation.</li>
     <li>Workspace Admins invite in <strong>Settings → Users</strong>. Board Admins add people to their board in <strong>Board settings → Members</strong> by email address: someone with an account is added at once, anyone else gets an invite email.</li>

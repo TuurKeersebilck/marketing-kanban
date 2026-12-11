@@ -16,7 +16,8 @@ public class RoleTableTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "frontend", "src", "help", "roles.json")))
             dir = dir.Parent;
-        Assert.NotNull(dir); // the repository root, above the test's bin folder
+        if (dir is null) // the repository root, above the test's bin folder
+            Assert.Fail($"frontend/src/help/roles.json not found above {AppContext.BaseDirectory}: these tests need the whole repository, not only backend/.");
         using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir!.FullName, "frontend", "src", "help", "roles.json")));
         return json.RootElement.GetProperty("rows").Deserialize<List<Row>>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
     });
@@ -44,7 +45,13 @@ public class RoleTableTests
         Assert.False(RolePermissions.Grants(WorkspaceRole.Member, null, permission));
         if (permission.Scope() == PermissionScope.Workspace)
             Assert.Null(row.ArchivedBoard); // not about a board
-        else // "still possible on an archived board", for whoever has it otherwise
-            Assert.Equal(RolePermissions.Grants(WorkspaceRole.Admin, BoardRole.Admin, permission, boardArchived: true), row.ArchivedBoard);
+        else
+        {
+            // One column for every role: "still possible on an archived board" for whoever has it otherwise.
+            // If that ever differs between roles, the table needs a column per role.
+            (WorkspaceRole, BoardRole?)[] holders = [(WorkspaceRole.Admin, null), (WorkspaceRole.Admin, BoardRole.Admin), (WorkspaceRole.Member, BoardRole.Admin), (WorkspaceRole.Member, BoardRole.Member)];
+            foreach (var (workspace, board) in holders.Where(h => RolePermissions.Grants(h.Item1, h.Item2, permission)))
+                Assert.Equal(RolePermissions.Grants(workspace, board, permission, boardArchived: true), row.ArchivedBoard);
+        }
     }
 }

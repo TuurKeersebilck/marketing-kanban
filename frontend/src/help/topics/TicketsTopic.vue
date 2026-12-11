@@ -3,10 +3,10 @@ import HelpLink from "../HelpLink.vue";
 </script>
 
 <template>
-  <h2>Creating tickets</h2>
+  <h3>Creating tickets</h3>
   <p>Click <strong>+ Add</strong> at the bottom of a column, type a title and press <kbd>Enter</kbd>. The box stays open, so you can type the next one straight away. A new ticket goes to the bottom of its column.</p>
 
-  <h2>The side panel</h2>
+  <h3>The side panel</h3>
   <p>Click a card to open the ticket in the side panel. The address changes to the ticket's key (for example <code>/b/SOC/SOC-012</code>), so you can copy it and send it to someone. <kbd>Esc</kbd> or the close button closes the panel.</p>
   <p>There is no save button: every field saves by itself.</p>
   <ul>
@@ -18,10 +18,10 @@ import HelpLink from "../HelpLink.vue";
   </ul>
   <p>The <strong>Activity</strong> section lists comments and every change to the ticket, newest first.</p>
 
-  <h2>Due dates on cards</h2>
+  <h3>Due dates on cards</h3>
   <p>A card's date turns <strong>red</strong> when it is overdue (before today) and <strong>amber</strong> when it is due today or tomorrow. "Today" is the workspace's timezone, set in Settings. Tickets in a Done column never show as overdue.</p>
 
-  <h2>Working together</h2>
+  <h3>Working together</h3>
   <p>Boards update live: when someone adds, edits, moves or deletes a ticket, you see it without reloading. If someone changes a ticket you have open, their change appears in the fields you haven't touched, and what you are typing stays.</p>
   <p>When you both changed the same field, whoever saves second is told that someone else changed the ticket at the same time: it reloads with their change, and you make yours again. Nobody overwrites the other without noticing. Changes to different fields are simply combined.</p>
 </template>

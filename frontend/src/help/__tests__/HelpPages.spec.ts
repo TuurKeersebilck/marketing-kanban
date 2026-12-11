@@ -86,6 +86,27 @@ describe("in-app help (#65)", () => {
     }
   });
 
+  it("adds no main landmark or level-1 heading of its own (the layout has them)", async () => {
+    await open("/help/boards");
+    const help = wrapper!.find("[data-testid=help]");
+    expect(help.findAll("main, h1")).toHaveLength(0);
+    expect(document.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  it("opens the next topic at the top, not where the last one was scrolled to", async () => {
+    await open("/help/boards");
+    const main = document.querySelector("[data-testid=help]")!.closest("main")!; // the layout's scroller
+    let top = 0; // jsdom doesn't scroll: keep the value so the page's reset shows
+    Object.defineProperty(main, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+    top = 900;
+
+    await wrapper!.find("[data-testid=help-next]").trigger("click");
+    await settle();
+
+    expect(helpTitle()).toBe(HELP_TOPICS[1].title);
+    expect(top).toBe(0);
+  });
+
   it("says so for a topic that doesn't exist", async () => {
     await open("/help/nothing-here");
     expect(helpTitle()).toBe("There is no help page here");

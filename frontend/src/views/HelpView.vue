@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, shallowRef, watch, type Component } from "vue";
+import { computed, defineAsyncComponent, ref, shallowRef, watch, type Component } from "vue";
 import { useRoute } from "vue-router";
 import { ArrowLeft, ArrowRight } from "@lucide/vue";
 import { HELP_PAGES, HELP_TOPICS, helpTopic } from "@/help/topics";
@@ -11,6 +11,17 @@ const topic = computed(() => (route.params.topic ? helpTopic(route.params.topic)
 const unknown = computed(() => !!route.params.topic && !topic.value);
 const page = shallowRef<Component | null>(null);
 watch(topic, (t) => (page.value = t ? defineAsyncComponent(HELP_PAGES[t.slug]) : null), { immediate: true });
+
+// The layout's <main> scrolls, not the window, so the router's scroll handling doesn't reach it:
+// another topic starts at the top.
+const root = ref<HTMLElement | null>(null);
+watch(
+  () => route.params.topic,
+  () => {
+    const scroller = root.value?.closest("main");
+    if (scroller) scroller.scrollTop = 0;
+  },
+);
 const next = computed(() => {
   const i = HELP_TOPICS.findIndex((t) => t.slug === topic.value?.slug);
   return i >= 0 ? HELP_TOPICS[i + 1] : undefined;
@@ -34,9 +45,9 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
       </ul>
     </nav>
 
-    <main class="min-w-0 flex-1" data-testid="help">
+    <section ref="root" class="min-w-0 flex-1" data-testid="help">
       <template v-if="unknown">
-        <h1 class="text-xl font-semibold" data-testid="help-title">There is no help page here</h1>
+        <h2 class="text-xl font-semibold" data-testid="help-title">There is no help page here</h2>
         <p class="mt-2 text-sm text-muted-foreground"><RouterLink to="/help" class="underline">See all help topics</RouterLink></p>
       </template>
 
@@ -44,7 +55,7 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
         <RouterLink to="/help" class="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground xl:hidden">
           <ArrowLeft class="size-4" /> All help topics
         </RouterLink>
-        <h1 class="mb-4 text-xl font-semibold" data-testid="help-title">{{ topic.title }}</h1>
+        <h2 class="mb-4 text-xl font-semibold" data-testid="help-title">{{ topic.title }}</h2>
         <article class="rich-text help-page max-w-prose">
           <component :is="page" />
         </article>
@@ -59,7 +70,7 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
       </template>
 
       <template v-else>
-        <h1 class="text-xl font-semibold" data-testid="help-title">Help</h1>
+        <h2 class="text-xl font-semibold" data-testid="help-title">Help</h2>
         <p class="mt-1 mb-5 text-sm text-muted-foreground">What the app can do and how to use it. Start at the top, or pick a topic.</p>
         <ul class="grid gap-3 sm:grid-cols-2" data-testid="help-topics">
           <li v-for="t in HELP_TOPICS" :key="t.slug">
@@ -70,6 +81,6 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
           </li>
         </ul>
       </template>
-    </main>
+    </section>
   </div>
 </template>
