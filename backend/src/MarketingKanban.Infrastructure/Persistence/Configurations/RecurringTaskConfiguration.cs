@@ -42,3 +42,14 @@ public sealed class RecurringTaskLabelConfiguration : IEntityTypeConfiguration<R
         builder.HasOne(l => l.Label).WithMany().HasForeignKey(l => l.LabelId).OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+public sealed class RecurringOccurrenceConfiguration : IEntityTypeConfiguration<RecurringOccurrence>
+{
+    public void Configure(EntityTypeBuilder<RecurringOccurrence> builder)
+    {
+        // UNIQUE (RecurringTaskId, OccurrenceDate): the generator can never create a date twice.
+        builder.HasKey(o => new { o.RecurringTaskId, o.OccurrenceDate });
+        builder.HasOne<RecurringTask>().WithMany().HasForeignKey(o => o.RecurringTaskId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Ticket>().WithMany().HasForeignKey(o => o.TicketId).OnDelete(DeleteBehavior.SetNull);
+    }
+}

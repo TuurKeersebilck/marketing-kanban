@@ -10,6 +10,7 @@ describe("describeActivity", () => {
 
   it.each<[string, TicketActivity, string | null]>([
     ["created", row("Created", null, "Launch"), "created this ticket"],
+    ["created by recurrence", row("CreatedByRecurrence", null, "Weekly report"), "created this ticket from the recurring ticket “Weekly report”"],
     ["renamed", row("TitleChanged", "Launch", "Launch video"), "renamed this from “Launch” to “Launch video”"],
     ["due date set", row("DueDateChanged", null, "2026-12-12"), `set the due date to ${day("2026-12-12")}`],
     ["due date changed", row("DueDateChanged", "2026-12-12", "2026-12-20"), `changed the due date from ${day("2026-12-12")} to ${day("2026-12-20")}`],

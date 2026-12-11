@@ -69,6 +69,14 @@ describe("TicketTimeline", () => {
     document.body.innerHTML = "";
   });
 
+  it("names changes the app made itself Automation", async () => {
+    vi.mocked(ticketService.activity).mockResolvedValue([change({ type: "CreatedByRecurrence", actor: null, oldValue: null, newValue: "Weekly report" })]);
+    const wrapper = await mountComments();
+
+    expect(wrapper.find("[data-testid=change-a1]").text()).toContain("Automation created this ticket from the recurring ticket “Weekly report”");
+    wrapper.unmount();
+  });
+
   it("lists the comments with author, server HTML and an edited marker", async () => {
     vi.mocked(commentService.list).mockResolvedValue([
       comment({ id: "c2", body: "<p><strong>Second</strong></p>", editedAt: "2026-12-11T10:00:00Z" }),

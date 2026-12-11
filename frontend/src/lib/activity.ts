@@ -17,13 +17,15 @@ export type TicketActivityType =
   | "AttachmentAdded"
   | "AttachmentRemoved"
   | "CommentAdded"
-  | "CommentDeleted";
+  | "CommentDeleted"
+  | "CreatedByRecurrence";
 
 /** One change to a ticket. Values are text as of the change (a title, an ISO date, a column name); null is "none". */
 export interface TicketActivity {
   id: string;
   type: TicketActivityType;
-  actor: UserRef;
+  /** Null: done by the app itself (a recurring ticket, auto-archive): shown as {@link AUTOMATION}. */
+  actor: UserRef | null;
   oldValue: string | null;
   newValue: string | null;
   createdAt: string;
@@ -42,11 +44,16 @@ const quoted = (text: string | null) => `“${text ?? ""}”`;
  * What happened, after the actor's name: "moved this from To Do to In Progress". Null for rows the
  * timeline doesn't show on their own (CommentAdded: the comment itself is in the timeline).
  */
+/** Who the timeline names for changes the app made itself. */
+export const AUTOMATION = "Automation";
+
 export function describeActivity(a: TicketActivity): string | null {
   const { oldValue: from, newValue: to } = a;
   switch (a.type) {
     case "Created":
       return "created this ticket";
+    case "CreatedByRecurrence":
+      return `created this ticket from the recurring ticket ${quoted(to)}`;
     case "TitleChanged":
       return `renamed this from ${quoted(from)} to ${quoted(to)}`;
     case "DueDateChanged":
@@ -80,7 +87,7 @@ export function describeActivity(a: TicketActivity): string | null {
     case "CommentAdded":
       return null;
     case "CommentDeleted":
-      return from && from !== a.actor.displayName ? `deleted a comment by ${from}` : "deleted a comment";
+      return from && from !== a.actor?.displayName ? `deleted a comment by ${from}` : "deleted a comment";
     default:
       // A type this app version doesn't know yet (an older tab after an update).
       return "changed this ticket";

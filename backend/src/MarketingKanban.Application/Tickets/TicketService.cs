@@ -49,7 +49,8 @@ public sealed record TicketDto(
 public sealed record TicketActivityDto(
     Guid Id,
     TicketActivityType Type,
-    UserRefDto Actor,
+    /// <summary>Null: done by the app itself (recurrence, auto-archive).</summary>
+    UserRefDto? Actor,
     string? OldValue,
     string? NewValue,
     DateTimeOffset CreatedAt);
@@ -99,7 +100,7 @@ public sealed class TicketService(
             throw NotFound();
         return await db.TicketActivity.AsNoTracking().Where(a => a.TicketId == ticketId)
             .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Step)
-            .Select(a => new TicketActivityDto(a.Id, a.Type, new UserRefDto(a.ActorId, a.Actor.DisplayName),
+            .Select(a => new TicketActivityDto(a.Id, a.Type, a.ActorId == null ? null : new UserRefDto(a.ActorId.Value, a.Actor!.DisplayName),
                 a.OldValue, a.NewValue, a.CreatedAt))
             .ToListAsync(ct);
     }
@@ -536,14 +537,7 @@ public sealed class TicketService(
         return await ReadAsync(boardId, ticketId, ct);
     }
 
-    /// <summary>Workspace roles that see every board (Workspace Admin), from RolePermissions, not by name.</summary>
-    private static readonly WorkspaceRole[] SeeEveryBoard = Enum.GetValues<WorkspaceRole>()
-        .Where(r => RolePermissions.Grants(r, null, Permission.BoardView)).ToArray();
-
-    private IQueryable<User> Assignable(Guid boardId) =>
-        db.Users.Where(u => !u.IsDisabled
-                            && (SeeEveryBoard.Contains(u.WorkspaceRole)
-                                || db.BoardMembers.Any(m => m.BoardId == boardId && m.UserId == u.Id)));
+    private IQueryable<User> Assignable(Guid boardId) => Assignees.Assignable(db, boardId);
 
     private static ValidationException NotAssignable() =>
         new("ASSIGNEE_NOT_ALLOWED", "Only members of this board and Workspace Admins can be assigned.");

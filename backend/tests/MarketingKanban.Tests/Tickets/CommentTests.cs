@@ -112,7 +112,7 @@ public class CommentTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var list = (await List()).EnumerateArray().Select(c => c.GetProperty("body").GetString()).ToList();
         Assert.Equal(["<p>Second</p>", "<p>First</p>"], list);
         var activity = NewContext().TicketActivity.Where(a => a.TicketId == _ticket && a.Type == TicketActivityType.CommentAdded)
-            .Select(a => a.ActorId).ToList();
+            .Select(a => a.ActorId!.Value).ToList();
         Assert.Equal(new[] { _member.Id, _colleague.Id }.Order(), activity.Order());
     }
 

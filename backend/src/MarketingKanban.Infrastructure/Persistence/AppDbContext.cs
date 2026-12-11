@@ -37,6 +37,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<RecurringTask> RecurringTasks => Set<RecurringTask>();
     public DbSet<RecurringTaskAssignee> RecurringTaskAssignees => Set<RecurringTaskAssignee>();
     public DbSet<RecurringTaskLabel> RecurringTaskLabels => Set<RecurringTaskLabel>();
+    public DbSet<RecurringOccurrence> RecurringOccurrences => Set<RecurringOccurrence>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

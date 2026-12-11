@@ -44,6 +44,18 @@ public class RecurringTask
     public RecurrenceRule Rule => new(Frequency, Interval, Weekdays, MonthDay, StartDate, EndDate);
 }
 
+/// <summary>
+/// One date of a template that has been handled (#31). The primary key (template, date) makes creating it
+/// twice impossible, also across restarts and parallel runs. Kept when the ticket is deleted (TicketId null).
+/// </summary>
+public class RecurringOccurrence
+{
+    public Guid RecurringTaskId { get; set; }
+    public DateOnly OccurrenceDate { get; set; }
+    public Guid? TicketId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 public class RecurringTaskAssignee
 {
     public Guid RecurringTaskId { get; set; }

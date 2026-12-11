@@ -40,6 +40,9 @@ public static class DependencyInjection
         // Off in tests (they run passes themselves); one instance only, like the outbox.
         if (configuration.GetValue("NOTIFICATION_WORKER_ENABLED", true))
             services.AddHostedService<NotificationDigestWorker>();
+        // Off in tests (they run passes themselves). Safe with more instances: the occurrence key stops duplicates.
+        if (configuration.GetValue("RECURRING_WORKER_ENABLED", true))
+            services.AddHostedService<Recurring.RecurringTicketWorker>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AppDbContext>("database");

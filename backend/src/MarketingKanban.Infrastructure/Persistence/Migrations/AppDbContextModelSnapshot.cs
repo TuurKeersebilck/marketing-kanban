@@ -441,6 +441,27 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("PendingNotifications");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringOccurrence", b =>
+                {
+                    b.Property<Guid>("RecurringTaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("OccurrenceDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("RecurringTaskId", "OccurrenceDate");
+
+                    b.HasIndex("TicketId");
+
+                    b.ToTable("RecurringOccurrences");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTask", b =>
                 {
                     b.Property<Guid>("Id")
@@ -626,7 +647,7 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ActorId")
+                    b.Property<Guid?>("ActorId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -1086,6 +1107,20 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringOccurrence", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.RecurringTask", null)
+                        .WithMany()
+                        .HasForeignKey("RecurringTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Ticket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTask", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
@@ -1171,8 +1206,7 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasOne("MarketingKanban.Domain.Entities.User", "Actor")
                         .WithMany()
                         .HasForeignKey("ActorId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
                         .WithMany("Activity")

@@ -52,6 +52,7 @@ public static class DependencyInjection
         services.AddScoped<TicketNotifier>();
         services.AddScoped<WorkspaceClock>();
         services.AddScoped<RecurringTaskService>();
+        services.AddScoped<RecurringTicketGenerator>();
         services.AddScoped<NotificationDigestProcessor>();
         return services;
     }
