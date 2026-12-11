@@ -54,6 +54,13 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: "Backlog" },
       },
       {
+        // Same view again: the board's archived tickets, opening read-only in the panel.
+        path: "b/:prefix/archived/:ticketKey([A-Za-z]{2,6}-\\d+)?",
+        name: "board-archived",
+        component: () => import("@/views/BoardView.vue"),
+        meta: { title: "Archived tickets" },
+      },
+      {
         path: "b/:prefix/settings",
         name: "board-settings",
         component: () => import("@/views/BoardSettingsView.vue"),

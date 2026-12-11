@@ -25,6 +25,8 @@ export interface Ticket {
   priority: TicketPriority | null;
   position: string;
   isArchived: boolean;
+  /** When it was archived; null while active. */
+  archivedAt: string | null;
   completedAt: string | null;
   createdBy: UserRef;
   createdAt: string;

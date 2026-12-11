@@ -319,6 +319,21 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task The_archived_list_shows_the_most_recently_archived_first()
+    {
+        var (member, board) = await BoardWithMemberAsync();
+        var first = await CreateOk(As(member), board, title: "first");
+        var second = await CreateOk(As(member), board, title: "second");
+        await CreateOk(As(member), board, title: "active");
+
+        await As(member).PostAsync($"/api/boards/{board.Id}/tickets/{Id(second)}/archive", null);
+        await As(member).PostAsync($"/api/boards/{board.Id}/tickets/{Id(first)}/archive", null);
+        var list = await Json(await As(member).GetAsync($"/api/boards/{board.Id}/tickets?archived=true"));
+
+        Assert.Equal(["first", "second"], list.EnumerateArray().Select(t => t.GetProperty("title").GetString()));
+    }
+
+    [Fact]
     public async Task The_board_list_follows_column_order_then_position()
     {
         var (member, board) = await BoardWithMemberAsync();

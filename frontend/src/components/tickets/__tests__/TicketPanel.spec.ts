@@ -30,7 +30,7 @@ const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "T
 
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: "t1", boardId: "b1", columnId: "todo", number: 12, key: "SOC-012", title: "Launch post", description: null, dueDate: null,
-  priority: null, position: "a0", isArchived: false, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
+  priority: null, position: "a0", isArchived: false, archivedAt: null, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
   createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, assignees: [], labels: [], ...over,
 });
 
@@ -447,7 +447,7 @@ describe("TicketPanel", () => {
     document.body.innerHTML = "";
 
     vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ isArchived: true }));
-    vi.mocked(ticketService.restore).mockResolvedValue(ticket({ isArchived: false, version: 8 }));
+    vi.mocked(ticketService.restore).mockResolvedValue(ticket({ isArchived: false, archivedAt: null, version: 8 }));
     const archived = await mountPanel();
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.readOnly).toBe(true);
     inBody("[data-testid=ticket-restore]")!.click();
