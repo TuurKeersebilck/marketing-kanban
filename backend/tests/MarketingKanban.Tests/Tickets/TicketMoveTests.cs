@@ -120,6 +120,9 @@ public class TicketMoveTests(PostgresFixture fixture) : DatabaseTestBase(fixture
         // `gone` isn't in To Do (the client's view is old): anchor on `b`, so it lands right above b.
         await Move(moved, toDo, beforeId: gone, afterId: b);
         Assert.Equal(["a", "moved", "b"], await Titles("To Do"));
+        // Dropped at the top of To Do (nothing above) while the ticket below has left: still the top.
+        await Move(b, toDo, afterId: gone);
+        Assert.Equal(["b", "a", "moved"], await Titles("To Do"));
         // Neither neighbour is in Done: bottom.
         await Move(a, await Col("Done"), beforeId: gone, afterId: b);
         Assert.Equal(["a"], await Titles("Done"));

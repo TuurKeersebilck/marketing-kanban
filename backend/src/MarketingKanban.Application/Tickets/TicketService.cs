@@ -206,7 +206,7 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     /// <summary>
     /// Puts the ticket in <paramref name="columnId"/> between two neighbours the client saw:
     /// <paramref name="beforeId"/> is the ticket that ends up directly above it, <paramref name="afterId"/>
-    /// the one directly below; both null means an empty column (it goes to the bottom). The server
+    /// the one directly below; only afterId means the top, both null an empty column (it goes to the bottom). The server
     /// anchors on the first neighbour still in that column and reads the other side itself, so a client
     /// whose view is out of date can't break the order. Not a content edit: no version, last move wins.
     /// Entering a Done column completes the ticket, leaving one reopens it.
@@ -235,7 +235,12 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             .OrderBy(t => t.Position).ThenBy(t => t.Number).Select(t => new { t.Id, t.Position }).ToListAsync(ct);
         var above = beforeId is null ? -1 : others.FindIndex(t => t.Id == beforeId);
         var below = afterId is null ? -1 : others.FindIndex(t => t.Id == afterId);
-        var slot = above >= 0 ? above + 1 : below >= 0 ? below : others.Count; // index in `others` to insert at
+        // Index in `others` to insert at. No ticket above (beforeId null) is a drop at the top, also when
+        // the ticket below has left meanwhile; a ticket above that isn't here any more falls back to the bottom.
+        var slot = above >= 0 ? above + 1
+            : below >= 0 ? below
+            : beforeId is null && afterId is not null ? 0
+            : others.Count;
         var position = FractionalIndex.Between(
             slot > 0 ? others[slot - 1].Position : null,
             slot < others.Count ? others[slot].Position : null);

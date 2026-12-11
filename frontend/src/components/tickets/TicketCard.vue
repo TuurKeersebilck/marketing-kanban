@@ -48,10 +48,11 @@ const priority = computed(() => (props.ticket.priority ? PRIORITY[props.ticket.p
     <span
       v-if="due"
       :class="[
-        'flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-xs',
+        'flex w-fit items-center gap-1 rounded py-0.5 text-xs',
+        state && 'px-1.5',
         state === 'overdue' && 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300',
         state === 'soon' && 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-        !state && 'px-0 text-muted-foreground',
+        !state && 'text-muted-foreground',
       ]"
       :data-due="state ?? 'later'"
       data-testid="ticket-due-date"

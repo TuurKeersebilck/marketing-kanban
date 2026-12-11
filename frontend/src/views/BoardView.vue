@@ -33,7 +33,7 @@ usePageTitle(title);
 const boardColumns = computed(() => board.value?.columns.filter((c) => c.category !== "Backlog") ?? []);
 const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers"));
 
-/** The board's active tickets in board order (column, then position). Drag-and-drop arrives with #17. */
+/** The board's active tickets in board order (column, then position), as the server confirmed them. */
 const tickets = ref<Ticket[]>([]);
 const ticketsError = ref<string | null>(null);
 let latestTickets = 0;
@@ -101,25 +101,27 @@ const canMove = computed(() => can("TicketEdit"));
 
 /** A drop: the lists already show it; tell the server its new neighbours there. */
 async function onDragEnd(event: SortableEvent) {
-  dragging.value = false;
-  const b = board.value;
-  const columnId = (event.to as HTMLElement).dataset.columnId;
-  const ticketId = (event.item as HTMLElement).dataset.ticketId;
-  if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex)) {
-    rebuild();
-    return;
-  }
-  await nextTick();
-  const list = lists.value[columnId] ?? [];
-  const index = list.findIndex((t) => t.id === ticketId);
-  const beforeId = list[index - 1]?.id ?? null;
-  const afterId = list[index + 1]?.id ?? null;
+  // Counted before `dragging` drops, so no reload can rebuild the lists (undoing the drop) before
+  // the neighbours are read below.
   movesInFlight.value++;
+  dragging.value = false;
   try {
-    const moved = await ticketService.move(b.id, ticketId, columnId, beforeId, afterId);
-    if (board.value?.id === b.id) upsert(moved);
-  } catch (err) {
-    toast.error(toApiError(err).message);
+    const b = board.value;
+    const columnId = (event.to as HTMLElement).dataset.columnId;
+    const ticketId = (event.item as HTMLElement).dataset.ticketId;
+    if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex)) return;
+    await nextTick(); // v-model has the drop now
+    const list = lists.value[columnId] ?? [];
+    const index = list.findIndex((t) => t.id === ticketId);
+    if (index < 0) return;
+    const beforeId = list[index - 1]?.id ?? null;
+    const afterId = list[index + 1]?.id ?? null;
+    try {
+      const moved = await ticketService.move(b.id, ticketId, columnId, beforeId, afterId);
+      if (board.value?.id === b.id) upsert(moved);
+    } catch (err) {
+      toast.error(toApiError(err).message);
+    }
   } finally {
     movesInFlight.value--;
     rebuild();
@@ -130,7 +132,6 @@ async function onDragEnd(event: SortableEvent) {
 useEventListener(document, "visibilitychange", () => {
   if (document.visibilityState === "visible" && !dragging.value && movesInFlight.value === 0) void loadTickets();
 });
-
 
 const openNumber = computed(() => {
   const key = route.params.ticketKey;
