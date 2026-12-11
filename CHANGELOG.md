@@ -20,6 +20,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Board members: Board settings → Members lists who is on the board; Board Admins add people by exact email (existing accounts are added, others invited), change roles and remove people. A board keeps at least one Board Admin unless a Workspace Admin takes the last one away. User lookups only return people who share a board with you (#13)
 - Columns: Board settings → Columns to add, rename, reorder (up and down), recategorise (To do, In progress, Done) and delete columns. The Backlog column stays first and fixed, and a board keeps at least one Done column. Positions are computed by the server (#14)
 - Toasts are now styled and float at the bottom right: the vue-sonner stylesheet was never imported, so every toast rendered unstyled below the page (#13)
+- Tickets (API): create in any column with keys like `MKT-001` from a per-board counter (numbers never reused, also after a delete), edit title, due date and priority with a conflict check against stale edits, archive and restore, delete. Every change is recorded as activity. Columns with tickets can't be deleted, and a column that becomes Done completes its tickets (#15)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

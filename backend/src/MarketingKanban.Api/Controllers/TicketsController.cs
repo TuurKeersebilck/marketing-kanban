@@ -1,0 +1,73 @@
+using System.ComponentModel.DataAnnotations;
+using MarketingKanban.Api.Authorization;
+using MarketingKanban.Application.Tickets;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using Microsoft.AspNetCore.Mvc;
+
+namespace MarketingKanban.Api.Controllers;
+
+/// <summary>The length only stops oversized bodies; the real rule runs after trimming in TicketService.</summary>
+public sealed record CreateTicketRequest(
+    [Required] Guid? ColumnId,
+    [Required, MaxLength(Ticket.MaxTitleLength * 2)] string? Title,
+    DateOnly? DueDate,
+    TicketPriority? Priority);
+
+/// <summary>The whole editable state plus the version it was based on (409 TICKET_CHANGED when stale).</summary>
+public sealed record UpdateTicketRequest(
+    [Required, MaxLength(Ticket.MaxTitleLength * 2)] string? Title,
+    DateOnly? DueDate,
+    TicketPriority? Priority,
+    [Required] uint? Version);
+
+[Route("api/boards/{boardId:guid}/tickets")]
+public sealed class TicketsController(TicketService tickets) : ApiControllerBase
+{
+    /// <summary>Active tickets in board order, or with <c>?archived=true</c> the archived ones.</summary>
+    [HttpGet]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<IReadOnlyList<TicketDto>> List(Guid boardId, CancellationToken ct, [FromQuery] bool archived = false) =>
+        tickets.ListAsync(boardId, archived, ct);
+
+    [HttpGet("{ticketId:guid}")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<TicketDto> Get(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.GetAsync(boardId, ticketId, ct);
+
+    [HttpGet("{ticketId:guid}/activity")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<IReadOnlyList<TicketActivityDto>> Activity(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.ActivityAsync(boardId, ticketId, ct);
+
+    [HttpPost]
+    [RequiresPermission(Permission.TicketCreate)]
+    public async Task<ActionResult<TicketDto>> Create(Guid boardId, CreateTicketRequest request, CancellationToken ct)
+    {
+        var ticket = await tickets.CreateAsync(boardId, request.ColumnId!.Value, request.Title!, request.DueDate, request.Priority, ct);
+        return CreatedAtAction(nameof(Get), new { boardId, ticketId = ticket.Id }, ticket);
+    }
+
+    [HttpPut("{ticketId:guid}")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Update(Guid boardId, Guid ticketId, UpdateTicketRequest request, CancellationToken ct) =>
+        tickets.UpdateAsync(boardId, ticketId, request.Title!, request.DueDate, request.Priority, request.Version!.Value, ct);
+
+    [HttpPost("{ticketId:guid}/archive")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Archive(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.SetArchivedAsync(boardId, ticketId, true, ct);
+
+    [HttpPost("{ticketId:guid}/restore")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Restore(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.SetArchivedAsync(boardId, ticketId, false, ct);
+
+    [HttpDelete("{ticketId:guid}")]
+    [RequiresPermission(Permission.TicketDelete)]
+    public async Task<IActionResult> Delete(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await tickets.DeleteAsync(boardId, ticketId, ct);
+        return NoContent();
+    }
+}

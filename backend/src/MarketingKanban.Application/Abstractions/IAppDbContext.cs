@@ -1,5 +1,6 @@
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace MarketingKanban.Application.Abstractions;
@@ -20,6 +21,11 @@ public interface IAppDbContext
     DbSet<PasswordResetToken> PasswordResetTokens { get; }
     DbSet<Workspace> Workspaces { get; }
     DbSet<Column> Columns { get; }
+    DbSet<Ticket> Tickets { get; }
+    DbSet<TicketActivity> TicketActivity { get; }
+
+    /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
+    EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
 
     /// <summary>For explicit transactions, when an atomic claim (ExecuteUpdate) and tracked changes must commit together.</summary>
     DatabaseFacade Database { get; }

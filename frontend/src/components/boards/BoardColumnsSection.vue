@@ -257,7 +257,7 @@ async function add() {
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ deleteTarget?.name }}?</AlertDialogTitle>
           <AlertDialogDescription>
-            A board always keeps its Backlog column and at least one Done column.
+            Only empty columns can be deleted, archived tickets included. A board always keeps its Backlog column and at least one Done column.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -14,7 +14,7 @@ namespace MarketingKanban.Application.Boards;
 /// starts by locking the board row, so the "at least one Done" check and the neighbours a new
 /// position is computed from can't change underneath it.
 /// </summary>
-public sealed class ColumnService(IAppDbContext db, IAccessService access, BoardService boards)
+public sealed class ColumnService(IAppDbContext db, IAccessService access, BoardService boards, TimeProvider time)
 {
     /// <summary>A moved column's key longer than this triggers fresh keys for the whole board.</summary>
     public const int RebalanceLength = 50;
@@ -55,7 +55,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
             EnsureSettable(category);
             if (column.Category == ColumnCategory.Done)
                 await EnsureAnotherDoneAsync(boardId, columnId, ct);
-            // Tickets in this column: entering or leaving Done sets or clears CompletedAt (#15).
+            await FollowDoneAsync(columnId, column.Category, category, ct);
             column.Category = category;
         }
         column.Name = name;
@@ -119,8 +119,9 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
             throw BacklogFixed();
         if (column.Category == ColumnCategory.Done)
             await EnsureAnotherDoneAsync(boardId, columnId, ct);
-        // A column that still has tickets, archived ones included, can't be deleted: 409
-        // COLUMN_HAS_TICKETS. The check is added with tickets (#15), see technical-debt.md.
+        // Archived tickets count: they still belong to the column and are restored into it.
+        if (await db.Tickets.AnyAsync(t => t.ColumnId == columnId, ct))
+            throw new ConflictException("COLUMN_HAS_TICKETS", "This column still has tickets, archived ones included. Move them first.");
         db.Columns.Remove(column);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -134,6 +135,26 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
     private Task LockColumnsAsync(Guid boardId, CancellationToken ct) =>
         db.Boards.Where(b => b.Id == boardId)
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
+
+    /// <summary>
+    /// A column becoming Done completes its tickets (now); one that stops being Done un-completes them.
+    /// Already-completed tickets keep their time when a Done column stays Done.
+    /// </summary>
+    private async Task FollowDoneAsync(Guid columnId, ColumnCategory from, ColumnCategory to, CancellationToken ct)
+    {
+        if (from != ColumnCategory.Done && to == ColumnCategory.Done)
+        {
+            var now = time.GetUtcNow();
+            await db.Tickets.Where(t => t.ColumnId == columnId && t.CompletedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedAt, now).SetProperty(t => t.UpdatedAt, now), ct);
+        }
+        else if (from == ColumnCategory.Done && to != ColumnCategory.Done)
+        {
+            var now = time.GetUtcNow();
+            await db.Tickets.Where(t => t.ColumnId == columnId)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CompletedAt, (DateTimeOffset?)null).SetProperty(t => t.UpdatedAt, now), ct);
+        }
+    }
 
     private async Task<Column> FindAsync(Guid boardId, Guid columnId, CancellationToken ct) =>
         await db.Columns.SingleOrDefaultAsync(c => c.Id == columnId && c.BoardId == boardId, ct)

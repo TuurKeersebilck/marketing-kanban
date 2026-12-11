@@ -23,6 +23,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<Column> Columns => Set<Column>();
+    public DbSet<Ticket> Tickets => Set<Ticket>();
+    public DbSet<TicketActivity> TicketActivity => Set<TicketActivity>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
