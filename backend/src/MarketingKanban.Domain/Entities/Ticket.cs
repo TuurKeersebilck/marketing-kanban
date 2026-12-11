@@ -1,0 +1,57 @@
+namespace MarketingKanban.Domain.Entities;
+
+public enum TicketPriority
+{
+    Low,
+    Medium,
+    High,
+    Urgent,
+}
+
+/// <summary>
+/// A card on a board (business-rules#Tickets). The id is internal; people use the key
+/// <c>PREFIX-001</c>, built from the board's prefix and <see cref="Number"/>.
+/// </summary>
+public class Ticket
+{
+    public const int MaxTitleLength = 200;
+
+    public Guid Id { get; set; }
+    public Guid BoardId { get; set; }
+    public Guid ColumnId { get; set; }
+
+    /// <summary>Per board, from the board's counter: only goes up, never reused (Board.TicketCounter).</summary>
+    public int Number { get; set; }
+
+    public string Title { get; set; } = "";
+
+    /// <summary>A calendar date in the workspace timezone, no time.</summary>
+    public DateOnly? DueDate { get; set; }
+
+    /// <summary>Null: no priority.</summary>
+    public TicketPriority? Priority { get; set; }
+
+    /// <summary>Fractional index within the column (collation "C" in the database), computed by the server.</summary>
+    public string Position { get; set; } = "";
+
+    /// <summary>Hidden from the board and backlog, listed under Archived; keeps everything.</summary>
+    public bool IsArchived { get; set; }
+
+    /// <summary>Set when the ticket enters a Done column (or its column becomes Done), cleared when it leaves.</summary>
+    public DateTimeOffset? CompletedAt { get; set; }
+
+    public Guid CreatedById { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>Optimistic concurrency token: PostgreSQL's xmin, changed by every write to the row.</summary>
+    public uint Version { get; set; }
+
+    public Board Board { get; set; } = null!;
+    public Column Column { get; set; } = null!;
+    public User CreatedBy { get; set; } = null!;
+    public ICollection<TicketActivity> Activity { get; } = new List<TicketActivity>();
+
+    /// <summary><c>MKT-001</c>: at least three digits, more when needed (<c>MKT-1000</c>).</summary>
+    public static string FormatKey(string prefix, int number) => $"{prefix}-{number:D3}";
+}

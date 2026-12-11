@@ -1,0 +1,33 @@
+namespace MarketingKanban.Domain.Entities;
+
+/// <summary>
+/// What happened to a ticket (business-rules#Activity). Each feature adds the types it records:
+/// moves (#17), assignees (#19), labels (#20), description (#21), attachments (#22).
+/// </summary>
+public enum TicketActivityType
+{
+    Created,
+    TitleChanged,
+    DueDateChanged,
+    PriorityChanged,
+    Archived,
+    Restored,
+}
+
+/// <summary>
+/// One change to a ticket, written in the same transaction as the change. Old and new values are
+/// stored as text (a title, an ISO date, a priority name); null means "none". Deleted with the ticket.
+/// </summary>
+public class TicketActivity
+{
+    public Guid Id { get; set; }
+    public Guid TicketId { get; set; }
+    public Guid ActorId { get; set; }
+    public TicketActivityType Type { get; set; }
+    public string? OldValue { get; set; }
+    public string? NewValue { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Ticket Ticket { get; set; } = null!;
+    public User Actor { get; set; } = null!;
+}

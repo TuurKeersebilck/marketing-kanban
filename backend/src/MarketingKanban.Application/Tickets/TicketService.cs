@@ -1,0 +1,250 @@
+using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Authorization;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain.Exceptions;
+using MarketingKanban.Domain.Ordering;
+using Microsoft.EntityFrameworkCore;
+
+namespace MarketingKanban.Application.Tickets;
+
+public sealed record UserRefDto(Guid Id, string DisplayName);
+
+public sealed record TicketDto(
+    Guid Id,
+    Guid BoardId,
+    Guid ColumnId,
+    int Number,
+    string Key,
+    string Title,
+    DateOnly? DueDate,
+    TicketPriority? Priority,
+    string Position,
+    bool IsArchived,
+    DateTimeOffset? CompletedAt,
+    UserRefDto CreatedBy,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    uint Version);
+
+public sealed record TicketActivityDto(
+    Guid Id,
+    TicketActivityType Type,
+    UserRefDto Actor,
+    string? OldValue,
+    string? NewValue,
+    DateTimeOffset CreatedAt);
+
+/// <summary>
+/// Tickets (business-rules#Tickets). Every query is scoped to the board in the URL, after the
+/// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
+/// change writes its activity in the same SaveChanges (one transaction).
+/// </summary>
+public sealed class TicketService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time)
+{
+    /// <summary>
+    /// The board's tickets: active ones in board order (column, then position), or the archived ones,
+    /// most recently changed first.
+    /// </summary>
+    public async Task<IReadOnlyList<TicketDto>> ListAsync(Guid boardId, bool archived, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        var tickets = db.Tickets.AsNoTracking().Where(t => t.BoardId == boardId && t.IsArchived == archived);
+        tickets = archived
+            ? tickets.OrderByDescending(t => t.UpdatedAt).ThenByDescending(t => t.Number)
+            : tickets.OrderBy(t => t.Column.Position).ThenBy(t => t.Position).ThenBy(t => t.Number);
+        return await Project(tickets).ToListAsync(ct);
+    }
+
+    public async Task<TicketDto> GetAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        return await ReadAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>Newest first.</summary>
+    public async Task<IReadOnlyList<TicketActivityDto>> ActivityAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        if (!await db.Tickets.AnyAsync(t => t.Id == ticketId && t.BoardId == boardId, ct))
+            throw NotFound();
+        return await db.TicketActivity.AsNoTracking().Where(a => a.TicketId == ticketId)
+            .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
+            .Select(a => new TicketActivityDto(a.Id, a.Type, new UserRefDto(a.ActorId, a.Actor.DisplayName),
+                a.OldValue, a.NewValue, a.CreatedAt))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Creates the ticket at the bottom of <paramref name="columnId"/>. The number comes from the
+    /// board's counter: the increment locks the board row until commit, so parallel creates take
+    /// turns and each reads back its own value. A failed create rolls the increment back with it,
+    /// so numbers have no gaps.
+    /// </summary>
+    public async Task<TicketDto> CreateAsync(Guid boardId, Guid columnId, string title, DateOnly? dueDate,
+        TicketPriority? priority, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketCreate, boardId, ct);
+        title = ValidTitle(title);
+        EnsureDefined(priority);
+        var now = time.GetUtcNow();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Boards.Where(b => b.Id == boardId)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.TicketCounter, b => b.TicketCounter + 1), ct);
+        var number = await db.Boards.Where(b => b.Id == boardId).Select(b => b.TicketCounter).SingleAsync(ct);
+
+        // Checked under the board lock, which column changes take too: the column can't be deleted
+        // or recategorised between this check and the insert.
+        var category = await db.Columns.Where(c => c.Id == columnId && c.BoardId == boardId)
+            .Select(c => (ColumnCategory?)c.Category).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("COLUMN_NOT_FOUND", "Column not found.");
+
+        var ticket = new Ticket
+        {
+            Id = Guid.NewGuid(), BoardId = boardId, ColumnId = columnId, Number = number, Title = title,
+            DueDate = dueDate, Priority = priority, Position = await BottomOfAsync(columnId, null, ct),
+            CompletedAt = category == ColumnCategory.Done ? now : null,
+            CreatedById = currentUser.UserId!.Value, CreatedAt = now, UpdatedAt = now,
+        };
+        db.Tickets.Add(ticket);
+        Log(ticket, TicketActivityType.Created, null, title, now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await ReadAsync(boardId, ticket.Id, ct);
+    }
+
+    /// <summary>
+    /// Sets title, due date and priority. <paramref name="version"/> is the one the caller last read:
+    /// if the ticket changed since, 409 <c>TICKET_CHANGED</c> and nothing is saved.
+    /// </summary>
+    public async Task<TicketDto> UpdateAsync(Guid boardId, Guid ticketId, string title, DateOnly? dueDate,
+        TicketPriority? priority, uint version, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        title = ValidTitle(title);
+        EnsureDefined(priority);
+
+        var ticket = await FindAsync(boardId, ticketId, ct);
+        if (ticket.IsArchived)
+            throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to edit it.");
+        // Stale before we read it: refuse. A write between our read and our save is caught by EF,
+        // whose UPDATE carries "WHERE xmin = <the version we read>" (DbUpdateConcurrencyException below).
+        if (ticket.Version != version)
+            throw Changed();
+
+        var now = time.GetUtcNow();
+        if (ticket.Title != title)
+            Log(ticket, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
+        if (ticket.DueDate != dueDate)
+            Log(ticket, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
+        if (ticket.Priority != priority)
+            Log(ticket, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
+
+        if (db.Entry(ticket).State == EntityState.Modified)
+        {
+            ticket.UpdatedAt = now;
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw Changed();
+            }
+        }
+        return await ReadAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>
+    /// Archive hides the ticket from the board and backlog; restore puts it back at the bottom of its
+    /// column. Doing what is already done is a no-op. Not a content edit, so no version check.
+    /// </summary>
+    public async Task<TicketDto> SetArchivedAsync(Guid boardId, Guid ticketId, bool archived, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!archived)
+            await LockBoardAsync(boardId, ct); // the bottom of the column can't move while we compute it
+        var ticket = await FindAsync(boardId, ticketId, ct);
+        if (ticket.IsArchived != archived)
+        {
+            var now = time.GetUtcNow();
+            if (!archived)
+                ticket.Position = await BottomOfAsync(ticket.ColumnId, ticket.Id, ct);
+            ticket.IsArchived = archived;
+            ticket.UpdatedAt = now;
+            Log(ticket, archived ? TicketActivityType.Archived : TicketActivityType.Restored, null, null, now);
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return await ReadAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>
+    /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
+    /// never goes down. Comments, attachments (with their files) and assignments are removed here
+    /// too once they exist (#19, #22).
+    /// </summary>
+    public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketDelete, boardId, ct);
+        db.Tickets.Remove(await FindAsync(boardId, ticketId, ct));
+        await db.SaveChangesAsync(ct);
+    }
+
+    private IQueryable<TicketDto> Project(IQueryable<Ticket> tickets) =>
+        tickets.Select(t => new TicketDto(
+            t.Id, t.BoardId, t.ColumnId, t.Number, Ticket.FormatKey(t.Board.Prefix, t.Number), t.Title,
+            t.DueDate, t.Priority, t.Position, t.IsArchived, t.CompletedAt,
+            new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version));
+
+    private async Task<TicketDto> ReadAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId))
+            .SingleOrDefaultAsync(ct) ?? throw NotFound();
+
+    private async Task<Ticket> FindAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        await db.Tickets.SingleOrDefaultAsync(t => t.Id == ticketId && t.BoardId == boardId, ct) ?? throw NotFound();
+
+    /// <summary>A position after every ticket in the column, archived ones included, so a restore keeps a free spot.</summary>
+    private async Task<string> BottomOfAsync(Guid columnId, Guid? except, CancellationToken ct)
+    {
+        var last = await db.Tickets.Where(t => t.ColumnId == columnId && t.Id != except)
+            .OrderByDescending(t => t.Position).Select(t => t.Position).FirstOrDefaultAsync(ct);
+        return FractionalIndex.Between(last, null);
+    }
+
+    /// <summary>Same lock as column changes and ticket creates: a no-op update of the board row.</summary>
+    private Task LockBoardAsync(Guid boardId, CancellationToken ct) =>
+        db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
+
+    private void Log(Ticket ticket, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now) =>
+        db.TicketActivity.Add(new TicketActivity
+        {
+            Id = Guid.NewGuid(), TicketId = ticket.Id, ActorId = currentUser.UserId!.Value, Type = type,
+            OldValue = oldValue, NewValue = newValue, CreatedAt = now,
+        });
+
+    private static string? Text(DateOnly? date) => date?.ToString("yyyy-MM-dd");
+
+    private static string ValidTitle(string title)
+    {
+        title = title.Trim();
+        if (title.Length is 0 or > Ticket.MaxTitleLength)
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]> { ["title"] = [$"Use 1 to {Ticket.MaxTitleLength} characters."] });
+        return title;
+    }
+
+    private static void EnsureDefined(TicketPriority? priority)
+    {
+        if (priority is { } p && !Enum.IsDefined(p))
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]> { ["priority"] = ["Choose Low, Medium, High or Urgent, or none."] });
+    }
+
+    private static NotFoundException NotFound() => new("TICKET_NOT_FOUND", "Ticket not found.");
+
+    private static ConflictException Changed() =>
+        new("TICKET_CHANGED", "Someone else changed this ticket. Reload it to see their changes.");
+}
