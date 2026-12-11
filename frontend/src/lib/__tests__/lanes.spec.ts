@@ -5,7 +5,7 @@ import type { Assignee, Ticket } from "@/services/tickets";
 const ann: Assignee = { id: "ann", displayName: "Ann", isDisabled: false };
 const bob: Assignee = { id: "bob", displayName: "Bob", isDisabled: true };
 const ticket = (id: string, assignees: Assignee[], columnId = "todo"): Ticket => ({
-  id, boardId: "b1", columnId, number: 1, key: "SOC-001", title: id, dueDate: null, priority: null, position: "a0",
+  id, boardId: "b1", columnId, number: 1, key: "SOC-001", title: id, description: null, dueDate: null, priority: null, position: "a0",
   isArchived: false, completedAt: null, createdBy: { id: "ann", displayName: "Ann" }, createdAt: "", updatedAt: "",
   version: 1, assignees, labels: [],
 });

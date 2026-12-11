@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { Archive, ArchiveRestore, Loader2, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
@@ -36,6 +36,9 @@ import LabelChips from "@/components/tickets/LabelChips.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
 import type { Label as BoardLabel } from "@/services/labels";
 
+// Tiptap is most of the editor's weight: loaded when a panel first shows a description, not with the board.
+const DescriptionEditor = defineAsyncComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
+
 const props = defineProps<{
   board: Board;
   /** The ticket to show, by its number on the board; null closes the panel. */
@@ -58,7 +61,14 @@ const emit = defineEmits<{
 const toast = useAppToast();
 const ticket = ref<Ticket | null>(null);
 const loading = ref(false);
-const draft = reactive<TicketFields>({ title: "", dueDate: null, priority: null });
+const draft = reactive<TicketFields>({ title: "", description: null, dueDate: null, priority: null });
+/**
+ * The description as last loaded or saved, in the editor's own HTML. The server's sanitized copy can
+ * differ in spelling (attribute order), so "changed?" compares the editor's HTML with this, not with
+ * the ticket. Typing never goes back into the editor; `editorRevision` does that on load and reload.
+ */
+const descriptionBase = ref<string | null>(null);
+const editorRevision = ref(0);
 /**
  * The title as last committed (blur or Enter). Saves send this, not the input's live text, so picking
  * a priority while the title is half retyped doesn't save the half-typed title.
@@ -77,15 +87,25 @@ function statusOf(c: Board["columns"][number] | undefined) {
 }
 const status = computed(() => statusOf(column.value));
 
-function fill(from: Ticket) {
+/** `keepDescription`: leave the editor alone (a failed save mustn't throw away what was typed). */
+function fill(from: Ticket, keepDescription = false) {
   ticket.value = from;
   draft.title = committedTitle.value = from.title;
   draft.dueDate = from.dueDate;
   draft.priority = from.priority;
+  if (!keepDescription) {
+    draft.description = descriptionBase.value = from.description;
+    editorRevision.value++;
+  }
 }
 
 const saving = ref(false);
 let saveAgain = false;
+/** Settles when the running save (and whatever it queued) is done. */
+let saveDone: Promise<void> = Promise.resolve();
+let mergeRetries = 0;
+/** The description's pending autosave (see onDescription). Declared up here: the ticket watcher reads it at once. */
+let descriptionTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Answers for a ticket the user has since left are dropped. */
 let latest = 0;
@@ -109,6 +129,7 @@ async function load(number: number) {
 watch(
   () => [props.board.id, props.number] as const,
   ([boardId, number]) => {
+    saveLeft();
     saveAgain = false;
     if (number === null) {
       latest++;
@@ -123,33 +144,72 @@ watch(
 /**
  * Saves the fields, one request at a time. They stay editable meanwhile: an answer only overwrites a
  * field the user hasn't changed since the request went out, and a change made meanwhile is saved
- * right after (with the new version). A stale version (someone else saved first) reloads the ticket.
+ * right after (with the new version). A stale version (someone else saved first) is merged when we
+ * changed different fields, otherwise the ticket is reloaded.
  */
 async function save() {
-  const current = ticket.value;
-  if (!current || !editable.value || busy.value) return;
+  if (!ticket.value || !editable.value || busy.value) return;
   if (saving.value) {
     saveAgain = true;
     return;
   }
-  const sent: TicketFields = { title: committedTitle.value, dueDate: draft.dueDate || null, priority: draft.priority };
-  if (sent.title === current.title && sent.dueDate === current.dueDate && sent.priority === current.priority) return;
-
   saving.value = true;
+  let finished!: () => void;
+  saveDone = new Promise((resolve) => (finished = resolve));
+  try {
+    do {
+      saveAgain = false;
+      await saveOnce();
+    } while (saveAgain && editable.value && !busy.value);
+  } finally {
+    saving.value = false;
+    finished();
+  }
+}
+
+function fieldsToSave(): TicketFields {
+  return { title: committedTitle.value, description: draft.description, dueDate: draft.dueDate || null, priority: draft.priority };
+}
+
+/** Which fields `sent` changes compared with `base` (its description compared with `baseDescription`). */
+function changes(base: Ticket, baseDescription: string | null, sent: TicketFields) {
+  return {
+    title: sent.title !== base.title,
+    description: sent.description !== baseDescription,
+    dueDate: sent.dueDate !== base.dueDate,
+    priority: sent.priority !== base.priority,
+  };
+}
+
+async function saveOnce() {
+  const current = ticket.value;
+  if (!current) return;
+  const baseDescription = descriptionBase.value;
+  const sent = fieldsToSave();
+  if (!Object.values(changes(current, baseDescription, sent)).some(Boolean)) return;
+
   try {
     const updated = await ticketService.update(current.boardId, current.id, sent, current.version);
-    // Only if the panel still shows this ticket; either way the queued save below still runs.
+    mergeRetries = 0;
+    // Only if the panel still shows this ticket; either way the queued save still runs.
     if (ticket.value?.id === current.id) {
       ticket.value = updated;
       if (committedTitle.value === sent.title) committedTitle.value = updated.title;
       if (draft.title.trim() === sent.title) draft.title = updated.title;
       if ((draft.dueDate || null) === sent.dueDate) draft.dueDate = updated.dueDate;
       if (draft.priority === sent.priority) draft.priority = updated.priority;
+      descriptionBase.value = sent.description;
     }
     emit("changed", updated);
   } catch (err) {
-    saveAgain = false;
     const error = toApiError(err);
+    if (error.code === "TICKET_CHANGED" && mergeRetries < 3 && (await merge(current, baseDescription, sent))) {
+      mergeRetries++;
+      saveAgain = true; // our changes again, on top of theirs
+      return;
+    }
+    mergeRetries = 0;
+    saveAgain = false;
     if (error.code === "TICKET_CHANGED") {
       toast.error("Someone else changed this ticket at the same time. It's reloaded: make your change again.");
       await reload(current);
@@ -159,16 +219,91 @@ async function save() {
       if (ticket.value?.id === current.id) emit("close");
     } else {
       toast.error(error.message);
-      if (ticket.value?.id === current.id) fill(ticket.value);
+      if (ticket.value?.id === current.id) fill(ticket.value, true);
     }
-  } finally {
-    saving.value = false;
-  }
-  if (saveAgain) {
-    saveAgain = false;
-    await save();
   }
 }
+
+/**
+ * Someone else saved first. When they changed other fields than we did (a teammate dragged the card,
+ * set a due date), take theirs and keep ours: true, and the caller saves ours again on the new
+ * version. When both changed the same field, false: the caller reloads.
+ */
+async function merge(current: Ticket, baseDescription: string | null, sent: TicketFields): Promise<boolean> {
+  let fresh: Ticket;
+  try {
+    fresh = await ticketService.get(current.boardId, current.id);
+  } catch {
+    return false;
+  }
+  if (ticket.value?.id !== current.id) return false;
+  const ours = changes(current, baseDescription, sent);
+  const theirs = {
+    title: fresh.title !== current.title,
+    description: fresh.description !== current.description,
+    dueDate: fresh.dueDate !== current.dueDate,
+    priority: fresh.priority !== current.priority,
+  };
+  // Theirs also clashes with what we changed after sending (the draft moved on since).
+  const since = changes(current, baseDescription, fieldsToSave());
+  const keys = Object.keys(theirs) as (keyof typeof theirs)[];
+  if (keys.some((k) => theirs[k] && (ours[k] || since[k]))) return false;
+
+  ticket.value = fresh;
+  if (theirs.title) draft.title = committedTitle.value = fresh.title;
+  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
+  if (theirs.priority) draft.priority = fresh.priority;
+  if (theirs.description) {
+    draft.description = descriptionBase.value = fresh.description;
+    editorRevision.value++;
+  }
+  emit("changed", fresh);
+  return true;
+}
+
+/** While typing, save a second after the last keystroke; leaving the editor saves at once. */
+function onDescription(html: string | null) {
+  draft.description = html;
+  clearTimeout(descriptionTimer);
+  descriptionTimer = setTimeout(flushDescription, 1000);
+}
+function flushDescription() {
+  clearTimeout(descriptionTimer);
+  descriptionTimer = undefined;
+  void save();
+}
+
+/**
+ * The panel moves to another ticket or closes with changes not yet saved (the description's second
+ * hadn't passed, or a save was still running). Saves them for the ticket left behind, after a running
+ * save, on top of whatever that ticket now is.
+ */
+function saveLeft() {
+  clearTimeout(descriptionTimer);
+  descriptionTimer = undefined;
+  const left = ticket.value;
+  if (!left || !editable.value) return;
+  const snapshot = fieldsToSave();
+  const changed = changes(left, descriptionBase.value, snapshot);
+  if (!Object.values(changed).some(Boolean)) return;
+  const running = saveDone;
+  void (async () => {
+    await running;
+    try {
+      const fresh = await ticketService.get(left.boardId, left.id);
+      const fields: TicketFields = {
+        title: changed.title ? snapshot.title : fresh.title,
+        description: changed.description ? snapshot.description : fresh.description,
+        dueDate: changed.dueDate ? snapshot.dueDate : fresh.dueDate,
+        priority: changed.priority ? snapshot.priority : fresh.priority,
+      };
+      emit("changed", await ticketService.update(left.boardId, left.id, fields, fresh.version));
+    } catch {
+      toast.error(`Your last change to ${left.key} wasn't saved.`);
+    }
+  })();
+}
+onBeforeUnmount(saveLeft);
 
 async function reload(stale: Ticket) {
   try {
@@ -454,6 +589,19 @@ const created = computed(() =>
               </Select>
             </dd>
           </dl>
+
+          <section class="space-y-2" data-testid="ticket-description">
+            <h3 class="text-sm text-muted-foreground">Description</h3>
+            <DescriptionEditor
+              v-if="editable || draft.description"
+              :content="draft.description"
+              :revision="editorRevision"
+              :editable="editable"
+              @update:content="onDescription"
+              @blur="flushDescription"
+            />
+            <p v-else class="text-sm text-muted-foreground">None</p>
+          </section>
 
           <p class="text-xs text-muted-foreground">{{ created }}</p>
         </div>

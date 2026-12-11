@@ -18,6 +18,8 @@ export interface Ticket {
   /** MKT-001: what people use. */
   key: string;
   title: string;
+  /** Rich text as the server sanitized it, or null. */
+  description: string | null;
   /** yyyy-MM-dd in the workspace timezone, or null. */
   dueDate: string | null;
   priority: TicketPriority | null;
@@ -46,9 +48,11 @@ export interface LaneChange {
   to: string | null;
 }
 
-/** The fields an edit sends; the server replaces all three. */
+/** The fields an edit sends; the server replaces all of them. */
 export interface TicketFields {
   title: string;
+  /** Editor HTML (the server sanitizes it), or null for none. */
+  description: string | null;
   dueDate: string | null;
   priority: TicketPriority | null;
 }

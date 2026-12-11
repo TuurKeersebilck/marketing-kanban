@@ -24,7 +24,7 @@ const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "T
 });
 
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
-  id: "t1", boardId: "b1", columnId: "todo", number: 12, key: "SOC-012", title: "Launch post", dueDate: null,
+  id: "t1", boardId: "b1", columnId: "todo", number: 12, key: "SOC-012", title: "Launch post", description: null, dueDate: null,
   priority: null, position: "a0", isArchived: false, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
   createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, assignees: [], labels: [], ...over,
 });
@@ -86,7 +86,7 @@ describe("TicketPanel", () => {
     await typeTitle("Launch video");
     inBody("[data-testid=ticket-title]")!.dispatchEvent(new Event("blur"));
     await flushPromises();
-    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch video", dueDate: null, priority: null }, 8);
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch video", description: null, dueDate: null, priority: null }, 8);
     wrapper.unmount();
   });
 
@@ -106,7 +106,7 @@ describe("TicketPanel", () => {
     await moving;
     await flushPromises();
 
-    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", dueDate: null, priority: null }, 8);
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", description: null, dueDate: null, priority: null }, 8);
     wrapper.unmount();
   });
 
@@ -187,7 +187,7 @@ describe("TicketPanel", () => {
     input.dispatchEvent(new Event("blur"));
     await flushPromises();
 
-    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch video", dueDate: null, priority: null }, 7);
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch video", description: null, dueDate: null, priority: null }, 7);
     expect(wrapper.emitted("changed")?.[0]?.[0]).toMatchObject({ title: "Launch video", version: 8 });
     wrapper.unmount();
   });
@@ -219,7 +219,7 @@ describe("TicketPanel", () => {
 
     expect(input.value).toBe("Third");
     expect(ticketService.update).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(ticketService.update).mock.calls[1]).toEqual(["b1", "t1", { title: "Third", dueDate: null, priority: null }, 8]);
+    expect(vi.mocked(ticketService.update).mock.calls[1]).toEqual(["b1", "t1", { title: "Third", description: null, dueDate: null, priority: null }, 8]);
     wrapper.unmount();
   });
 
@@ -235,6 +235,86 @@ describe("TicketPanel", () => {
     expect(ticketService.get).toHaveBeenCalledWith("b1", "t1");
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Their title");
     expect(wrapper.emitted("changed")?.at(-1)?.[0]).toMatchObject({ version: 8 });
+    wrapper.unmount();
+  });
+
+  type DescriptionVm = { onDescription: (html: string | null) => void; flushDescription: () => void };
+
+  it("autosaves the description a second after the last change", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.mocked(ticketService.update).mockResolvedValue(ticket({ description: "<p>Hello</p>", version: 8 }));
+      const wrapper = await mountPanel();
+      const vm = wrapper.vm as unknown as DescriptionVm;
+
+      vm.onDescription("<p>Hel</p>");
+      vi.advanceTimersByTime(600);
+      vm.onDescription("<p>Hello</p>");
+      vi.advanceTimersByTime(600);
+      await flushPromises();
+      expect(ticketService.update).not.toHaveBeenCalled(); // still typing
+
+      vi.advanceTimersByTime(400);
+      await flushPromises();
+      expect(ticketService.update).toHaveBeenCalledTimes(1);
+      expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", description: "<p>Hello</p>", dueDate: null, priority: null }, 7);
+
+      vm.flushDescription(); // nothing new: no second save
+      await flushPromises();
+      expect(ticketService.update).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps our change when someone else changed another field meanwhile", async () => {
+    vi.mocked(ticketService.update)
+      .mockRejectedValueOnce(conflict)
+      .mockResolvedValueOnce(ticket({ title: "My title", priority: "High", version: 9 }));
+    // A teammate set the priority (or dragged the card) after we opened it.
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ priority: "High", version: 8 }));
+    const wrapper = await mountPanel();
+
+    (await typeTitle("My title")).dispatchEvent(new Event("blur"));
+    await flushPromises();
+
+    expect(error).not.toHaveBeenCalled();
+    expect(ticketService.update).toHaveBeenLastCalledWith("b1", "t1", { title: "My title", description: null, dueDate: null, priority: "High" }, 8);
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("My title");
+    expect(wrapper.emitted("changed")?.at(-1)?.[0]).toMatchObject({ version: 9 });
+    wrapper.unmount();
+  });
+
+  it("reloads instead of merging when both changed the description", async () => {
+    vi.mocked(ticketService.update).mockRejectedValue(conflict);
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ description: "<p>Theirs</p>", version: 8 }));
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as DescriptionVm;
+
+    vm.onDescription("<p>Mine</p>");
+    vm.flushDescription();
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Someone else changed this ticket"));
+    wrapper.unmount();
+  });
+
+  it("saves a description not yet saved when the panel moves to another ticket", async () => {
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ version: 8 }));
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ description: "<p>Draft</p>", version: 9 }));
+    const wrapper = await mountPanel();
+    (wrapper.vm as unknown as DescriptionVm).onDescription("<p>Draft</p>");
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ id: "t2", number: 13, key: "SOC-013", title: "Other" }));
+
+    await wrapper.setProps({ number: 13 });
+    await flushPromises();
+
+    // For the ticket left behind, on its latest version; the new ticket is untouched.
+    expect(ticketService.update).toHaveBeenCalledTimes(1);
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", description: "<p>Draft</p>", dueDate: null, priority: null }, 8);
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Other");
     wrapper.unmount();
   });
 
@@ -270,7 +350,7 @@ describe("TicketPanel", () => {
     (wrapper.vm as unknown as { onPriority: (v: string) => void }).onPriority("High");
     await flushPromises();
 
-    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", dueDate: null, priority: "High" }, 7);
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", description: null, dueDate: null, priority: "High" }, 7);
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch po");
     wrapper.unmount();
   });
