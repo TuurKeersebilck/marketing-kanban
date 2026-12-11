@@ -17,7 +17,7 @@ import { toApiError } from "@/lib/apiError";
 import { initials } from "@/lib/initials";
 import { fullDateTime, relativeTime } from "@/lib/relativeTime";
 import { buildTimeline } from "@/lib/timeline";
-import type { TicketActivity } from "@/lib/activity";
+import { AUTOMATION, type TicketActivity } from "@/lib/activity";
 import { COMMENT_MAX_BODY, commentService, type Comment } from "@/services/comments";
 import { ticketService } from "@/services/tickets";
 
@@ -204,7 +204,7 @@ async function remove() {
       <li v-if="entry.kind === 'change'" class="flex items-baseline gap-3 text-sm text-muted-foreground" :data-testid="`change-${entry.key}`">
         <span class="flex w-7 shrink-0 justify-center" aria-hidden="true"><span class="size-1.5 translate-y-[-1px] rounded-full bg-muted-foreground/50" /></span>
         <p class="min-w-0 flex-1">
-          <span class="font-medium text-foreground">{{ entry.activity.actor.displayName }}</span>
+          <span class="font-medium text-foreground">{{ entry.activity.actor?.displayName ?? AUTOMATION }}</span>
           {{ entry.text }}
           <time class="whitespace-nowrap text-xs" :datetime="entry.activity.createdAt" :title="fullDateTime(entry.activity.createdAt)">
             · {{ relativeTime(entry.activity.createdAt) }}

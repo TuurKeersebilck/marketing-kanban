@@ -35,9 +35,13 @@ public interface IAppDbContext
     DbSet<RecurringTask> RecurringTasks { get; }
     DbSet<RecurringTaskAssignee> RecurringTaskAssignees { get; }
     DbSet<RecurringTaskLabel> RecurringTaskLabels { get; }
+    DbSet<RecurringOccurrence> RecurringOccurrences { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
+
+    /// <summary>A unique index or primary key refused the save (as opposed to a foreign key, a deadlock or a lost connection).</summary>
+    bool IsUniqueViolation(DbUpdateException exception);
 
     /// <summary>For batch workers: forget what a failed step left tracked, so the next step's save doesn't carry it.</summary>
     ChangeTracker ChangeTracker { get; }

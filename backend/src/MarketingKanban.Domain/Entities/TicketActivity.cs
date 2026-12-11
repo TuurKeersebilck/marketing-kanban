@@ -32,6 +32,8 @@ public enum TicketActivityType
     CommentAdded,
     /// <summary>Old value: the comment author's display name (someone else may have deleted it).</summary>
     CommentDeleted,
+    /// <summary>Instead of Created, for tickets made by the generator (#31). New value: the template's title at the time. No actor.</summary>
+    CreatedByRecurrence,
 }
 
 /// <summary>
@@ -46,12 +48,13 @@ public class TicketActivity
     public int Step { get; set; }
 
     public Guid TicketId { get; set; }
-    public Guid ActorId { get; set; }
+    /// <summary>Who did it; null for changes made by the app itself (recurrence, auto-archive), shown as "Automation".</summary>
+    public Guid? ActorId { get; set; }
     public TicketActivityType Type { get; set; }
     public string? OldValue { get; set; }
     public string? NewValue { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     public Ticket Ticket { get; set; } = null!;
-    public User Actor { get; set; } = null!;
+    public User? Actor { get; set; }
 }

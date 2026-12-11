@@ -32,6 +32,9 @@ public class RecurringTask
     /// <summary>Paused templates create nothing; resuming continues from today (no catch-up).</summary>
     public bool IsPaused { get; set; }
 
+    /// <summary>The generator's last failure on it; it waits an hour before trying again and goes last meanwhile.</summary>
+    public DateTimeOffset? LastFailedAt { get; set; }
+
     public Guid CreatedById { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
@@ -42,6 +45,18 @@ public class RecurringTask
     public ICollection<RecurringTaskLabel> Labels { get; } = new List<RecurringTaskLabel>();
 
     public RecurrenceRule Rule => new(Frequency, Interval, Weekdays, MonthDay, StartDate, EndDate);
+}
+
+/// <summary>
+/// One date of a template that has been handled (#31). The primary key (template, date) makes creating it
+/// twice impossible, also across restarts and parallel runs. Kept when the ticket is deleted (TicketId null).
+/// </summary>
+public class RecurringOccurrence
+{
+    public Guid RecurringTaskId { get; set; }
+    public DateOnly OccurrenceDate { get; set; }
+    public Guid? TicketId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public class RecurringTaskAssignee

@@ -15,6 +15,9 @@ namespace MarketingKanban.Infrastructure.Persistence;
 public class AppDbContext(DbContextOptions<AppDbContext> options)
     : IdentityUserContext<User, Guid>(options), IAppDbContext, IDataProtectionKeyContext
 {
+    public bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
+
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<BoardMember> BoardMembers => Set<BoardMember>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
@@ -37,6 +40,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<RecurringTask> RecurringTasks => Set<RecurringTask>();
     public DbSet<RecurringTaskAssignee> RecurringTaskAssignees => Set<RecurringTaskAssignee>();
     public DbSet<RecurringTaskLabel> RecurringTaskLabels => Set<RecurringTaskLabel>();
+    public DbSet<RecurringOccurrence> RecurringOccurrences => Set<RecurringOccurrence>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

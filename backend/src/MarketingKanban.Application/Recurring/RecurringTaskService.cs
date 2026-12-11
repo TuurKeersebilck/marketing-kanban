@@ -150,14 +150,7 @@ public sealed class RecurringTaskService(
             task.Labels.Add(new RecurringTaskLabel { RecurringTaskId = task.Id, LabelId = id });
     }
 
-    /// <summary>Workspace roles that see every board (Workspace Admin), from RolePermissions, not by name.</summary>
-    private static readonly WorkspaceRole[] SeeEveryBoard = Enum.GetValues<WorkspaceRole>()
-        .Where(r => RolePermissions.Grants(r, null, Permission.BoardView)).ToArray();
-
-    private IQueryable<User> Assignable(Guid boardId) =>
-        db.Users.Where(u => !u.IsDisabled
-                            && (SeeEveryBoard.Contains(u.WorkspaceRole)
-                                || db.BoardMembers.Any(m => m.BoardId == boardId && m.UserId == u.Id)));
+    private IQueryable<User> Assignable(Guid boardId) => Assignees.Assignable(db, boardId);
 
     private IQueryable<RecurringTask> Query() =>
         db.RecurringTasks.AsNoTracking().Include(r => r.Assignees).ThenInclude(a => a.User).Include(r => r.Labels);
