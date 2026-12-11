@@ -355,15 +355,53 @@ describe("TicketPanel", () => {
     wrapper.unmount();
   });
 
-  it("can't archive or delete while a save runs", async () => {
-    vi.mocked(ticketService.update).mockImplementation(() => new Promise(() => {}));
+  it("archives after a running save instead of ignoring the click", async () => {
+    let finishSave!: (t: Ticket) => void;
+    vi.mocked(ticketService.update).mockImplementation(() => new Promise((r) => (finishSave = r)));
+    vi.mocked(ticketService.archive).mockResolvedValue(ticket({ title: "Renamed", isArchived: true, version: 9 }));
     const wrapper = await mountPanel();
 
     (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
     await flushPromises();
+    inBody<HTMLButtonElement>("[data-testid=ticket-archive]")!.click();
+    await flushPromises();
+    expect(ticketService.archive).not.toHaveBeenCalled(); // waits for the save
 
-    expect(inBody<HTMLButtonElement>("[data-testid=ticket-archive]")!.disabled).toBe(true);
-    expect(inBody<HTMLButtonElement>("[data-testid=ticket-delete]")!.disabled).toBe(true);
+    finishSave(ticket({ title: "Renamed", version: 8 }));
+    await flushPromises();
+    expect(ticketService.archive).toHaveBeenCalledWith("b1", "t1");
+    wrapper.unmount();
+  });
+
+  it("sends a change made before closing once, not again on the next ticket", async () => {
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ version: 8 }));
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ description: "<p>Draft</p>", version: 9 }));
+    const wrapper = await mountPanel();
+    (wrapper.vm as unknown as DescriptionVm).onDescription("<p>Draft</p>");
+
+    await wrapper.setProps({ number: null });
+    await flushPromises();
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ id: "t2", number: 13, key: "SOC-013", title: "Other" }));
+    await wrapper.setProps({ number: 13 });
+    await flushPromises();
+    wrapper.unmount();
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't send a description over the limit but still saves the other fields", async () => {
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ title: "Renamed", version: 8 }));
+    const wrapper = await mountPanel();
+    (wrapper.vm as unknown as DescriptionVm).onDescription("<p>" + "x".repeat(100_000) + "</p>");
+    await flushPromises();
+    expect(inBody("[data-testid=description-too-long]")).not.toBeNull();
+
+    (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledTimes(1);
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", description: null, dueDate: null, priority: null }, 7);
     wrapper.unmount();
   });
 

@@ -22,6 +22,7 @@ import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
+  TICKET_MAX_DESCRIPTION,
   TICKET_MAX_TITLE,
   TICKET_PRIORITIES,
   ticketService,
@@ -90,6 +91,7 @@ const status = computed(() => statusOf(column.value));
 /** `keepDescription`: leave the editor alone (a failed save mustn't throw away what was typed). */
 function fill(from: Ticket, keepDescription = false) {
   ticket.value = from;
+  loadedWithEdit = props.board.permissions.includes("TicketEdit");
   draft.title = committedTitle.value = from.title;
   draft.dueDate = from.dueDate;
   draft.priority = from.priority;
@@ -106,6 +108,8 @@ let saveDone: Promise<void> = Promise.resolve();
 let mergeRetries = 0;
 /** The description's pending autosave (see onDescription). Declared up here: the ticket watcher reads it at once. */
 let descriptionTimer: ReturnType<typeof setTimeout> | undefined;
+/** TicketEdit on the board the shown ticket was loaded from: props.board may already be the next board. */
+let loadedWithEdit = false;
 
 /** Answers for a ticket the user has since left are dropped. */
 let latest = 0;
@@ -133,6 +137,7 @@ watch(
     saveAgain = false;
     if (number === null) {
       latest++;
+      ticket.value = null; // closed: nothing left for a later saveLeft to send again
       return;
     }
     if (ticket.value?.number !== number || ticket.value.boardId !== boardId) ticket.value = null;
@@ -167,8 +172,16 @@ async function save() {
   }
 }
 
+const descriptionTooLong = computed(() => (draft.description?.length ?? 0) > TICKET_MAX_DESCRIPTION);
+
+/** A description over the limit isn't sent (the server would refuse the whole save): the panel says so instead. */
 function fieldsToSave(): TicketFields {
-  return { title: committedTitle.value, description: draft.description, dueDate: draft.dueDate || null, priority: draft.priority };
+  return {
+    title: committedTitle.value,
+    description: descriptionTooLong.value ? descriptionBase.value : draft.description,
+    dueDate: draft.dueDate || null,
+    priority: draft.priority,
+  };
 }
 
 /** Which fields `sent` changes compared with `base` (its description compared with `baseDescription`). */
@@ -282,7 +295,7 @@ function saveLeft() {
   clearTimeout(descriptionTimer);
   descriptionTimer = undefined;
   const left = ticket.value;
-  if (!left || !editable.value) return;
+  if (!left || left.isArchived || !loadedWithEdit) return;
   const snapshot = fieldsToSave();
   const changed = changes(left, descriptionBase.value, snapshot);
   if (!Object.values(changed).some(Boolean)) return;
@@ -360,10 +373,11 @@ const busy = ref(false);
 
 /** A new status: the bottom of that column. The way back to the backlog; the board also drags. */
 async function onStatus(value: unknown) {
-  const current = ticket.value;
   const columnId = String(value);
-  // Not while a save runs, like archive: the move changes the version that save is about to send.
-  if (!current || !editable.value || busy.value || saving.value || columnId === current.columnId) return;
+  // After a running save, like archive: the move changes the version that save is about to send.
+  if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
+  const current = ticket.value;
+  if (columnId === current.columnId) return;
   busy.value = true;
   try {
     const moved = await ticketService.move(current.boardId, current.id, columnId, null, null);
@@ -385,10 +399,19 @@ async function onStatus(value: unknown) {
   void save();
 }
 
+/**
+ * Actions that aren't field edits wait for a running save (the editor's blur starts one as the button is
+ * clicked) instead of being ignored. False: the panel moved on or another action started meanwhile.
+ */
+async function settled(current: Ticket) {
+  if (saving.value) await saveDone;
+  return ticket.value?.id === current.id && !busy.value;
+}
+
 /** Like a status change: not a field edit, so it waits for a running save and is never queued with one. */
 async function onToggleAssignee(userId: string, assign: boolean) {
+  if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
-  if (!current || !editable.value || busy.value || saving.value) return;
   busy.value = true;
   try {
     const updated = assign
@@ -413,8 +436,8 @@ async function onToggleAssignee(userId: string, assign: boolean) {
 
 /** Like assignees: waits for a running save, then saves a title committed meanwhile. */
 async function onToggleLabel(labelId: string, add: boolean) {
+  if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
-  if (!current || !editable.value || busy.value || saving.value) return;
   busy.value = true;
   try {
     const updated = add
@@ -441,9 +464,9 @@ async function onToggleLabel(labelId: string, add: boolean) {
 }
 
 async function setArchived(archived: boolean) {
+  // After a running save: its answer, arriving last, would undo the archive on screen.
+  if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
-  // Not while a save runs: its answer, arriving last, would undo the archive on screen.
-  if (!current || busy.value || saving.value) return;
   busy.value = true;
   try {
     const updated = archived
@@ -462,8 +485,8 @@ async function setArchived(archived: boolean) {
 /** Kept apart from the dialog's open flag: AlertDialogAction closes the dialog before its click runs. */
 const confirmDelete = ref(false);
 async function remove() {
+  if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
-  if (!current || saving.value) return;
   busy.value = true;
   try {
     await ticketService.remove(current.boardId, current.id);
@@ -512,7 +535,7 @@ const created = computed(() =>
           <dl class="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-4 text-sm">
             <dt class="text-muted-foreground">Status</dt>
             <dd>
-              <Select v-if="editable" :model-value="ticket.columnId" :disabled="busy || saving" @update:model-value="onStatus">
+              <Select v-if="editable" :model-value="ticket.columnId" :disabled="busy" @update:model-value="onStatus">
                 <SelectTrigger size="sm" class="w-56" aria-label="Status" data-testid="ticket-status-select">
                   <SelectValue />
                 </SelectTrigger>
@@ -529,7 +552,7 @@ const created = computed(() =>
                 v-if="editable"
                 :assignees="ticket.assignees"
                 :options="assignable ?? []"
-                :disabled="busy || saving"
+                :disabled="busy"
                 @toggle="onToggleAssignee"
               >
                 <Button variant="outline" size="sm" class="h-auto min-h-8 max-w-full justify-start py-1" data-testid="ticket-assignees-button">
@@ -548,7 +571,7 @@ const created = computed(() =>
                 v-if="editable"
                 :selected="ticket.labels"
                 :options="labels ?? []"
-                :disabled="busy || saving"
+                :disabled="busy"
                 @toggle="onToggleLabel"
               >
                 <Button variant="outline" size="sm" class="h-auto min-h-8 max-w-full justify-start py-1" data-testid="ticket-labels-button">
@@ -600,6 +623,9 @@ const created = computed(() =>
               @update:content="onDescription"
               @blur="flushDescription"
             />
+            <p v-if="descriptionTooLong && editable" class="text-sm text-destructive" data-testid="description-too-long">
+              Too long to save. Shorten the description; your other changes still save.
+            </p>
             <p v-else class="text-sm text-muted-foreground">None</p>
           </section>
 
@@ -608,10 +634,10 @@ const created = computed(() =>
 
         <div class="flex flex-wrap items-center justify-end gap-2 border-t p-4">
           <template v-if="can('TicketEdit')">
-            <Button v-if="ticket.isArchived" variant="outline" size="sm" :disabled="busy || saving" data-testid="ticket-restore" @click="setArchived(false)">
+            <Button v-if="ticket.isArchived" variant="outline" size="sm" :disabled="busy" data-testid="ticket-restore" @click="setArchived(false)">
               <ArchiveRestore class="size-4" /> Restore
             </Button>
-            <Button v-else variant="outline" size="sm" :disabled="busy || saving" data-testid="ticket-archive" @click="setArchived(true)">
+            <Button v-else variant="outline" size="sm" :disabled="busy" data-testid="ticket-archive" @click="setArchived(true)">
               <Archive class="size-4" /> Archive
             </Button>
           </template>
@@ -620,7 +646,7 @@ const created = computed(() =>
             variant="outline"
             size="sm"
             class="text-destructive hover:text-destructive"
-            :disabled="busy || saving"
+            :disabled="busy"
             data-testid="ticket-delete"
             @click="confirmDelete = true"
           >

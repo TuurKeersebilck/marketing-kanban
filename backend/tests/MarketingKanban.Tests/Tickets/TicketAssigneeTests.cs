@@ -163,7 +163,7 @@ public class TicketAssigneeTests(PostgresFixture fixture) : DatabaseTestBase(fix
             var version = (await Json(await As(_ann).GetAsync(Url(t)))).GetProperty("version").GetUInt32();
 
             var responses = await Task.WhenAll(Assign(t, _bob), Assign(t, _bob),
-                As(_ann).PutAsJsonAsync(Url(t), new { title = "edited", version }));
+                As(_ann).PutAsJsonAsync(Url(t), new { title = "edited", description = "", version }));
 
             Assert.All(responses.Take(2), r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
             Assert.Contains(responses[2].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });

@@ -183,7 +183,7 @@ public class TicketMoveTests(PostgresFixture fixture) : DatabaseTestBase(fixture
 
             var responses = await Task.WhenAll(
                 Move(t, await Col("Review")),
-                As(_member).PutAsJsonAsync($"/api/boards/{_board.Id}/tickets/{t}", new { title = "edited", version }));
+                As(_member).PutAsJsonAsync($"/api/boards/{_board.Id}/tickets/{t}", new { title = "edited", description = "", version }));
 
             Assert.Equal(HttpStatusCode.OK, responses[0].StatusCode);
             Assert.Contains(responses[1].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });

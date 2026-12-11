@@ -25,7 +25,7 @@ public sealed record TicketDto(
     int Number,
     string Key,
     string Title,
-    /// <summary>Sanitized HTML; null when there is none.</summary>
+    /// <summary>Sanitized HTML; null when there is none. Always null in board and backlog lists.</summary>
     string? Description,
     DateOnly? DueDate,
     TicketPriority? Priority,
@@ -68,7 +68,7 @@ public sealed class TicketService(
         tickets = archived
             ? tickets.OrderByDescending(t => t.UpdatedAt).ThenByDescending(t => t.Number)
             : tickets.OrderBy(t => t.Column.Position).ThenBy(t => t.Position).ThenBy(t => t.Number);
-        return await Project(tickets).ToListAsync(ct);
+        return await Project(tickets, withDescription: false).ToListAsync(ct);
     }
 
     public async Task<TicketDto> GetAsync(Guid boardId, Guid ticketId, CancellationToken ct)
@@ -496,9 +496,14 @@ public sealed class TicketService(
             throw NotFound();
     }
 
-    private IQueryable<TicketDto> Project(IQueryable<Ticket> tickets) =>
+    /// <summary>
+    /// <paramref name="withDescription"/> false for lists: cards and backlog rows don't show it, and it can
+    /// be long. The panel reads one ticket, which always carries it.
+    /// </summary>
+    private IQueryable<TicketDto> Project(IQueryable<Ticket> tickets, bool withDescription = true) =>
         tickets.Select(t => new TicketDto(
-            t.Id, t.BoardId, t.ColumnId, t.Number, Ticket.FormatKey(t.Board.Prefix, t.Number), t.Title, t.Description,
+            t.Id, t.BoardId, t.ColumnId, t.Number, Ticket.FormatKey(t.Board.Prefix, t.Number), t.Title,
+            withDescription ? t.Description : null,
             t.DueDate, t.Priority, t.Position, t.IsArchived, t.CompletedAt,
             new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version,
             t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName)

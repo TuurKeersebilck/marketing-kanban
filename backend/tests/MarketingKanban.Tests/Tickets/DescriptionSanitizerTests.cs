@@ -79,6 +79,13 @@ public class DescriptionSanitizerTests
     }
 
     [Fact]
+    public void Attributes_stay_only_on_the_tags_that_use_them()
+    {
+        Assert.Equal("<p>a</p><div><p>b</p></div><ul><li>c</li></ul>",
+            Clean("<p href=\"https://x.example\" type=\"x\">a</p><div src=\"//x.example\" data-checked=\"true\"><p start=\"2\">b</p></div><ul><li alt=\"x\" checked>c</li></ul>"));
+    }
+
+    [Fact]
     public void Drops_inputs_other_than_checkboxes()
     {
         Assert.Equal("<p>a</p>", Clean("<p>a<input type=\"text\" value=\"x\"><input></p>"));

@@ -20,6 +20,19 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         "label", "input", "span", "div",
     ];
 
+    /// <summary>Which tags may carry each allowed attribute (an attribute not listed here isn't allowed at all).</summary>
+    private static readonly Dictionary<string, HashSet<string>> AttributeTags = new()
+    {
+        ["href"] = ["a"],
+        ["src"] = ["img"],
+        ["alt"] = ["img"],
+        ["type"] = ["input"],
+        ["checked"] = ["input"],
+        ["start"] = ["ol"],
+        ["data-type"] = ["ul", "li"],
+        ["data-checked"] = ["li"],
+    };
+
     private static readonly HashSet<string> DropWithContent = new(StringComparer.OrdinalIgnoreCase)
     {
         "script", "style", "template", "noscript", "iframe", "object", "embed", "svg", "math", "head", "title", "textarea", "select",
@@ -56,6 +69,11 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         // After the allowlist, on the finished tree (no removal while the sanitizer walks it).
         sanitizer.PostProcessDom += (_, e) =>
         {
+            // HtmlSanitizer allows an attribute on every allowed tag: keep each only where the editor puts it.
+            foreach (var element in e.Document.Body?.QuerySelectorAll("*").ToList() ?? [])
+                foreach (var attribute in element.Attributes.Select(a => a.Name).ToList())
+                    if (AttributeTags.TryGetValue(attribute, out var tags) && !tags.Contains(element.LocalName))
+                        element.RemoveAttribute(attribute);
             foreach (var img in e.Document.QuerySelectorAll("img").ToList())
                 if (!IsOwnAttachment(img.GetAttribute("src"), boardId))
                     img.Remove();

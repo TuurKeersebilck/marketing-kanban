@@ -59,7 +59,7 @@ public class TicketDescriptionTests(PostgresFixture fixture) : DatabaseTestBase(
 
     private async Task<JsonElement> Get() => await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/tickets/{_ticket}"));
 
-    private async Task<HttpResponseMessage> Save(string? description, User? by = null, string title = "Launch")
+    private async Task<HttpResponseMessage> Save(string description, User? by = null, string title = "Launch")
     {
         var version = (await Get()).GetProperty("version").GetUInt32();
         return await As(by ?? _member).PutAsJsonAsync($"/api/boards/{_board.Id}/tickets/{_ticket}",
@@ -94,6 +94,33 @@ public class TicketDescriptionTests(PostgresFixture fixture) : DatabaseTestBase(
 
         Assert.Equal(JsonValueKind.Null, (await Json(r)).GetProperty("description").ValueKind);
         Assert.Null(NewContext().Tickets.Single(t => t.Id == _ticket).Description);
+    }
+
+    [Fact]
+    public async Task An_update_without_the_description_field_is_refused_and_erases_nothing()
+    {
+        await SetUpAsync();
+        await Save("<p>Keep me</p>");
+        var version = (await Get()).GetProperty("version").GetUInt32();
+
+        // What an app tab from before descriptions existed sends.
+        var r = await As(_member).PutAsJsonAsync($"/api/boards/{_board.Id}/tickets/{_ticket}",
+            new { title = "Launch", dueDate = "2027-01-01", priority = (string?)null, version });
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Equal("<p>Keep me</p>", NewContext().Tickets.Single(t => t.Id == _ticket).Description);
+    }
+
+    [Fact]
+    public async Task Lists_leave_the_description_out()
+    {
+        await SetUpAsync();
+        await Save("<p>Long text</p>");
+
+        var list = await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/tickets"));
+
+        Assert.Equal(JsonValueKind.Null, list[0].GetProperty("description").ValueKind);
+        Assert.Equal("<p>Long text</p>", (await Get()).GetProperty("description").GetString());
     }
 
     [Fact]
