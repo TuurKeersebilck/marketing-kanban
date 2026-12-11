@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import { useEventListener } from "@vueuse/core";
+import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
 import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
@@ -17,9 +19,11 @@ import { useAppToast } from "@/composables/useAppToast";
 import { boardService } from "@/services/boards";
 import { ticketNumberFromKey, ticketService, type Ticket } from "@/services/tickets";
 import { toApiError } from "@/lib/apiError";
+import { useAuthStore } from "@/stores/auth";
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const toast = useAppToast();
 const prefix = computed(() => String(route.params.prefix ?? ""));
 const { board, loading, notFound, error, load, apply, can, title } = useBoard(prefix);
@@ -45,6 +49,7 @@ async function loadTickets() {
     if (request === latestTickets) {
       tickets.value = loaded;
       ticketsError.value = null;
+      rebuild();
     }
   } catch (err) {
     if (request === latestTickets) ticketsError.value = toApiError(err).message;
@@ -55,11 +60,22 @@ watch(() => board.value?.id, () => {
   void loadTickets();
 }, { immediate: true });
 
-const ticketsByColumn = computed(() => {
-  const map = new Map<string, Ticket[]>();
-  for (const t of tickets.value) map.set(t.columnId, [...(map.get(t.columnId) ?? []), t]);
-  return map;
-});
+/**
+ * What each column shows. `tickets` is what the server confirmed; these lists are the view, which
+ * SortableJS changes during a drag (optimistic). They are rebuilt from `tickets` once no move is
+ * running: after a success that is the server's order, after a failure it is the rollback.
+ */
+const lists = ref<Record<string, Ticket[]>>({});
+const dragging = ref(false);
+const movesInFlight = ref(0);
+function rebuild() {
+  if (dragging.value || movesInFlight.value > 0) return; // done when the last move settles
+  const next: Record<string, Ticket[]> = {};
+  for (const c of board.value?.columns ?? []) next[c.id] = [];
+  for (const t of tickets.value) next[t.columnId]?.push(t);
+  lists.value = next;
+}
+watch(() => board.value?.columns, rebuild);
 
 /** Board order: column position, then ticket position, both compared by code unit like the server's collation C. */
 function boardOrder(a: Ticket, b: Ticket) {
@@ -74,10 +90,47 @@ function boardOrder(a: Ticket, b: Ticket) {
 function upsert(ticket: Ticket) {
   const others = tickets.value.filter((t) => t.id !== ticket.id);
   tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
+  rebuild();
 }
 function removeTicket(id: string) {
   tickets.value = tickets.value.filter((t) => t.id !== id);
+  rebuild();
 }
+
+const canMove = computed(() => can("TicketEdit"));
+
+/** A drop: the lists already show it; tell the server its new neighbours there. */
+async function onDragEnd(event: SortableEvent) {
+  dragging.value = false;
+  const b = board.value;
+  const columnId = (event.to as HTMLElement).dataset.columnId;
+  const ticketId = (event.item as HTMLElement).dataset.ticketId;
+  if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex)) {
+    rebuild();
+    return;
+  }
+  await nextTick();
+  const list = lists.value[columnId] ?? [];
+  const index = list.findIndex((t) => t.id === ticketId);
+  const beforeId = list[index - 1]?.id ?? null;
+  const afterId = list[index + 1]?.id ?? null;
+  movesInFlight.value++;
+  try {
+    const moved = await ticketService.move(b.id, ticketId, columnId, beforeId, afterId);
+    if (board.value?.id === b.id) upsert(moved);
+  } catch (err) {
+    toast.error(toApiError(err).message);
+  } finally {
+    movesInFlight.value--;
+    rebuild();
+  }
+}
+
+// No live updates until SignalR (Phase 4): coming back to the tab shows what others changed meanwhile.
+useEventListener(document, "visibilitychange", () => {
+  if (document.visibilityState === "visible" && !dragging.value && movesInFlight.value === 0) void loadTickets();
+});
+
 
 const openNumber = computed(() => {
   const key = route.params.ticketKey;
@@ -151,13 +204,33 @@ async function onRestore() {
         >
           <h3 class="mb-2 flex items-center justify-between text-sm font-medium">
             <span data-testid="column-title">{{ column.name }}</span>
-            <span class="text-xs font-normal text-muted-foreground">{{ ticketsByColumn.get(column.id)?.length ?? 0 }}</span>
+            <span class="text-xs font-normal text-muted-foreground">{{ lists[column.id]?.length ?? 0 }}</span>
           </h3>
-          <ol class="flex min-h-0 flex-col gap-2 overflow-y-auto">
-            <li v-for="ticket in ticketsByColumn.get(column.id) ?? []" :key="ticket.id">
-              <TicketCard :ticket="ticket" @open="openTicket(ticket)" />
+          <VueDraggable
+            v-if="lists[column.id]"
+            v-model="lists[column.id]!"
+            tag="ol"
+            group="tickets"
+            class="flex min-h-10 flex-col gap-2 overflow-y-auto"
+            :data-column-id="column.id"
+            :disabled="!canMove"
+            :animation="150"
+            ghost-class="opacity-40"
+            :delay="150"
+            :delay-on-touch-only="true"
+            data-testid="column-tickets"
+            @start="dragging = true"
+            @end="onDragEnd"
+          >
+            <li v-for="ticket in lists[column.id]" :key="ticket.id" :data-ticket-id="ticket.id">
+              <TicketCard
+                :ticket="ticket"
+                :done="column.category === 'Done'"
+                :time-zone="auth.user?.workspaceTimeZone"
+                @open="openTicket(ticket)"
+              />
             </li>
-          </ol>
+          </VueDraggable>
           <ColumnAddTicket
             v-if="can('TicketCreate')"
             :board-id="board.id"
@@ -165,7 +238,7 @@ async function onRestore() {
             :column-name="column.name"
             @created="upsert"
           />
-          <p v-else-if="!ticketsByColumn.get(column.id)?.length" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
+          <p v-else-if="!lists[column.id]?.length" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
         </section>
       </div>
 

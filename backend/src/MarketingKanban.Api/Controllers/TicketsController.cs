@@ -21,6 +21,9 @@ public sealed record UpdateTicketRequest(
     TicketPriority? Priority,
     [Required] uint? Version);
 
+/// <summary>BeforeId: the ticket that ends up directly above; AfterId: directly below. Both null: an empty column.</summary>
+public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId, Guid? AfterId);
+
 [Route("api/boards/{boardId:guid}/tickets")]
 public sealed class TicketsController(TicketService tickets) : ApiControllerBase
 {
@@ -57,6 +60,11 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Update(Guid boardId, Guid ticketId, UpdateTicketRequest request, CancellationToken ct) =>
         tickets.UpdateAsync(boardId, ticketId, request.Title!, request.DueDate, request.Priority, request.Version!.Value, ct);
+
+    [HttpPost("{ticketId:guid}/move")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Move(Guid boardId, Guid ticketId, MoveTicketRequest request, CancellationToken ct) =>
+        tickets.MoveAsync(boardId, ticketId, request.ColumnId!.Value, request.BeforeId, request.AfterId, ct);
 
     [HttpPost("{ticketId:guid}/archive")]
     [RequiresPermission(Permission.TicketEdit)]

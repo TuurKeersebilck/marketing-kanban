@@ -15,7 +15,9 @@ public sealed record MeDto(
     string Email,
     string DisplayName,
     WorkspaceRole WorkspaceRole,
-    IReadOnlyList<Permission> WorkspacePermissions);
+    IReadOnlyList<Permission> WorkspacePermissions,
+    /// <summary>IANA zone the workspace's dates live in (due dates, "today"): for overdue and due-soon.</summary>
+    string WorkspaceTimeZone);
 
 public sealed class AuthService(
     IAppDbContext db,
@@ -113,6 +115,9 @@ public sealed class AuthService(
             if (await access.HasAsync(p, cancellationToken: cancellationToken))
                 workspacePermissions.Add(p);
 
-        return new MeDto(id, user.Email ?? "", user.DisplayName, user.WorkspaceRole, workspacePermissions);
+        var timeZone = await db.Workspaces.AsNoTracking().Where(w => w.Id == Workspace.SingletonId)
+            .Select(w => w.TimeZone).SingleOrDefaultAsync(cancellationToken) ?? Workspace.DefaultTimeZone;
+
+        return new MeDto(id, user.Email ?? "", user.DisplayName, user.WorkspaceRole, workspacePermissions, timeZone);
     }
 }

@@ -5,7 +5,7 @@ import { authService, type Me } from "@/services/auth";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 
-const me: Me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Admin", workspacePermissions: ["BoardCreate"] };
+const me: Me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Admin", workspacePermissions: ["BoardCreate"], workspaceTimeZone: "Europe/Brussels" };
 
 describe("auth store", () => {
   beforeEach(() => {

@@ -21,7 +21,7 @@ async function mountSection() {
   const pinia = createPinia();
   setActivePinia(pinia);
   vi.mocked(authService.login).mockResolvedValue({
-    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [],
+    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels",
   });
   await useAuthStore().login("ann@example.test", "pw");
   const wrapper = mount(BoardMembersSection, {
