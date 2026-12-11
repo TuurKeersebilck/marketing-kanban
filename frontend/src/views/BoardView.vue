@@ -20,6 +20,7 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { boardService } from "@/services/boards";
 import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
+import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
 import { useAuthStore } from "@/stores/auth";
@@ -115,6 +116,23 @@ watch(groupByKey, (key) => {
 
 /** Column header counts: tickets, not cards (a shared ticket shows in several lanes). */
 const columnCount = (columnId: string) => tickets.value.filter((t) => t.columnId === columnId).length;
+
+/** The board's labels for the panel's picker; tickets carry their own labels for the chips. */
+const labels = ref<Label[]>([]);
+async function loadLabels() {
+  const id = board.value?.id;
+  if (!id) return;
+  try {
+    const loaded = await labelService.list(id);
+    if (board.value?.id === id) labels.value = loaded;
+  } catch {
+    // Not fatal: the picker then offers none.
+  }
+}
+watch(() => board.value?.id, () => {
+  labels.value = [];
+  void loadLabels();
+}, { immediate: true });
 
 /** For the pickers. A failure leaves them empty; assigning then says why. */
 const assignable = ref<UserRef[]>([]);
@@ -481,6 +499,7 @@ async function onRestore() {
         :board="board"
         :number="openNumber"
         :assignable="assignable"
+        :labels="labels"
         @changed="upsert"
         @removed="removeTicket"
         @close="closeTicket"

@@ -2,6 +2,7 @@
 import { UserPlus, Users } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
+import LabelChips from "@/components/tickets/LabelChips.vue";
 import TicketDueDate from "@/components/tickets/TicketDueDate.vue";
 import TicketPriorityIcon from "@/components/tickets/TicketPriorityIcon.vue";
 import type { Ticket, UserRef } from "@/services/tickets";
@@ -40,6 +41,7 @@ const emit = defineEmits<{ open: []; toggleAssignee: [userId: string, assign: bo
         <TicketPriorityIcon :priority="ticket.priority" />
       </span>
       <span class="line-clamp-3 break-words pr-1">{{ ticket.title }}</span>
+      <LabelChips :labels="ticket.labels" />
       <span class="flex min-h-6 items-center pr-16">
         <TicketDueDate :due-date="ticket.dueDate" :done="done" :time-zone="timeZone" />
       </span>

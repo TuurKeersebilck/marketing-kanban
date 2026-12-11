@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { Label } from "./labels";
 
 export type TicketPriority = "Low" | "Medium" | "High" | "Urgent";
 
@@ -30,6 +31,8 @@ export interface Ticket {
   version: number;
   /** In the order they were assigned. */
   assignees: Assignee[];
+  /** By name. */
+  labels: Label[];
 }
 
 /** A disabled assignee stays on the ticket, marked. */
@@ -93,6 +96,12 @@ export const ticketService = {
   },
   async assign(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/assignees`, { userId })).data;
+  },
+  async addLabel(boardId: string, ticketId: string, labelId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/labels`, { labelId })).data;
+  },
+  async removeLabel(boardId: string, ticketId: string, labelId: string): Promise<Ticket> {
+    return (await api.delete<Ticket>(`/boards/${boardId}/tickets/${ticketId}/labels/${labelId}`)).data;
   },
   async unassign(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
     return (await api.delete<Ticket>(`/boards/${boardId}/tickets/${ticketId}/assignees/${userId}`)).data;

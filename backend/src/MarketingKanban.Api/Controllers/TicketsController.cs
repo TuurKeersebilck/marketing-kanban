@@ -29,6 +29,8 @@ public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId
 
 public sealed record AssignRequest([Required] Guid? UserId);
 
+public sealed record AddLabelRequest([Required] Guid? LabelId);
+
 [Route("api/boards/{boardId:guid}/tickets")]
 public sealed class TicketsController(TicketService tickets) : ApiControllerBase
 {
@@ -81,6 +83,16 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Assign(Guid boardId, Guid ticketId, AssignRequest request, CancellationToken ct) =>
         tickets.AssignAsync(boardId, ticketId, request.UserId!.Value, ct);
+
+    [HttpPost("{ticketId:guid}/labels")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> AddLabel(Guid boardId, Guid ticketId, AddLabelRequest request, CancellationToken ct) =>
+        tickets.AddLabelAsync(boardId, ticketId, request.LabelId!.Value, ct);
+
+    [HttpDelete("{ticketId:guid}/labels/{labelId:guid}")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> RemoveLabel(Guid boardId, Guid ticketId, Guid labelId, CancellationToken ct) =>
+        tickets.RemoveLabelAsync(boardId, ticketId, labelId, ct);
 
     [HttpDelete("{ticketId:guid}/assignees/{userId:guid}")]
     [RequiresPermission(Permission.TicketEdit)]

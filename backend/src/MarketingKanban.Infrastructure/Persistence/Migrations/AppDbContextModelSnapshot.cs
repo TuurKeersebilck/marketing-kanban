@@ -238,6 +238,41 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("Invites");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.Label", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("Labels");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.PasswordResetToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -394,6 +429,21 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("TicketAssignees");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketLabel", b =>
+                {
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LabelId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("TicketId", "LabelId");
+
+                    b.HasIndex("LabelId");
+
+                    b.ToTable("TicketLabels");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.User", b =>
@@ -671,6 +721,17 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Board");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.Label", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.PasswordResetToken", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.User", null)
@@ -745,6 +806,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketLabel", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Label", "Label")
+                        .WithMany()
+                        .HasForeignKey("LabelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
+                        .WithMany("Labels")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Label");
+
+                    b.Navigation("Ticket");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.UserSession", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.User", "User")
@@ -795,6 +875,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Activity");
 
                     b.Navigation("Assignees");
+
+                    b.Navigation("Labels");
                 });
 #pragma warning restore 612, 618
         }

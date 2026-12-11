@@ -18,6 +18,10 @@ public enum TicketActivityType
     AssigneeAdded,
     /// <summary>Old value: the assignee's display name at the time.</summary>
     AssigneeRemoved,
+    /// <summary>New value: the label's name at the time.</summary>
+    LabelAdded,
+    /// <summary>Old value: the label's name at the time (also when the label itself was deleted).</summary>
+    LabelRemoved,
 }
 
 /// <summary>

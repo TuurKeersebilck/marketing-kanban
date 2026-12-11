@@ -16,6 +16,8 @@ public sealed record AssigneeDto(Guid Id, string DisplayName, bool IsDisabled);
 /// <summary>A lane change on the board grouped by assignee: null is the Unassigned lane.</summary>
 public sealed record LaneChange(Guid? From, Guid? To);
 
+public sealed record TicketLabelDto(Guid Id, string Name, LabelColor Color);
+
 public sealed record TicketDto(
     Guid Id,
     Guid BoardId,
@@ -33,7 +35,9 @@ public sealed record TicketDto(
     DateTimeOffset UpdatedAt,
     uint Version,
     /// <summary>In the order they were assigned.</summary>
-    IReadOnlyList<AssigneeDto> Assignees);
+    IReadOnlyList<AssigneeDto> Assignees,
+    /// <summary>By name.</summary>
+    IReadOnlyList<TicketLabelDto> Labels);
 
 public sealed record TicketActivityDto(
     Guid Id,
@@ -411,6 +415,49 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         }
     }
 
+    /// <summary>Puts a label of this board on the ticket; one it already has changes nothing.</summary>
+    public Task<TicketDto> AddLabelAsync(Guid boardId, Guid ticketId, Guid labelId, CancellationToken ct) =>
+        ChangeLabelAsync(boardId, ticketId, labelId, add: true, ct);
+
+    /// <summary>Takes a label off; one it doesn't have changes nothing.</summary>
+    public Task<TicketDto> RemoveLabelAsync(Guid boardId, Guid ticketId, Guid labelId, CancellationToken ct) =>
+        ChangeLabelAsync(boardId, ticketId, labelId, add: false, ct);
+
+    /// <summary>Like assignees: under the board lock (a label deleted at the same moment is a clean 404), no row version.</summary>
+    private async Task<TicketDto> ChangeLabelAsync(Guid boardId, Guid ticketId, Guid labelId, bool add, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        var archived = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (archived)
+            throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.");
+        // Only this board's labels: another board's id is "not found", never applied.
+        var name = await db.Labels.Where(l => l.Id == labelId && l.BoardId == boardId).Select(l => l.Name).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("LABEL_NOT_FOUND", "Label not found.");
+
+        var has = await db.TicketLabels.AnyAsync(tl => tl.TicketId == ticketId && tl.LabelId == labelId, ct);
+        if (has == add)
+            return await ReadAsync(boardId, ticketId, ct);
+
+        var now = time.GetUtcNow();
+        if (add)
+        {
+            db.TicketLabels.Add(new TicketLabel { TicketId = ticketId, LabelId = labelId });
+            Log(ticketId, TicketActivityType.LabelAdded, null, name, now);
+        }
+        else
+        {
+            await db.TicketLabels.Where(tl => tl.TicketId == ticketId && tl.LabelId == labelId).ExecuteDeleteAsync(ct);
+            Log(ticketId, TicketActivityType.LabelRemoved, name, null, now);
+        }
+        await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+        await SaveOrNotFoundAsync(ticketId, ct);
+        await tx.CommitAsync(ct);
+        return await ReadAsync(boardId, ticketId, ct);
+    }
+
     /// <summary>Workspace roles that see every board (Workspace Admin), from RolePermissions, not by name.</summary>
     private static readonly WorkspaceRole[] SeeEveryBoard = Enum.GetValues<WorkspaceRole>()
         .Where(r => RolePermissions.Grants(r, null, Permission.BoardView)).ToArray();
@@ -443,7 +490,9 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             t.DueDate, t.Priority, t.Position, t.IsArchived, t.CompletedAt,
             new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version,
             t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName)
-                .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled)).ToList()));
+                .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled)).ToList(),
+            t.Labels.OrderBy(l => l.Label.NormalizedName)
+                .Select(l => new TicketLabelDto(l.LabelId, l.Label.Name, l.Label.Color)).ToList()));
 
     private async Task<TicketDto> ReadAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
         await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId))

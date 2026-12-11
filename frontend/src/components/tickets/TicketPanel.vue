@@ -32,6 +32,9 @@ import {
 } from "@/services/tickets";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
+import LabelChips from "@/components/tickets/LabelChips.vue";
+import LabelMenu from "@/components/tickets/LabelMenu.vue";
+import type { Label as BoardLabel } from "@/services/labels";
 
 const props = defineProps<{
   board: Board;
@@ -39,6 +42,8 @@ const props = defineProps<{
   number: number | null;
   /** Who can be assigned (enabled members and Workspace Admins). */
   assignable?: UserRef[];
+  /** The board's labels, for the picker. */
+  labels?: BoardLabel[];
 }>();
 const emit = defineEmits<{
   /** The ticket as the server now has it (edited, archived, restored). */
@@ -258,6 +263,32 @@ async function onToggleAssignee(userId: string, assign: boolean) {
   void save(); // a title committed meanwhile was skipped
 }
 
+/** Like assignees: waits for a running save, then saves a title committed meanwhile. */
+async function onToggleLabel(labelId: string, add: boolean) {
+  const current = ticket.value;
+  if (!current || !editable.value || busy.value || saving.value) return;
+  busy.value = true;
+  try {
+    const updated = add
+      ? await ticketService.addLabel(current.boardId, current.id, labelId)
+      : await ticketService.removeLabel(current.boardId, current.id, labelId);
+    if (ticket.value?.id === current.id) ticket.value = updated;
+    emit("changed", updated);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    } else if (error.status === 409) {
+      await reload(current);
+    }
+  } finally {
+    busy.value = false;
+  }
+  void save();
+}
+
 async function setArchived(archived: boolean) {
   const current = ticket.value;
   // Not while a save runs: its answer, arriving last, would undo the archive on screen.
@@ -358,6 +389,24 @@ const created = computed(() =>
               <span v-else class="truncate">
                 {{ ticket.assignees.map((a) => (a.isDisabled ? `${a.displayName} (disabled)` : a.displayName)).join(", ") || "Nobody" }}
               </span>
+            </dd>
+
+            <dt class="text-muted-foreground">Labels</dt>
+            <dd class="min-w-0" data-testid="ticket-labels">
+              <LabelMenu
+                v-if="editable"
+                :selected="ticket.labels"
+                :options="labels ?? []"
+                :disabled="busy || saving"
+                @toggle="onToggleLabel"
+              >
+                <Button variant="outline" size="sm" class="h-auto min-h-8 max-w-full justify-start py-1" data-testid="ticket-labels-button">
+                  <LabelChips v-if="ticket.labels.length" :labels="ticket.labels" />
+                  <span v-else>Add labels</span>
+                </Button>
+              </LabelMenu>
+              <LabelChips v-else-if="ticket.labels.length" :labels="ticket.labels" />
+              <span v-else class="text-muted-foreground">None</span>
             </dd>
 
             <dt><Label for="ticket-due" class="font-normal text-muted-foreground">Due date</Label></dt>
