@@ -488,7 +488,7 @@ public sealed class TicketService(
 
     /// <summary>
     /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
-    /// never goes down. Its attachment files are deleted too (#22); comments go with it once they exist.
+    /// never goes down. Its attachment files are deleted too (#22); comments go by the cascade (#25).
     /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {

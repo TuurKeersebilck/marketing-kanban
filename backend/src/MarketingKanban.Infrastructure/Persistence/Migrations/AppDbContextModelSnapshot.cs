@@ -165,6 +165,38 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("Columns");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.Comment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("character varying(10000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("TicketId", "CreatedAt");
+
+                    b.ToTable("Comments");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.EmailMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -778,6 +810,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Board");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.Comment", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
+                        .WithMany("Comments")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+
+                    b.Navigation("Ticket");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Invite", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
@@ -950,6 +1001,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Assignees");
 
                     b.Navigation("Attachments");
+
+                    b.Navigation("Comments");
 
                     b.Navigation("Labels");
                 });

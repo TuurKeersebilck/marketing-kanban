@@ -29,6 +29,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Label> Labels => Set<Label>();
     public DbSet<TicketLabel> TicketLabels => Set<TicketLabel>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
+    public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

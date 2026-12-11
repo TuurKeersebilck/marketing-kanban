@@ -27,6 +27,7 @@ public interface IAppDbContext
     DbSet<Label> Labels { get; }
     DbSet<TicketLabel> TicketLabels { get; }
     DbSet<Attachment> Attachments { get; }
+    DbSet<Comment> Comments { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;

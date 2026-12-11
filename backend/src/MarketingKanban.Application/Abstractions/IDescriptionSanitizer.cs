@@ -1,7 +1,7 @@
 namespace MarketingKanban.Application.Abstractions;
 
 /// <summary>
-/// Cleans a ticket description (Tiptap HTML) against an allowlist before it is stored (security#Rich text).
+/// Cleans a ticket description or a comment (Tiptap HTML) against an allowlist before it is stored (security#Rich text).
 /// Never trust the client's own cleaning.
 /// </summary>
 public interface IDescriptionSanitizer
@@ -11,4 +11,10 @@ public interface IDescriptionSanitizer
     /// Null for no content (empty paragraphs and whitespace).
     /// </summary>
     string? Sanitize(string? html, Guid boardId);
+
+    /// <summary>
+    /// A comment: paragraphs, bold/italic/underline/strike, code, quotes, lists and links. No headings,
+    /// checklists or images. Null for no content.
+    /// </summary>
+    string? SanitizeComment(string? html);
 }

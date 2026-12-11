@@ -180,34 +180,3 @@ const actions: Action[] = [
     <EditorContent :editor="editor" />
   </div>
 </template>
-
-<style>
-/* Tiptap content: not scoped, the editor renders it outside this component's template. */
-.rich-text { font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
-.rich-text > * + * { margin-top: 0.5rem; }
-.rich-text h1 { font-size: 1.25rem; font-weight: 600; }
-.rich-text h2 { font-size: 1.125rem; font-weight: 600; }
-.rich-text h3 { font-size: 1rem; font-weight: 600; }
-.rich-text ul { list-style: disc; padding-left: 1.25rem; }
-.rich-text ol { list-style: decimal; padding-left: 1.25rem; }
-.rich-text ul[data-type="taskList"] { list-style: none; padding-left: 0; }
-.rich-text ul[data-type="taskList"] li { display: flex; gap: 0.5rem; align-items: flex-start; }
-.rich-text ul[data-type="taskList"] li > label { margin-top: 0.2rem; }
-.rich-text ul[data-type="taskList"] li > div { flex: 1; }
-.rich-text ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; color: var(--muted-foreground); }
-.rich-text a { color: var(--primary); text-decoration: underline; }
-.rich-text code { border-radius: 0.25rem; background: var(--muted); padding: 0.1rem 0.25rem; font-size: 0.8125rem; }
-.rich-text pre { border-radius: 0.375rem; background: var(--muted); padding: 0.5rem 0.75rem; overflow-x: auto; }
-.rich-text pre code { background: none; padding: 0; }
-.rich-text blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
-.rich-text hr { border-color: var(--border); }
-.rich-text img { max-width: 100%; height: auto; border-radius: 0.375rem; }
-.rich-text img.ProseMirror-selectednode { outline: 2px solid var(--ring); }
-.rich-text p.is-editor-empty:first-child::before {
-  content: attr(data-placeholder);
-  float: left;
-  height: 0;
-  pointer-events: none;
-  color: var(--muted-foreground);
-}
-</style>

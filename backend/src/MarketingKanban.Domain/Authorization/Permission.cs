@@ -31,6 +31,10 @@ public enum Permission
     /// <summary>Edit, move, assign, label and archive tickets.</summary>
     TicketEdit,
     TicketDelete,
+    /// <summary>Write comments, and edit and delete your own.</summary>
+    TicketComment,
+    /// <summary>Delete anyone's comment (on top of TicketComment).</summary>
+    CommentDeleteAny,
 }
 
 public enum PermissionScope

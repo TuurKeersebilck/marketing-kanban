@@ -1,0 +1,177 @@
+using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Authorization;
+using MarketingKanban.Application.Tickets;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
+
+namespace MarketingKanban.Application.Comments;
+
+/// <summary>
+/// One comment as the caller sees it. <paramref name="CanEdit"/> and <paramref name="CanDelete"/> say what
+/// the caller may do with it, so the panel only offers what the server allows.
+/// </summary>
+public sealed record CommentDto(
+    Guid Id,
+    Guid TicketId,
+    AssigneeDto Author,
+    /// <summary>Sanitized HTML.</summary>
+    string Body,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? EditedAt,
+    bool CanEdit,
+    bool CanDelete);
+
+/// <summary>
+/// Comments on tickets (business-rules#Comments). Scoped to the board in the URL after the permission
+/// check: a ticket or comment of another board is 404. Not a ticket edit: no row version, and the
+/// ticket's own row (and so its version and UpdatedAt) is left alone, so an open edit never goes stale
+/// because someone commented.
+/// </summary>
+public sealed class CommentService(
+    IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer)
+{
+    /// <summary>The ticket's comments, newest first. Archived tickets too: they keep their comments.</summary>
+    public async Task<IReadOnlyList<CommentDto>> ListAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        if (!await db.Tickets.AnyAsync(t => t.Id == ticketId && t.BoardId == boardId, ct))
+            throw TicketNotFound();
+        var rights = await RightsAsync(boardId, ct);
+        return await Project(db.Comments.AsNoTracking().Where(c => c.TicketId == ticketId)
+                .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id), rights)
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Adds a comment and its CommentAdded activity in one save. Archived tickets are read-only.</summary>
+    public async Task<CommentDto> AddAsync(Guid boardId, Guid ticketId, string body, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketComment, boardId, ct);
+        body = ValidBody(body);
+        var archived = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw TicketNotFound();
+        if (archived)
+            throw Archived();
+
+        var now = time.GetUtcNow();
+        var comment = new Comment
+        {
+            Id = Guid.NewGuid(), TicketId = ticketId, AuthorId = currentUser.UserId!.Value, Body = body, CreatedAt = now,
+        };
+        db.Comments.Add(comment);
+        Log(ticketId, TicketActivityType.CommentAdded, null, now);
+        await SaveOrTicketNotFoundAsync(ticketId, ct);
+        return await ReadAsync(comment.Id, ct);
+    }
+
+    /// <summary>Only the author changes the text, and only while the ticket isn't archived. Not logged: the comment shows "edited".</summary>
+    public async Task<CommentDto> EditAsync(Guid boardId, Guid commentId, string body, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketComment, boardId, ct);
+        body = ValidBody(body);
+        var comment = await db.Comments.Include(c => c.Ticket)
+            .SingleOrDefaultAsync(c => c.Id == commentId && c.Ticket.BoardId == boardId, ct) ?? throw NotFound();
+        if (comment.AuthorId != currentUser.UserId)
+            throw new ForbiddenException("COMMENT_NOT_YOURS", "Only its author can change a comment.");
+        if (comment.Ticket.IsArchived)
+            throw Archived();
+
+        if (comment.Body != body)
+        {
+            comment.Body = body;
+            comment.EditedAt = time.GetUtcNow();
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw NotFound(); // deleted meanwhile
+            }
+        }
+        return await ReadAsync(commentId, ct);
+    }
+
+    /// <summary>The author, or someone who may delete any comment (Board Admins). Logged with the author's name.</summary>
+    public async Task DeleteAsync(Guid boardId, Guid commentId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketComment, boardId, ct);
+        var comment = await db.Comments.AsNoTracking().Where(c => c.Id == commentId && c.Ticket.BoardId == boardId)
+            .Select(c => new { c.TicketId, c.AuthorId, AuthorName = c.Author.DisplayName, c.Ticket.IsArchived })
+            .SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (comment.AuthorId != currentUser.UserId && !await access.HasAsync(Permission.CommentDeleteAny, boardId, ct))
+            throw new ForbiddenException("COMMENT_NOT_YOURS", "Only its author or a Board Admin can delete a comment.");
+        if (comment.IsArchived)
+            throw Archived();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Of two deletes at once the second finds nothing: 404, and no second activity row.
+        if (await db.Comments.Where(c => c.Id == commentId).ExecuteDeleteAsync(ct) == 0)
+            throw NotFound();
+        Log(comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, time.GetUtcNow());
+        await SaveOrTicketNotFoundAsync(comment.TicketId, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private sealed record Rights(Guid UserId, bool DeleteAny, bool Comment);
+
+    /// <summary>Asked once per request: the same answer holds for every comment of the board.</summary>
+    private async Task<Rights> RightsAsync(Guid boardId, CancellationToken ct) => new(
+        currentUser.UserId!.Value,
+        await access.HasAsync(Permission.CommentDeleteAny, boardId, ct),
+        await access.HasAsync(Permission.TicketComment, boardId, ct));
+
+    private static IQueryable<CommentDto> Project(IQueryable<Comment> comments, Rights rights) =>
+        comments.Select(c => new CommentDto(
+            c.Id, c.TicketId, new AssigneeDto(c.AuthorId, c.Author.DisplayName, c.Author.IsDisabled), c.Body,
+            c.CreatedAt, c.EditedAt,
+            rights.Comment && !c.Ticket.IsArchived && c.AuthorId == rights.UserId,
+            rights.Comment && !c.Ticket.IsArchived && (c.AuthorId == rights.UserId || rights.DeleteAny)));
+
+    private async Task<CommentDto> ReadAsync(Guid commentId, CancellationToken ct)
+    {
+        var boardId = await db.Comments.Where(c => c.Id == commentId).Select(c => c.Ticket.BoardId).SingleAsync(ct);
+        return await Project(db.Comments.AsNoTracking().Where(c => c.Id == commentId), await RightsAsync(boardId, ct))
+            .SingleAsync(ct);
+    }
+
+    /// <summary>A ticket deleted meanwhile fails the new rows' FK: 404, not 500.</summary>
+    private async Task SaveOrTicketNotFoundAsync(Guid ticketId, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
+                throw TicketNotFound();
+            throw;
+        }
+    }
+
+    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now) =>
+        db.TicketActivity.Add(new TicketActivity
+        {
+            Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
+            OldValue = oldValue, CreatedAt = now,
+        });
+
+    private string ValidBody(string body)
+    {
+        var clean = sanitizer.SanitizeComment(body);
+        if (clean is null || clean.Length > Comment.MaxBodyLength)
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]>
+                {
+                    ["body"] = [clean is null ? "Write something first." : "This comment is too long."],
+                });
+        return clean;
+    }
+
+    private static NotFoundException NotFound() => new("COMMENT_NOT_FOUND", "Comment not found.");
+    private static NotFoundException TicketNotFound() => new("TICKET_NOT_FOUND", "Ticket not found.");
+    private static ConflictException Archived() =>
+        new("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to comment.");
+}

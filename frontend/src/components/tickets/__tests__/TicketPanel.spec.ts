@@ -4,6 +4,7 @@ import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import type { Board, BoardPermission } from "@/services/boards";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { attachmentService } from "@/services/attachments";
+import { commentService } from "@/services/comments";
 
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
@@ -15,6 +16,10 @@ vi.mock("@/services/tickets", async (orig) => ({
 vi.mock("@/services/attachments", async (orig) => ({
   ...(await orig<typeof import("@/services/attachments")>()),
   attachmentService: { list: vi.fn().mockResolvedValue([]), upload: vi.fn(), remove: vi.fn() },
+}));
+vi.mock("@/services/comments", async (orig) => ({
+  ...(await orig<typeof import("@/services/comments")>()),
+  commentService: { list: vi.fn().mockResolvedValue([]), add: vi.fn(), edit: vi.fn(), remove: vi.fn() },
 }));
 const success = vi.fn();
 const error = vi.fn();
@@ -59,6 +64,7 @@ describe("TicketPanel", () => {
     // reset, not clear: queued mockImplementationOnce answers from a failed test must not leak into the next
     vi.resetAllMocks();
     vi.mocked(attachmentService.list).mockResolvedValue([]);
+    vi.mocked(commentService.list).mockResolvedValue([]);
     vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket());
   });
   afterEach(() => {

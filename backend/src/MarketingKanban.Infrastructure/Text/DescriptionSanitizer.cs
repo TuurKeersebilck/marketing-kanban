@@ -8,7 +8,8 @@ namespace MarketingKanban.Infrastructure.Text;
 /// <summary>
 /// Starts from nothing allowed and adds what the editor produces: headings, paragraphs, bold/italic/
 /// underline/strike, inline code and code blocks, quotes, lists and checklists, links and rules, and
-/// images of this board's attachments. Everything else goes, including every style, class and event handler.
+/// images of this board's attachments; comments get a smaller set. Everything else goes, including every
+/// style, class and event handler.
 /// </summary>
 public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
 {
@@ -44,14 +45,30 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
     [GeneratedRegex("^/api/boards/(?<board>[0-9a-fA-F-]{36})/attachments/[0-9a-fA-F-]{36}$")]
     private static partial Regex AttachmentPath();
 
-    public string? Sanitize(string? html, Guid boardId)
+    /// <summary>
+    /// Comments (#25): text formatting, code, quotes, lists and links only. No headings, checklists or
+    /// images, so a comment can't grow into a second description.
+    /// </summary>
+    private static readonly HashSet<string> CommentTags =
+    [
+        "p", "br", "strong", "b", "em", "i", "u", "s", "code", "pre", "blockquote", "ul", "ol", "li", "a",
+    ];
+
+    private static readonly string[] CommentAttributes = ["href", "start"];
+
+    public string? Sanitize(string? html, Guid boardId) => Clean(html, Tags, Attributes, boardId);
+
+    public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null);
+
+    /// <param name="boardId">Images of this board's attachments stay; null: no images at all.</param>
+    private static string? Clean(string? html, IEnumerable<string> tags, IEnumerable<string> attributes, Guid? boardId)
     {
         if (string.IsNullOrWhiteSpace(html))
             return null;
 
         var options = HtmlSanitizerOptions.Empty();
-        foreach (var tag in Tags) options.AllowedTags.Add(tag);
-        foreach (var attribute in Attributes) options.AllowedAttributes.Add(attribute);
+        foreach (var tag in tags) options.AllowedTags.Add(tag);
+        foreach (var attribute in attributes) options.AllowedAttributes.Add(attribute);
         // Screened against AllowedSchemes: javascript:, data:, vbscript: and the rest are dropped.
         options.UriAttributes.Add("href");
         options.UriAttributes.Add("src");
@@ -72,11 +89,11 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
             // HtmlSanitizer allows an attribute on every allowed tag: keep each only where the editor puts it.
             foreach (var element in e.Document.Body?.QuerySelectorAll("*").ToList() ?? [])
                 foreach (var attribute in element.Attributes.Select(a => a.Name).ToList())
-                    if (AttributeTags.TryGetValue(attribute, out var tags) && !tags.Contains(element.LocalName))
+                    if (AttributeTags.TryGetValue(attribute, out var allowedOn) && !allowedOn.Contains(element.LocalName))
                         element.RemoveAttribute(attribute);
             foreach (var img in e.Document.QuerySelectorAll("img").ToList())
             {
-                if (!IsOwnAttachment(img.GetAttribute("src"), boardId))
+                if (boardId is not { } board || !IsOwnAttachment(img.GetAttribute("src"), board))
                     img.Remove();
                 else // one spelling, so the attachment sweep finds it with a plain match
                     img.SetAttribute("src", img.GetAttribute("src")!.ToLowerInvariant());

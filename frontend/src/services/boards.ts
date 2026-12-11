@@ -13,7 +13,9 @@ export type BoardPermission =
   | "BoardArchive"
   | "TicketCreate"
   | "TicketEdit"
-  | "TicketDelete";
+  | "TicketDelete"
+  | "TicketComment"
+  | "CommentDeleteAny";
 
 export interface BoardSummary {
   id: string;

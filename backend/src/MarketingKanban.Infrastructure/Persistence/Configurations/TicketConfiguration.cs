@@ -93,3 +93,17 @@ public sealed class AttachmentConfiguration : IEntityTypeConfiguration<Attachmen
         builder.HasIndex(a => new { a.BoardId, a.IsInline, a.CreatedAt });
     }
 }
+
+public sealed class CommentConfiguration : IEntityTypeConfiguration<Comment>
+{
+    public void Configure(EntityTypeBuilder<Comment> builder)
+    {
+        builder.Property(c => c.Body).HasMaxLength(Comment.MaxBodyLength).IsRequired();
+        // A ticket's comments, newest first.
+        builder.HasIndex(c => new { c.TicketId, c.CreatedAt });
+        // Kept on archive, removed with the ticket.
+        builder.HasOne(c => c.Ticket).WithMany(t => t.Comments).HasForeignKey(c => c.TicketId).OnDelete(DeleteBehavior.Cascade);
+        // Users are disabled, never deleted.
+        builder.HasOne(c => c.Author).WithMany().HasForeignKey(c => c.AuthorId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
