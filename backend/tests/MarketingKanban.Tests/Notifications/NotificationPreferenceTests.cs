@@ -50,19 +50,20 @@ public class NotificationPreferenceTests(PostgresFixture fixture) : DatabaseTest
     }
 
     [Fact]
-    public async Task Everything_is_on_until_someone_chooses()
+    public async Task Everything_is_on_until_someone_chooses_except_reminders_for_watched_tickets()
     {
         await SetUpAsync();
 
         var mine = await Json(await As(_ann).GetAsync("/api/me/notifications"));
-        Assert.Equal(new[] { "Assigned", "StatusChanged", "DueDateChanged", "Commented" },
+        Assert.Equal(new[] { "Assigned", "StatusChanged", "DueDateChanged", "Commented", "DueTomorrow", "DueToday", "Overdue", "RemindersForWatched" },
             mine.EnumerateArray().Select(e => e.GetProperty("event").GetString()!).ToArray());
         Assert.All(mine.EnumerateArray(), e =>
         {
             Assert.Equal(JsonValueKind.Null, e.GetProperty("enabled").ValueKind);
-            Assert.True(e.GetProperty("default").GetBoolean());
+            Assert.Equal(e.GetProperty("event").GetString() != "RemindersForWatched", e.GetProperty("default").GetBoolean());
         });
         Assert.Equal(new[] { _ann.Id, _bob.Id }.Order(), (await WhoWants(NotificationEvent.Commented, _ann, _bob)).Order());
+        Assert.Empty(await WhoWants(NotificationEvent.RemindersForWatched, _ann, _bob));
     }
 
     [Fact]

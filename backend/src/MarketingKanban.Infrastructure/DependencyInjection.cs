@@ -43,6 +43,9 @@ public static class DependencyInjection
         // Off in tests (they run passes themselves). Safe with more instances: the occurrence key stops duplicates.
         if (configuration.GetValue("RECURRING_WORKER_ENABLED", true))
             services.AddHostedService<Recurring.RecurringTicketWorker>();
+        // Off in tests (they run passes themselves). Safe with more instances: SentReminders' key stops doubles.
+        if (configuration.GetValue("REMINDER_WORKER_ENABLED", true))
+            services.AddHostedService<ReminderWorker>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AppDbContext>("database");

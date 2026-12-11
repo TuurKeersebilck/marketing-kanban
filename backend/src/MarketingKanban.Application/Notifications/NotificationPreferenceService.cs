@@ -14,7 +14,7 @@ public sealed record NotificationPreferenceDto(NotificationEvent Event, bool? En
 
 /// <summary>
 /// Which notifications people get (business-rules#Notifications): the Workspace Admin sets a default per
-/// event, each user may override it. Resolution: the user's choice, else the workspace default, else on.
+/// event, each user may override it. Resolution: the user's choice, else the workspace default, else the built-in default (NotificationDefault.BuiltIn: on, except reminders for watched tickets).
 /// </summary>
 public sealed class NotificationPreferenceService(IAppDbContext db, IAccessService access, ICurrentUser currentUser)
 {
@@ -76,7 +76,7 @@ public sealed class NotificationPreferenceService(IAppDbContext db, IAccessServi
         if (userIds.Count == 0)
             return new HashSet<Guid>();
         var fallback = await db.NotificationDefaults.Where(d => d.Event == notificationEvent)
-            .Select(d => (bool?)d.Enabled).SingleOrDefaultAsync(ct) ?? NotificationDefault.BuiltIn;
+            .Select(d => (bool?)d.Enabled).SingleOrDefaultAsync(ct) ?? NotificationDefault.BuiltIn(notificationEvent);
         var choices = await db.UserNotificationPreferences
             .Where(p => p.Event == notificationEvent && userIds.Contains(p.UserId))
             .ToDictionaryAsync(p => p.UserId, p => p.Enabled, ct);
@@ -95,7 +95,7 @@ public sealed class NotificationPreferenceService(IAppDbContext db, IAccessServi
     private async Task<Dictionary<NotificationEvent, bool>> DefaultsAsync(CancellationToken ct)
     {
         var stored = await db.NotificationDefaults.AsNoTracking().ToDictionaryAsync(d => d.Event, d => d.Enabled, ct);
-        return Events.ToDictionary(e => e, e => stored.TryGetValue(e, out var on) ? on : NotificationDefault.BuiltIn);
+        return Events.ToDictionary(e => e, e => stored.TryGetValue(e, out var on) ? on : NotificationDefault.BuiltIn(e));
     }
 
     private async Task InsertOrUpdateAsync<T>(T row, Func<Task<int>> update, CancellationToken ct) where T : class

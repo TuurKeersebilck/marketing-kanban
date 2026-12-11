@@ -38,6 +38,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Email notifications for watchers: status changes, due date changes and new comments, plus "assigned you" for a new assignee. Changes to a ticket within 5 minutes arrive as one email, never to the person who made them (#28)
 - Recurring ticket templates: a Recurring tab per board to create, edit, pause and delete them (every day, week on chosen days, month on day N, year, or every N days/weeks/months), and Repeat in the ticket panel to start one from a ticket. Tickets are created from them by #31 (#30)
 - Recurring tickets are created automatically at 06:00 workspace time on each date, due that day, with the template's content; missed days are caught up and no date is ever created twice. The timeline shows them as created by Automation (#31)
+- Due-date reminders: from 07:00 workspace time, one email with what is due tomorrow, due today and overdue for tickets you're assigned to (and, if you choose, tickets you watch); each sent once per due date, never for done or archived tickets. Choose them in Settings, Notifications (#32)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

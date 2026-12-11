@@ -54,6 +54,23 @@ describe("NotificationsView", () => {
     wrapper.unmount();
   });
 
+  it("groups the reminders, where reminders for watched tickets are off by default", async () => {
+    vi.mocked(notificationService.mine).mockResolvedValue([
+      ...prefs(),
+      { event: "DueTomorrow", enabled: null, default: true },
+      { event: "DueToday", enabled: null, default: true },
+      { event: "Overdue", enabled: false, default: true },
+      { event: "RemindersForWatched", enabled: null, default: false },
+    ]);
+    const wrapper = await mountAs([]);
+
+    expect(wrapper.text()).toContain("Due-date reminders");
+    expect(text(wrapper, "mine-DueTomorrow")).toContain("Default (On)");
+    expect(text(wrapper, "mine-Overdue")).toContain("Off");
+    expect(text(wrapper, "mine-RemindersForWatched")).toContain("Default (Off)");
+    wrapper.unmount();
+  });
+
   it("saves a choice at once, and Default sends null", async () => {
     vi.mocked(notificationService.setMine).mockResolvedValue(prefs({ Commented: { enabled: false } }));
     const wrapper = await mountAs([]);
