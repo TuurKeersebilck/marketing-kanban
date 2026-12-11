@@ -55,7 +55,8 @@ public sealed record TicketActivityDto(
 /// change writes its activity in the same SaveChanges (one transaction).
 /// </summary>
 public sealed class TicketService(
-    IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer)
+    IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
+    IAttachmentStorage storage)
 {
     /// <summary>
     /// The board's tickets: active ones in board order (column, then position), or the archived ones,
@@ -484,16 +485,20 @@ public sealed class TicketService(
 
     /// <summary>
     /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
-    /// never goes down. Comments, attachments (with their files) and assignments are removed here
-    /// too once they exist (#19, #22).
+    /// never goes down. Its attachment files are deleted too (#22); comments go with it once they exist.
     /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketDelete, boardId, ct);
         // One statement without the xmin condition: an edit saved at the same moment can't make it fail,
-        // and of two deletes at once the second finds nothing (404). Activity goes by the FK cascade.
+        // and of two deletes at once the second finds nothing (404). Activity, assignments, labels and
+        // attachment rows go by the FK cascade; the files after it. A file uploaded while this runs is
+        // left without a row, and the daily sweep removes it.
+        var files = await db.Attachments.Where(a => a.TicketId == ticketId && a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
         if (await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
             throw NotFound();
+        foreach (var id in files)
+            storage.Delete(id);
     }
 
     /// <summary>

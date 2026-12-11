@@ -26,6 +26,18 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("APP_URL", "https://kanban.example.test");
         // Tests run outbox passes themselves, deterministically.
         builder.UseSetting("EMAIL_WORKER_ENABLED", "false");
+        builder.UseSetting("ATTACHMENT_SWEEP_ENABLED", "false");
+        builder.UseSetting("ATTACHMENTS_PATH", AttachmentsPath);
+    }
+
+    /// <summary>A directory of this factory's own, so tests can look at the files and never share them.</summary>
+    public string AttachmentsPath { get; } = Path.Combine(Path.GetTempPath(), "mk-test-attachments", Guid.NewGuid().ToString("N"));
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing && Directory.Exists(AttachmentsPath))
+            Directory.Delete(AttachmentsPath, recursive: true);
     }
 
     /// <summary>Like the SPA: every request carries the header RequireAjaxHeaderMiddleware asks for.</summary>

@@ -75,8 +75,12 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
                     if (AttributeTags.TryGetValue(attribute, out var tags) && !tags.Contains(element.LocalName))
                         element.RemoveAttribute(attribute);
             foreach (var img in e.Document.QuerySelectorAll("img").ToList())
+            {
                 if (!IsOwnAttachment(img.GetAttribute("src"), boardId))
                     img.Remove();
+                else // one spelling, so the attachment sweep finds it with a plain match
+                    img.SetAttribute("src", img.GetAttribute("src")!.ToLowerInvariant());
+            }
             foreach (var input in e.Document.QuerySelectorAll("input").ToList())
                 if (!string.Equals(input.GetAttribute("type"), "checkbox", StringComparison.OrdinalIgnoreCase))
                     input.Remove();

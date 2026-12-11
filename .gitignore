@@ -21,6 +21,9 @@ coverage/
 .DS_Store
 *.swp
 
+# Attachments of a local run (ATTACHMENTS_PATH defaults to data/attachments)
+backend/**/data/
+
 # Logs
 logs/
 *.log

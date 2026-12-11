@@ -4,6 +4,10 @@ import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
+import Image from "@tiptap/extension-image";
+import FileHandler from "@tiptap/extension-file-handler";
+import type { Editor } from "@tiptap/core";
+import { INLINE_IMAGE_TYPES } from "@/services/attachments";
 import {
   Bold,
   Code,
@@ -25,12 +29,16 @@ const props = defineProps<{
   /** Bump to put `content` into the editor: another ticket, a reload, someone else's change. */
   revision: number;
   editable: boolean;
+  /** Uploads an image for the text and gives its address; without it, pasted and dropped files are ignored. */
+  uploadImage?: (file: File) => Promise<string | null>;
 }>();
 const emit = defineEmits<{
   /** On every change: the editor's HTML, or null when it is empty. */
   "update:content": [html: string | null];
   /** Focus left the editor: a good moment to save. */
   blur: [];
+  /** Files dropped or pasted that aren't images for the text: they become attachments of the ticket. */
+  files: [files: File[]];
 }>();
 
 const editor = useEditor({
@@ -51,11 +59,35 @@ const editor = useEditor({
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder: "Add a description…" }),
+    // Only our own attachment URLs survive the server's sanitizer; anything else pasted disappears on save.
+    Image.configure({ allowBase64: false }),
+    FileHandler.configure({
+      onPaste: (editor, files) => void insertFiles(editor, files, null),
+      onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
+    }),
   ],
   editorProps: { attributes: { class: "rich-text min-h-24 px-3 py-2 outline-none", "data-testid": "description-editor" } },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: () => emit("blur"),
 });
+
+/** Images go into the text where they were dropped (or at the cursor), one after the other; other files to the list. */
+async function insertFiles(editor: Editor, files: File[], pos: number | null) {
+  if (!props.editable || !props.uploadImage) return;
+  const images = files.filter((f) => INLINE_IMAGE_TYPES.includes(f.type));
+  const others = files.filter((f) => !INLINE_IMAGE_TYPES.includes(f.type));
+  if (others.length) emit("files", others);
+  const revision = props.revision;
+  for (const file of images) {
+    const src = await props.uploadImage(file);
+    // Another ticket (or a reload) is in the editor now: the image belongs to the one it was pasted into.
+    if (!src || editor.isDestroyed || props.revision !== revision) continue;
+    const image = { type: "image", attrs: { src, alt: file.name } };
+    if (pos === null) editor.chain().focus().insertContent(image).run();
+    else editor.chain().focus().insertContentAt(Math.min(pos, editor.state.doc.content.size), image).run();
+    pos = null; // the next image after this one, at the cursor
+  }
+}
 
 watch(
   () => props.revision,
@@ -169,6 +201,8 @@ const actions: Action[] = [
 .rich-text pre code { background: none; padding: 0; }
 .rich-text blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
 .rich-text hr { border-color: var(--border); }
+.rich-text img { max-width: 100%; height: auto; border-radius: 0.375rem; }
+.rich-text img.ProseMirror-selectednode { outline: 2px solid var(--ring); }
 .rich-text p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;

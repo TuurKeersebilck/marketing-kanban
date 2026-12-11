@@ -77,3 +77,18 @@ public sealed class TicketActivityConfiguration : IEntityTypeConfiguration<Ticke
         builder.HasOne(a => a.Actor).WithMany().HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+public sealed class AttachmentConfiguration : IEntityTypeConfiguration<Attachment>
+{
+    public void Configure(EntityTypeBuilder<Attachment> builder)
+    {
+        builder.Property(a => a.FileName).HasMaxLength(Attachment.MaxFileNameLength).IsRequired();
+        builder.Property(a => a.ContentType).HasMaxLength(255).IsRequired();
+        // Rows go with their ticket; AttachmentService and TicketService delete the files.
+        builder.HasOne(a => a.Ticket).WithMany(t => t.Attachments).HasForeignKey(a => a.TicketId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne(a => a.UploadedBy).WithMany().HasForeignKey(a => a.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(a => a.TicketId);
+        // The sweep looks for old inline images per board.
+        builder.HasIndex(a => new { a.BoardId, a.IsInline, a.CreatedAt });
+    }
+}

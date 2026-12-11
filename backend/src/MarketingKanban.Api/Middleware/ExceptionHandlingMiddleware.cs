@@ -73,6 +73,9 @@ public sealed class ExceptionHandlingMiddleware(
         // it map it to their own code (TICKET_CHANGED); anything else is still a conflict, not a 500.
         DbUpdateConcurrencyException => (StatusCodes.Status409Conflict,
             new ErrorResponse("CONCURRENT_CHANGE", "Someone else changed this at the same moment. Reload and try again.")),
+        // Kestrel's body limit (RequestSizeLimit on uploads): the file is over the limit before we see it.
+        BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => (StatusCodes.Status413PayloadTooLarge,
+            new ErrorResponse("FILE_TOO_LARGE", "Files can be at most 25 MB.")),
         BadHttpRequestException e => (e.StatusCode, new ErrorResponse("BAD_REQUEST", "The request could not be read.")),
         _ => (StatusCodes.Status500InternalServerError,
             new ErrorResponse(InternalErrorCode, "An unexpected error occurred.")),
