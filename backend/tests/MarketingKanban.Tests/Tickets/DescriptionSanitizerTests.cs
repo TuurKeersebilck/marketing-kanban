@@ -1,0 +1,112 @@
+using MarketingKanban.Infrastructure.Text;
+
+namespace MarketingKanban.Tests.Tickets;
+
+/// <summary>security#Rich text: what the editor makes survives, anything that could run script or load from elsewhere goes.</summary>
+public class DescriptionSanitizerTests
+{
+    private static readonly Guid Board = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid OtherBoard = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    private static readonly string Attachment = $"/api/boards/{Board}/attachments/33333333-3333-3333-3333-333333333333";
+
+    private static string? Clean(string html) => new DescriptionSanitizer().Sanitize(html, Board);
+
+    [Theory]
+    [InlineData("<p>a</p><script>alert(1)</script>")]
+    [InlineData("<p onclick=\"alert(1)\">a</p>")]
+    [InlineData("<p>a<img src=x onerror=\"alert(1)\"></p>")]
+    [InlineData("<p><a href=\"javascript:alert(1)\">a</a></p>")]
+    [InlineData("<p><a href=\"JaVaScRiPt:alert(1)\">a</a></p>")]
+    [InlineData("<p><a href=\"&#106;avascript:alert(1)\">a</a></p>")]
+    [InlineData("<p><a href=\" javascript:alert(1)\">a</a></p>")]
+    [InlineData("<p><a href=\"vbscript:msgbox(1)\">a</a></p>")]
+    [InlineData("<p><a href=\"data:text/html,<script>alert(1)</script>\">a</a></p>")]
+    [InlineData("<p>a</p><iframe src=\"https://evil.example\"></iframe>")]
+    [InlineData("<p>a</p><svg><script>alert(1)</script></svg>")]
+    [InlineData("<p>a</p><math><mi xlink:href=\"javascript:alert(1)\">x</mi></math>")]
+    [InlineData("<p>a</p><form action=\"https://evil.example\"><button>go</button></form>")]
+    [InlineData("<p style=\"background:url(javascript:alert(1))\" class=\"x\">a</p>")]
+    [InlineData("<p>a</p><object data=\"x.swf\"></object><embed src=\"x.swf\">")]
+    [InlineData("<p>a</p><base href=\"https://evil.example/\"><meta http-equiv=\"refresh\" content=\"0;url=https://evil.example\">")]
+    [InlineData("<p>a</p><style>p{color:red}</style><link rel=\"stylesheet\" href=\"https://evil.example/x.css\">")]
+    public void Strips_anything_that_runs_or_loads(string html)
+    {
+        var clean = Clean(html)!;
+
+        foreach (var bad in new[] { "script", "onclick", "onerror", "javascript", "vbscript", "data:", "iframe", "svg", "math", "form",
+                     "style", "class", "object", "embed", "base", "meta", "link", "evil" })
+            Assert.DoesNotContain(bad, clean, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("alert", clean); // not even as text
+        Assert.Contains(">a<", clean); // the text itself stays
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/pixel.png")]
+    [InlineData("//evil.example/pixel.png")]
+    [InlineData("data:image/png;base64,iVBORw0KGgo=")]
+    [InlineData("/api/boards/22222222-2222-2222-2222-222222222222/attachments/33333333-3333-3333-3333-333333333333")]
+    [InlineData("/api/boards/11111111-1111-1111-1111-111111111111/attachments/33333333-3333-3333-3333-333333333333/../../../../users")]
+    [InlineData("/api/boards/11111111-1111-1111-1111-111111111111/attachments/33333333-3333-3333-3333-333333333333?x=1")]
+    public void Keeps_only_images_of_this_boards_attachments(string src)
+    {
+        Assert.Equal("<p>a</p>", Clean($"<p>a</p><img src=\"{src}\">"));
+        Assert.Contains($"<img src=\"{Attachment}\"", Clean($"<p>a</p><img src=\"{Attachment}\" alt=\"Chart\">"));
+        Assert.DoesNotContain("<img", new DescriptionSanitizer().Sanitize($"<img src=\"{Attachment}\">", OtherBoard) ?? "");
+    }
+
+    [Fact]
+    public void Keeps_what_the_editor_makes()
+    {
+        const string html =
+            "<h1>Title</h1><h2>Plan</h2><h3>Step</h3>" +
+            "<p><strong>bold</strong> <em>italic</em> <u>under</u> <s>gone</s> <code>x = 1</code><br>next</p>" +
+            "<ul><li><p>one</p></li></ul><ol start=\"3\"><li><p>three</p></li></ol>" +
+            "<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"true\"><label><input type=\"checkbox\" checked=\"checked\"><span></span></label><div><p>done</p></div></li></ul>" +
+            "<blockquote><p>quote</p></blockquote><pre><code>code block</code></pre><hr>";
+
+        Assert.Equal(html, Clean(html));
+    }
+
+    [Theory]
+    [InlineData("https://example.com/a?b=1")]
+    [InlineData("http://example.com")]
+    [InlineData("mailto:team@example.com")]
+    public void Links_keep_their_address_and_always_open_safely(string href)
+    {
+        var clean = Clean($"<p><a href=\"{href.Replace("&", "&amp;")}\" rel=\"opener\" target=\"_self\" onclick=\"x()\">a</a></p>");
+
+        Assert.Equal($"<p><a href=\"{href.Replace("&", "&amp;")}\" rel=\"noopener noreferrer\" target=\"_blank\">a</a></p>", clean);
+    }
+
+    [Fact]
+    public void Attributes_stay_only_on_the_tags_that_use_them()
+    {
+        Assert.Equal("<p>a</p><div><p>b</p></div><ul><li>c</li></ul>",
+            Clean("<p href=\"https://x.example\" type=\"x\">a</p><div src=\"//x.example\" data-checked=\"true\"><p start=\"2\">b</p></div><ul><li alt=\"x\" checked>c</li></ul>"));
+    }
+
+    [Fact]
+    public void Drops_inputs_other_than_checkboxes()
+    {
+        Assert.Equal("<p>a</p>", Clean("<p>a<input type=\"text\" value=\"x\"><input></p>"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("<p></p>")]
+    [InlineData("<p> </p><p>&nbsp;</p><p><br></p>")]
+    [InlineData("<script>alert(1)</script>")]
+    public void Nothing_left_is_no_description(string? html)
+    {
+        Assert.Null(new DescriptionSanitizer().Sanitize(html, Board));
+    }
+
+    [Fact]
+    public void An_image_alone_or_a_rule_alone_is_a_description()
+    {
+        Assert.NotNull(Clean($"<img src=\"{Attachment}\">"));
+        Assert.NotNull(Clean("<hr>"));
+    }
+}

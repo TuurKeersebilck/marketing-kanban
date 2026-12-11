@@ -4,7 +4,7 @@ import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import type { Ticket } from "@/services/tickets";
 
 const ticket: Ticket = {
-  id: "t1", boardId: "b1", columnId: "bl", number: 4, key: "SOC-004", title: "Idea", dueDate: null, priority: "High",
+  id: "t1", boardId: "b1", columnId: "bl", number: 4, key: "SOC-004", title: "Idea", description: null, dueDate: null, priority: "High",
   position: "a0", isArchived: false, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
   createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 1, assignees: [], labels: [],
 };

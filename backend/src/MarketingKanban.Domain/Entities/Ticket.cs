@@ -16,6 +16,9 @@ public class Ticket
 {
     public const int MaxTitleLength = 200;
 
+    /// <summary>Characters of sanitized HTML (images are links to attachments, never inline data).</summary>
+    public const int MaxDescriptionLength = 100_000;
+
     public Guid Id { get; set; }
     public Guid BoardId { get; set; }
     public Guid ColumnId { get; set; }
@@ -24,6 +27,9 @@ public class Ticket
     public int Number { get; set; }
 
     public string Title { get; set; } = "";
+
+    /// <summary>Rich text (Tiptap HTML), sanitized on the server before it is stored (security#Rich text). Null: none.</summary>
+    public string? Description { get; set; }
 
     /// <summary>A calendar date in the workspace timezone, no time.</summary>
     public DateOnly? DueDate { get; set; }

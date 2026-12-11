@@ -25,6 +25,8 @@ public sealed record TicketDto(
     int Number,
     string Key,
     string Title,
+    /// <summary>Sanitized HTML; null when there is none. Always null in board and backlog lists.</summary>
+    string? Description,
     DateOnly? DueDate,
     TicketPriority? Priority,
     string Position,
@@ -52,7 +54,8 @@ public sealed record TicketActivityDto(
 /// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
 /// change writes its activity in the same SaveChanges (one transaction).
 /// </summary>
-public sealed class TicketService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time)
+public sealed class TicketService(
+    IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer)
 {
     /// <summary>
     /// The board's tickets: active ones in board order (column, then position), or the archived ones,
@@ -65,7 +68,7 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         tickets = archived
             ? tickets.OrderByDescending(t => t.UpdatedAt).ThenByDescending(t => t.Number)
             : tickets.OrderBy(t => t.Column.Position).ThenBy(t => t.Position).ThenBy(t => t.Number);
-        return await Project(tickets).ToListAsync(ct);
+        return await Project(tickets, withDescription: false).ToListAsync(ct);
     }
 
     public async Task<TicketDto> GetAsync(Guid boardId, Guid ticketId, CancellationToken ct)
@@ -138,11 +141,15 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
     /// Sets title, due date and priority. <paramref name="version"/> is the one the caller last read:
     /// if the ticket changed since, 409 <c>TICKET_CHANGED</c> and nothing is saved.
     /// </summary>
-    public async Task<TicketDto> UpdateAsync(Guid boardId, Guid ticketId, string title, DateOnly? dueDate,
-        TicketPriority? priority, uint version, CancellationToken ct)
+    public async Task<TicketDto> UpdateAsync(Guid boardId, Guid ticketId, string title, string? description,
+        DateOnly? dueDate, TicketPriority? priority, uint version, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
         title = ValidTitle(title);
+        description = sanitizer.Sanitize(description, boardId);
+        if (description?.Length > Ticket.MaxDescriptionLength)
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]> { ["description"] = ["This description is too long."] });
         EnsureDefined(priority);
 
         var ticket = await FindAsync(boardId, ticketId, ct);
@@ -156,6 +163,11 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
         var now = time.GetUtcNow();
         if (ticket.Title != title)
             Log(ticket.Id, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
+        if (ticket.Description != description)
+        {
+            ticket.Description = description;
+            await LogDescriptionChangeAsync(ticket.Id, now, ct);
+        }
         if (ticket.DueDate != dueDate)
             Log(ticket.Id, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
         if (ticket.Priority != priority)
@@ -484,9 +496,14 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             throw NotFound();
     }
 
-    private IQueryable<TicketDto> Project(IQueryable<Ticket> tickets) =>
+    /// <summary>
+    /// <paramref name="withDescription"/> false for lists: cards and backlog rows don't show it, and it can
+    /// be long. The panel reads one ticket, which always carries it.
+    /// </summary>
+    private IQueryable<TicketDto> Project(IQueryable<Ticket> tickets, bool withDescription = true) =>
         tickets.Select(t => new TicketDto(
             t.Id, t.BoardId, t.ColumnId, t.Number, Ticket.FormatKey(t.Board.Prefix, t.Number), t.Title,
+            withDescription ? t.Description : null,
             t.DueDate, t.Priority, t.Position, t.IsArchived, t.CompletedAt,
             new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version,
             t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName)
@@ -522,6 +539,29 @@ public sealed class TicketService(IAppDbContext db, IAccessService access, ICurr
             Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
             OldValue = oldValue, NewValue = newValue, CreatedAt = now,
         });
+
+    /// <summary>
+    /// Autosave sends the description every few seconds while someone types. One row per spell: when this
+    /// ticket's latest activity is the same person's description change from the last
+    /// <see cref="DescriptionSpell"/>, that row moves to now instead of a new one being added.
+    /// </summary>
+    private async Task LogDescriptionChangeAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct)
+    {
+        var last = await db.TicketActivity.Where(a => a.TicketId == ticketId)
+            .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Step).FirstOrDefaultAsync(ct);
+        if (last is { Type: TicketActivityType.DescriptionChanged } && last.ActorId == currentUser.UserId
+            && now - last.CreatedAt < DescriptionSpell)
+        {
+            last.CreatedAt = now;
+            last.Step = _step++;
+        }
+        else
+        {
+            Log(ticketId, TicketActivityType.DescriptionChanged, null, null, now);
+        }
+    }
+
+    private static readonly TimeSpan DescriptionSpell = TimeSpan.FromMinutes(10);
 
     private static string? Text(DateOnly? date) => date?.ToString("yyyy-MM-dd");
 

@@ -60,7 +60,7 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         c.PostAsJsonAsync($"/api/boards/{b.Id}/tickets", new { columnId, title, dueDate, priority });
 
     private static Task<HttpResponseMessage> Update(HttpClient c, Board b, Guid id, string title, string? dueDate, object? priority, uint version) =>
-        c.PutAsJsonAsync($"/api/boards/{b.Id}/tickets/{id}", new { title, dueDate, priority, version });
+        c.PutAsJsonAsync($"/api/boards/{b.Id}/tickets/{id}", new { title, description = "", dueDate, priority, version });
 
     private async Task<JsonElement> CreateOk(HttpClient c, Board b, string column = "To Do", string title = "Ticket")
     {

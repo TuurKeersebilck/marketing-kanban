@@ -22,6 +22,8 @@ public enum TicketActivityType
     LabelAdded,
     /// <summary>Old value: the label's name at the time (also when the label itself was deleted).</summary>
     LabelRemoved,
+    /// <summary>No values (HTML is too long to keep twice). One row per editing spell: see TicketService.</summary>
+    DescriptionChanged,
 }
 
 /// <summary>

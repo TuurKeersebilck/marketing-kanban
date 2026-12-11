@@ -9,6 +9,7 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
     public void Configure(EntityTypeBuilder<Ticket> builder)
     {
         builder.Property(t => t.Title).HasMaxLength(Ticket.MaxTitleLength).IsRequired();
+        builder.Property(t => t.Description).HasMaxLength(Ticket.MaxDescriptionLength);
         builder.Property(t => t.Priority).HasConversion<string>().HasMaxLength(20);
         // Fractional index keys must sort by bytes, not by the database's language rules.
         builder.Property(t => t.Position).HasMaxLength(100).UseCollation("C").IsRequired();

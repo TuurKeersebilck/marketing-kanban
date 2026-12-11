@@ -17,6 +17,11 @@ public sealed record CreateTicketRequest(
 /// <summary>The whole editable state plus the version it was based on (409 TICKET_CHANGED when stale).</summary>
 public sealed record UpdateTicketRequest(
     [Required, MaxLength(Ticket.MaxTitleLength * 2)] string? Title,
+    /// <summary>
+    /// Tiptap HTML, sanitized by the server; "" for none. The whole description each time. Required, so a
+    /// client that doesn't know the field (an app tab from before #21) is refused instead of erasing it.
+    /// </summary>
+    [Required(AllowEmptyStrings = true), MaxLength(Ticket.MaxDescriptionLength * 2)] string? Description,
     DateOnly? DueDate,
     TicketPriority? Priority,
     [Required] uint? Version);
@@ -66,7 +71,7 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [HttpPut("{ticketId:guid}")]
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Update(Guid boardId, Guid ticketId, UpdateTicketRequest request, CancellationToken ct) =>
-        tickets.UpdateAsync(boardId, ticketId, request.Title!, request.DueDate, request.Priority, request.Version!.Value, ct);
+        tickets.UpdateAsync(boardId, ticketId, request.Title!, request.Description, request.DueDate, request.Priority, request.Version!.Value, ct);
 
     [HttpPost("{ticketId:guid}/move")]
     [RequiresPermission(Permission.TicketEdit)]

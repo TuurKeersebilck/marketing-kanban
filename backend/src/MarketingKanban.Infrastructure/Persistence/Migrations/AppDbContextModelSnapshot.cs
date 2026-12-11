@@ -327,6 +327,10 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CreatedById")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(100000)
+                        .HasColumnType("character varying(100000)");
+
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("date");
 

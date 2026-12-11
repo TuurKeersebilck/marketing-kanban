@@ -1,0 +1,14 @@
+namespace MarketingKanban.Application.Abstractions;
+
+/// <summary>
+/// Cleans a ticket description (Tiptap HTML) against an allowlist before it is stored (security#Rich text).
+/// Never trust the client's own cleaning.
+/// </summary>
+public interface IDescriptionSanitizer
+{
+    /// <summary>
+    /// The allowed markup only; images only when they point at an attachment of <paramref name="boardId"/>.
+    /// Null for no content (empty paragraphs and whitespace).
+    /// </summary>
+    string? Sanitize(string? html, Guid boardId);
+}

@@ -18,6 +18,8 @@ export interface Ticket {
   /** MKT-001: what people use. */
   key: string;
   title: string;
+  /** Rich text as the server sanitized it, or null. Always null in board and backlog lists: read the ticket. */
+  description: string | null;
   /** yyyy-MM-dd in the workspace timezone, or null. */
   dueDate: string | null;
   priority: TicketPriority | null;
@@ -46,14 +48,18 @@ export interface LaneChange {
   to: string | null;
 }
 
-/** The fields an edit sends; the server replaces all three. */
+/** The fields an edit sends; the server replaces all of them. */
 export interface TicketFields {
   title: string;
+  /** Editor HTML (the server sanitizes it), or null for none. */
+  description: string | null;
   dueDate: string | null;
   priority: TicketPriority | null;
 }
 
 export const TICKET_MAX_TITLE = 200;
+/** Characters of HTML the server stores at most (after sanitizing, which only shortens it). */
+export const TICKET_MAX_DESCRIPTION = 100_000;
 
 /** MKT-012 → 12 when it belongs to this prefix, otherwise null. */
 export function ticketNumberFromKey(key: string, prefix: string): number | null {
@@ -79,7 +85,9 @@ export const ticketService = {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets`, { columnId, title })).data;
   },
   async update(boardId: string, ticketId: string, fields: TicketFields, version: number): Promise<Ticket> {
-    return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}`, { ...fields, version })).data;
+    // "" is "no description": the server requires the field, so an old client can't erase one by leaving it out.
+    const body = { ...fields, description: fields.description ?? "", version };
+    return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}`, body)).data;
   },
   /**
    * Into `columnId` between two neighbours: `beforeId` ends up directly above, `afterId` directly
