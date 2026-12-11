@@ -101,45 +101,47 @@ const dueClass = (groupId: string) =>
       title="Nothing assigned to you"
       description="Open tickets assigned to you on any board show up here, soonest due first."
     />
-    <section v-for="g in groups" v-else :key="g.id" :data-testid="`tasks-${g.id}`">
-      <h2 class="mb-2 flex items-center gap-2 text-sm font-semibold">
-        {{ g.title }}
-        <span class="rounded-full bg-muted px-2 text-xs font-normal text-muted-foreground">{{ g.tickets.length }}</span>
-      </h2>
-      <ul class="divide-y rounded-xl border bg-card">
-        <li
-          v-for="t in g.tickets"
-          :key="t.id"
-          class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
-          :data-testid="`task-${t.key}`"
-        >
-          <RouterLink :to="`/b/${boardOf(t)?.prefix}/${t.key}`" class="group min-w-0 flex-1">
-            <div class="flex min-w-0 items-baseline gap-2">
-              <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ t.key }}</span>
-              <span class="truncate text-sm font-medium group-hover:underline">{{ t.title }}</span>
+    <template v-else>
+      <section v-for="g in groups" :key="g.id" :data-testid="`tasks-${g.id}`">
+        <h2 class="mb-2 flex items-center gap-2 text-sm font-semibold">
+          {{ g.title }}
+          <span class="rounded-full bg-muted px-2 text-xs font-normal text-muted-foreground">{{ g.tickets.length }}</span>
+        </h2>
+        <ul class="divide-y rounded-xl border bg-card">
+          <li
+            v-for="t in g.tickets"
+            :key="t.id"
+            class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
+            :data-testid="`task-${t.key}`"
+          >
+            <RouterLink :to="`/b/${boardOf(t)?.prefix}/${t.key}`" class="group min-w-0 flex-1">
+              <div class="flex min-w-0 items-baseline gap-2">
+                <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ t.key }}</span>
+                <span class="truncate text-sm font-medium group-hover:underline">{{ t.title }}</span>
+              </div>
+              <div class="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                <span>{{ boardOf(t)?.name }}</span>
+                <span v-if="t.dueDate" :class="dueClass(g.id)" data-testid="task-due">· Due {{ formatDueDate(t.dueDate) }}</span>
+              </div>
+            </RouterLink>
+            <div class="flex shrink-0 items-center gap-2">
+              <Loader2 v-if="busy.has(t.id)" class="size-4 animate-spin text-muted-foreground" />
+              <Select
+                :model-value="t.columnId"
+                :disabled="!boardOf(t)?.canEdit || busy.has(t.id)"
+                @update:model-value="(v) => onStatus(t, v)"
+              >
+                <SelectTrigger size="sm" class="w-full sm:w-40" :aria-label="`Status of ${t.key}`" :data-testid="`task-status-${t.key}`">
+                  <SelectValue :placeholder="columnOf(t)?.name" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="c in boardOf(t)?.columns ?? []" :key="c.id" :value="c.id">{{ c.name }}</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div class="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-              <span>{{ boardOf(t)?.name }}</span>
-              <span v-if="t.dueDate" :class="dueClass(g.id)" data-testid="task-due">· Due {{ formatDueDate(t.dueDate) }}</span>
-            </div>
-          </RouterLink>
-          <div class="flex shrink-0 items-center gap-2">
-            <Loader2 v-if="busy.has(t.id)" class="size-4 animate-spin text-muted-foreground" />
-            <Select
-              :model-value="t.columnId"
-              :disabled="!boardOf(t)?.canEdit || busy.has(t.id)"
-              @update:model-value="(v) => onStatus(t, v)"
-            >
-              <SelectTrigger size="sm" class="w-full sm:w-40" :aria-label="`Status of ${t.key}`" :data-testid="`task-status-${t.key}`">
-                <SelectValue :placeholder="columnOf(t)?.name" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="c in boardOf(t)?.columns ?? []" :key="c.id" :value="c.id">{{ c.name }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </li>
-      </ul>
-    </section>
+          </li>
+        </ul>
+      </section>
+    </template>
   </div>
 </template>

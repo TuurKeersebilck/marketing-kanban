@@ -55,25 +55,21 @@ public sealed record TicketActivityDto(
     string? NewValue,
     DateTimeOffset CreatedAt);
 
-/// <summary>
-/// Tickets (business-rules#Tickets). Every query is scoped to the board in the URL, after the
-/// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
-/// change writes its activity in the same SaveChanges (one transaction).
-/// </summary>
 /// <summary>A board on the My tasks page: its columns for the status picker, and whether the caller may move its tickets.</summary>
 public sealed record MyTasksBoardDto(Guid Id, string Name, string Prefix, IReadOnlyList<Boards.ColumnDto> Columns, bool CanEdit);
 
 /// <summary>The caller's open tickets (#34), soonest due first, undated last.</summary>
 public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnlyList<TicketDto> Tickets);
 
+/// <summary>
+/// Tickets (business-rules#Tickets). Every query is scoped to the board in the URL, after the
+/// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
+/// change writes its activity in the same SaveChanges (one transaction).
+/// </summary>
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
     IAttachmentStorage storage, TicketNotifier notifier)
 {
-    /// <summary>
-    /// The board's tickets: active ones in board order (column, then position), or the archived ones,
-    /// most recently archived first.
-    /// </summary>
     /// <summary>
     /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
     /// on boards they can see that aren't archived. Grouping by due date is the page's (workspace "today").
@@ -90,19 +86,24 @@ public sealed class TicketService(
         var list = await Project(tickets, withDescription: false).ToListAsync(ct);
 
         var boardIds = list.Select(t => t.BoardId).Distinct().ToList();
+        // The caller's roles in the same query: one permission check per board would be a query each.
+        var workspaceRole = await db.Users.Where(u => u.Id == me).Select(u => u.WorkspaceRole).SingleAsync(ct);
         var boards = await db.Boards.AsNoTracking().Where(b => boardIds.Contains(b.Id)).OrderBy(b => b.Name)
             .Select(b => new
             {
-                b.Id, b.Name, b.Prefix,
+                b.Id, b.Name, b.Prefix, b.IsArchived,
+                Role = b.Members.Where(m => m.UserId == me).Select(m => (BoardRole?)m.Role).FirstOrDefault(),
                 Columns = b.Columns.OrderBy(c => c.Position).Select(c => new Boards.ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
             })
             .ToListAsync(ct);
-        var result = new List<MyTasksBoardDto>();
-        foreach (var b in boards)
-            result.Add(new MyTasksBoardDto(b.Id, b.Name, b.Prefix, b.Columns, await access.HasAsync(Permission.TicketEdit, b.Id, ct)));
-        return new MyTasksDto(result, list);
+        return new MyTasksDto(boards.Select(b => new MyTasksBoardDto(b.Id, b.Name, b.Prefix, b.Columns,
+            RolePermissions.Grants(workspaceRole, b.Role, Permission.TicketEdit, b.IsArchived))).ToList(), list);
     }
 
+    /// <summary>
+    /// The board's tickets: active ones in board order (column, then position), or the archived ones,
+    /// most recently archived first.
+    /// </summary>
     public async Task<IReadOnlyList<TicketDto>> ListAsync(Guid boardId, bool archived, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
