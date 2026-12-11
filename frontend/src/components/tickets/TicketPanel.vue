@@ -39,13 +39,19 @@ const emit = defineEmits<{
   /** The ticket as the server now has it (edited, archived, restored). */
   changed: [ticket: Ticket];
   removed: [ticketId: string];
-  close: [];
+  /** `replace`: the link itself was bad (missing ticket), so Back mustn't return to it. */
+  close: [replace?: boolean];
 }>();
 
 const toast = useAppToast();
 const ticket = ref<Ticket | null>(null);
 const loading = ref(false);
 const draft = reactive<TicketFields>({ title: "", dueDate: null, priority: null });
+/**
+ * The title as last committed (blur or Enter). Saves send this, not the input's live text, so picking
+ * a priority while the title is half retyped doesn't save the half-typed title.
+ */
+const committedTitle = ref("");
 
 const can = (p: BoardPermission) => props.board.permissions.includes(p);
 const editable = computed(() => !!ticket.value && !ticket.value.isArchived && can("TicketEdit"));
@@ -61,7 +67,7 @@ const status = computed(() => {
 
 function fill(from: Ticket) {
   ticket.value = from;
-  draft.title = from.title;
+  draft.title = committedTitle.value = from.title;
   draft.dueDate = from.dueDate;
   draft.priority = from.priority;
 }
@@ -81,21 +87,22 @@ async function load(number: number) {
     if (request !== latest) return;
     const error = toApiError(err);
     toast.error(error.status === 404 ? "Ticket not found." : error.message);
-    emit("close");
+    emit("close", true);
   } finally {
     if (request === latest) loading.value = false;
   }
 }
 
+// The board too: the view is reused between boards, and MKT-1 and HR-1 share the number 1.
 watch(
-  () => props.number,
-  (number) => {
+  () => [props.board.id, props.number] as const,
+  ([boardId, number]) => {
     saveAgain = false;
     if (number === null) {
       latest++;
       return;
     }
-    if (ticket.value?.number !== number) ticket.value = null;
+    if (ticket.value?.number !== number || ticket.value.boardId !== boardId) ticket.value = null;
     void load(number);
   },
   { immediate: true },
@@ -108,34 +115,36 @@ watch(
  */
 async function save() {
   const current = ticket.value;
-  if (!current || !editable.value) return;
-  if (!draft.title.trim()) return; // an emptied title is put back on blur, never sent
+  if (!current || !editable.value || busy.value) return;
   if (saving.value) {
     saveAgain = true;
     return;
   }
-  const sent: TicketFields = { title: draft.title.trim(), dueDate: draft.dueDate || null, priority: draft.priority };
+  const sent: TicketFields = { title: committedTitle.value, dueDate: draft.dueDate || null, priority: draft.priority };
   if (sent.title === current.title && sent.dueDate === current.dueDate && sent.priority === current.priority) return;
 
   saving.value = true;
   try {
-    const updated = await ticketService.update(props.board.id, current.id, sent, current.version);
-    if (ticket.value?.id !== current.id) return; // the panel moved on to another ticket
-    ticket.value = updated;
-    if (draft.title.trim() === sent.title) draft.title = updated.title;
-    if ((draft.dueDate || null) === sent.dueDate) draft.dueDate = updated.dueDate;
-    if (draft.priority === sent.priority) draft.priority = updated.priority;
+    const updated = await ticketService.update(current.boardId, current.id, sent, current.version);
+    // Only if the panel still shows this ticket; either way the queued save below still runs.
+    if (ticket.value?.id === current.id) {
+      ticket.value = updated;
+      if (committedTitle.value === sent.title) committedTitle.value = updated.title;
+      if (draft.title.trim() === sent.title) draft.title = updated.title;
+      if ((draft.dueDate || null) === sent.dueDate) draft.dueDate = updated.dueDate;
+      if (draft.priority === sent.priority) draft.priority = updated.priority;
+    }
     emit("changed", updated);
   } catch (err) {
     saveAgain = false;
     const error = toApiError(err);
     if (error.code === "TICKET_CHANGED") {
       toast.error("Someone else changed this ticket at the same time. It's reloaded: make your change again.");
-      await reload(current.id);
+      await reload(current);
     } else if (error.status === 404) {
       toast.error("This ticket was deleted.");
       emit("removed", current.id);
-      emit("close");
+      if (ticket.value?.id === current.id) emit("close");
     } else {
       toast.error(error.message);
       if (ticket.value?.id === current.id) fill(ticket.value);
@@ -149,20 +158,29 @@ async function save() {
   }
 }
 
-async function reload(ticketId: string) {
+async function reload(stale: Ticket) {
   try {
-    const fresh = await ticketService.get(props.board.id, ticketId);
-    if (ticket.value?.id !== ticketId) return;
-    fill(fresh);
+    const fresh = await ticketService.get(stale.boardId, stale.id);
     emit("changed", fresh);
+    if (ticket.value?.id === stale.id) fill(fresh);
   } catch {
-    emit("close");
+    if (ticket.value?.id === stale.id) emit("close");
   }
 }
 
+function onTitleEnter(event: KeyboardEvent) {
+  if (event.isComposing) return; // confirming an IME candidate
+  event.preventDefault();
+  (event.target as HTMLInputElement).blur();
+}
+
 function onTitleBlur() {
-  if (!draft.title.trim() && ticket.value) draft.title = ticket.value.title;
-  else void save();
+  if (!draft.title.trim()) {
+    draft.title = committedTitle.value; // an emptied title is put back, never sent
+    return;
+  }
+  committedTitle.value = draft.title.trim();
+  void save();
 }
 
 function onPriority(value: unknown) {
@@ -183,13 +201,14 @@ function clearDueDate() {
 const busy = ref(false);
 async function setArchived(archived: boolean) {
   const current = ticket.value;
-  if (!current || busy.value) return;
+  // Not while a save runs: its answer, arriving last, would undo the archive on screen.
+  if (!current || busy.value || saving.value) return;
   busy.value = true;
   try {
     const updated = archived
-      ? await ticketService.archive(props.board.id, current.id)
-      : await ticketService.restore(props.board.id, current.id);
-    fill(updated);
+      ? await ticketService.archive(current.boardId, current.id)
+      : await ticketService.restore(current.boardId, current.id);
+    if (ticket.value?.id === current.id) fill(updated);
     emit("changed", updated);
     toast.success(archived ? `${updated.key} archived` : `${updated.key} restored`);
   } catch (err) {
@@ -203,10 +222,10 @@ async function setArchived(archived: boolean) {
 const confirmDelete = ref(false);
 async function remove() {
   const current = ticket.value;
-  if (!current) return;
+  if (!current || saving.value) return;
   busy.value = true;
   try {
-    await ticketService.remove(props.board.id, current.id);
+    await ticketService.remove(current.boardId, current.id);
     toast.success(`${current.key} deleted`);
     emit("removed", current.id);
     emit("close");
@@ -244,7 +263,7 @@ const created = computed(() =>
             class="-ml-3 h-auto border-transparent bg-transparent px-3 py-1 text-lg font-semibold shadow-none hover:border-input focus-visible:border-input md:text-lg dark:bg-transparent"
             data-testid="ticket-title"
             @blur="onTitleBlur"
-            @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+            @keydown.enter="onTitleEnter"
           />
         </SheetHeader>
 
@@ -288,10 +307,10 @@ const created = computed(() =>
 
         <div class="flex flex-wrap items-center justify-end gap-2 border-t p-4">
           <template v-if="can('TicketEdit')">
-            <Button v-if="ticket.isArchived" variant="outline" size="sm" :disabled="busy" data-testid="ticket-restore" @click="setArchived(false)">
+            <Button v-if="ticket.isArchived" variant="outline" size="sm" :disabled="busy || saving" data-testid="ticket-restore" @click="setArchived(false)">
               <ArchiveRestore class="size-4" /> Restore
             </Button>
-            <Button v-else variant="outline" size="sm" :disabled="busy" data-testid="ticket-archive" @click="setArchived(true)">
+            <Button v-else variant="outline" size="sm" :disabled="busy || saving" data-testid="ticket-archive" @click="setArchived(true)">
               <Archive class="size-4" /> Archive
             </Button>
           </template>
@@ -300,7 +319,7 @@ const created = computed(() =>
             variant="outline"
             size="sm"
             class="text-destructive hover:text-destructive"
-            :disabled="busy"
+            :disabled="busy || saving"
             data-testid="ticket-delete"
             @click="confirmDelete = true"
           >

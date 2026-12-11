@@ -128,6 +128,55 @@ describe("TicketPanel", () => {
     wrapper.unmount();
   });
 
+  it("asks to replace the address when the linked ticket doesn't exist", async () => {
+    vi.mocked(ticketService.getByNumber).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Ticket not found." } },
+    });
+    const wrapper = await mountPanel();
+
+    expect(error).toHaveBeenCalledWith("Ticket not found.");
+    expect(wrapper.emitted("close")).toEqual([[true]]);
+    wrapper.unmount();
+  });
+
+  it("loads the other board's ticket when only the board changes (MKT-1 to HR-1)", async () => {
+    const wrapper = await mountPanel();
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ id: "t2", boardId: "b2", key: "HR-012", title: "Payroll" }));
+
+    await wrapper.setProps({ board: { ...board(), id: "b2", prefix: "HR" } });
+    await flushPromises();
+
+    expect(ticketService.getByNumber).toHaveBeenLastCalledWith("b2", 12);
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Payroll");
+    wrapper.unmount();
+  });
+
+  it("doesn't save a half-typed title when the priority changes", async () => {
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ priority: "High", version: 8 }));
+    const wrapper = await mountPanel();
+
+    await typeTitle("Launch po");
+    (wrapper.vm as unknown as { onPriority: (v: string) => void }).onPriority("High");
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", dueDate: null, priority: "High" }, 7);
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch po");
+    wrapper.unmount();
+  });
+
+  it("can't archive or delete while a save runs", async () => {
+    vi.mocked(ticketService.update).mockImplementation(() => new Promise(() => {}));
+    const wrapper = await mountPanel();
+
+    (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+    await flushPromises();
+
+    expect(inBody<HTMLButtonElement>("[data-testid=ticket-archive]")!.disabled).toBe(true);
+    expect(inBody<HTMLButtonElement>("[data-testid=ticket-delete]")!.disabled).toBe(true);
+    wrapper.unmount();
+  });
+
   it("deletes only after the confirm", async () => {
     vi.mocked(ticketService.remove).mockResolvedValue();
     const wrapper = await mountPanel();

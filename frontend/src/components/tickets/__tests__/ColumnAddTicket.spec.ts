@@ -52,6 +52,37 @@ describe("ColumnAddTicket", () => {
     wrapper.unmount();
   });
 
+  it("ignores Enter that confirms an IME composition", async () => {
+    const wrapper = mountAdd();
+
+    await wrapper.get("[data-testid=add-ticket]").trigger("click");
+    const input = wrapper.get("[data-testid=add-ticket-input]");
+    await input.setValue("にほ");
+    await input.trigger("keydown", { key: "Enter", isComposing: true });
+
+    expect(ticketService.create).not.toHaveBeenCalled();
+    expect((input.element as HTMLInputElement).value).toBe("にほ");
+    wrapper.unmount();
+  });
+
+  it("reopens the box with the title when a create fails after they clicked away", async () => {
+    let fail!: (e: unknown) => void;
+    vi.mocked(ticketService.create).mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+    const wrapper = mountAdd();
+
+    await wrapper.get("[data-testid=add-ticket]").trigger("click");
+    const input = wrapper.get("[data-testid=add-ticket-input]");
+    await input.setValue("Launch post");
+    await input.trigger("keydown", { key: "Enter" });
+    await input.trigger("blur");
+    expect(wrapper.find("[data-testid=add-ticket-input]").exists()).toBe(false);
+    fail({ isAxiosError: true, response: { status: 500, data: { code: "INTERNAL_ERROR", message: "Something went wrong." } } });
+    await flushPromises();
+
+    expect((wrapper.get("[data-testid=add-ticket-input]").element as HTMLInputElement).value).toBe("Launch post");
+    wrapper.unmount();
+  });
+
   it("gives the title back when the create fails", async () => {
     vi.mocked(ticketService.create).mockRejectedValue({
       isAxiosError: true,

@@ -31,7 +31,9 @@ function close() {
  * ticket in order: the box clears at once, so typing goes on while the request runs.
  */
 let queue: Promise<void> = Promise.resolve();
-function submit() {
+function submit(event?: KeyboardEvent) {
+  if (event?.isComposing) return; // Enter that confirms an IME candidate, not the title
+  event?.preventDefault();
   const text = title.value.trim();
   if (!text) return;
   title.value = "";
@@ -40,7 +42,11 @@ function submit() {
       emit("created", await ticketService.create(props.boardId, props.columnId, text));
     } catch (err) {
       toast.error(toApiError(err).message);
-      if (!title.value) title.value = text; // give it back to try again, unless they typed on
+      // Give it back to try again (reopening the box if they clicked away meanwhile), unless they typed on.
+      if (!title.value) {
+        title.value = text;
+        if (!adding.value) void open();
+      }
     }
   });
 }
@@ -61,7 +67,7 @@ function onBlur() {
       :aria-label="`New ticket in ${columnName}`"
       class="bg-background"
       data-testid="add-ticket-input"
-      @keydown.enter.prevent="submit"
+      @keydown.enter="submit($event)"
       @keydown.esc.prevent="close"
       @blur="onBlur"
     />

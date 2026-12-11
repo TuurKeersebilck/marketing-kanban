@@ -86,8 +86,11 @@ const openNumber = computed(() => {
 function openTicket(ticket: Ticket) {
   void router.push({ name: "board", params: { prefix: board.value!.prefix, ticketKey: ticket.key } });
 }
-function closeTicket() {
-  if (route.params.ticketKey) void router.push({ name: "board", params: { prefix: board.value!.prefix } });
+/** `replace` after a bad link (missing ticket): Back must not land on it again and bounce. */
+function closeTicket(replace = false) {
+  if (!route.params.ticketKey) return;
+  const to = { name: "board", params: { prefix: board.value!.prefix } };
+  void (replace ? router.replace(to) : router.push(to));
 }
 
 const { execute: restore, loading: restoring } = useApiCall((id: string) => boardService.restore(id), { errorToast: true });
