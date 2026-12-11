@@ -21,6 +21,9 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         // The board view: a column's tickets in order.
         builder.HasIndex(t => new { t.ColumnId, t.Position });
         builder.HasIndex(t => new { t.BoardId, t.ArchivedAt }); // the Archived tab, newest first
+        // Search (#33): ILIKE '%term%' on title and description text uses these instead of reading every ticket.
+        builder.HasIndex(t => t.Title).HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(t => t.DescriptionText).HasMethod("gin").HasOperators("gin_trgm_ops");
         builder.ToTable(t => t.HasCheckConstraint("CK_Tickets_Number", "\"Number\" > 0"));
 
         builder.HasOne(t => t.Board).WithMany().HasForeignKey(t => t.BoardId).OnDelete(DeleteBehavior.Cascade);

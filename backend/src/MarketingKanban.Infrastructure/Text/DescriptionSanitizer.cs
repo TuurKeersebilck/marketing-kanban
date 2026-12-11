@@ -60,6 +60,23 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
 
     public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null);
 
+    public string? PlainText(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+            return null;
+        // A block's end is a word break; inline tags (bold inside a word) are not.
+        var spaced = BlockEnd().Replace(html, " ");
+        var text = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(spaced).Body?.TextContent ?? "";
+        text = Whitespace().Replace(text, " ").Trim();
+        return text.Length == 0 ? null : text;
+    }
+
+    [GeneratedRegex(@"</(?:p|h[1-6]|li|pre|blockquote|div)>|<br\s*/?>|<hr\s*/?>", RegexOptions.IgnoreCase)]
+    private static partial Regex BlockEnd();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+
     /// <param name="boardId">Images of this board's attachments stay; null: no images at all.</param>
     private static string? Clean(string? html, IEnumerable<string> tags, IEnumerable<string> attributes, Guid? boardId)
     {

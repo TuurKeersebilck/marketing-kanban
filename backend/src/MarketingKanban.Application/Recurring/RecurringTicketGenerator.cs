@@ -17,7 +17,7 @@ namespace MarketingKanban.Application.Recurring;
 /// a unique violation and moves on.
 /// </summary>
 public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock clock, TimeProvider time,
-    ILogger<RecurringTicketGenerator> logger)
+    IDescriptionSanitizer sanitizer, ILogger<RecurringTicketGenerator> logger)
 {
     /// <summary>Per template and pass: a long outage catches up over a few passes, not in one huge one.</summary>
     public const int MaxPerTemplate = 31;
@@ -114,7 +114,7 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
         var ticket = new Ticket
         {
             Id = Guid.NewGuid(), BoardId = task.BoardId, ColumnId = task.ColumnId, Number = number, Title = task.Title,
-            Description = task.Description, DueDate = date, Priority = task.Priority, Position = FractionalIndex.Between(last, null),
+            Description = task.Description, DescriptionText = sanitizer.PlainText(task.Description), DueDate = date, Priority = task.Priority, Position = FractionalIndex.Between(last, null),
             CompletedAt = category == ColumnCategory.Done ? now : null,
             CreatedById = task.CreatedById, CreatedAt = now, UpdatedAt = now,
         };

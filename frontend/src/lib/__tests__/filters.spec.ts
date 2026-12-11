@@ -129,4 +129,27 @@ describe("board filters", () => {
     expect(activeFilterCount(filters)).toBe(2);
     expect(toggleFilter(filters, "label", "video", false).label).toEqual([]);
   });
+
+  it("searches title and key at once, the server's ids add description matches", () => {
+    const tickets = [
+      ticket({ id: "1", key: "SOC-012", title: "Launch video" }),
+      ticket({ id: "2", key: "SOC-002", title: "Newsletter" }),
+      ticket({ id: "3", key: "SOC-120", title: "Retro" }),
+    ];
+    expect(keep(f({ q: "LAUNCH" }), tickets)).toEqual(["1"]);
+    for (const q of ["SOC-12", "soc12", "12", "soc-0012"]) expect(keep(f({ q }), tickets)).toEqual(["1"]);
+    expect(keep(f({ q: "web-12" }), tickets)).toEqual([]); // another board's prefix
+    const withServer = tickets.filter(ticketMatcher(f({ q: "photos" }), { ...ctx, searchIds: new Set(["2"]) })).map((t) => t.id);
+    expect(withServer).toEqual(["2"]);
+  });
+
+  it("keeps the search text in the address and counts it as one filter", () => {
+    const filters = parseFilters({ q: "  launch  ", label: "video" });
+    expect(filters.q).toBe("launch");
+    expect(activeFilterCount(filters)).toBe(2);
+    expect(filtersToQuery(filters)).toEqual({ label: "video", q: "launch" });
+    expect(filtersToQuery({ ...filters, q: "" }, { q: "old" })).toEqual({ label: "video" });
+    expect(parseFilters({ q: "x".repeat(150) }).q).toHaveLength(100);
+    expect(sameFilters(filters, { ...filters, q: "other" })).toBe(false);
+  });
 });

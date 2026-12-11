@@ -17,4 +17,7 @@ public interface IDescriptionSanitizer
     /// checklists or images. Null for no content.
     /// </summary>
     string? SanitizeComment(string? html);
+
+    /// <summary>The words of a sanitized description, blocks separated by a space, for search. Null for none.</summary>
+    string? PlainText(string? html);
 }

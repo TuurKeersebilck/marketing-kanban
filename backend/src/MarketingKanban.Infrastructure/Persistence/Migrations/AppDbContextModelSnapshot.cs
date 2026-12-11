@@ -20,6 +20,7 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Attachment", b =>
@@ -622,6 +623,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100000)
                         .HasColumnType("character varying(100000)");
 
+                    b.Property<string>("DescriptionText")
+                        .HasColumnType("text");
+
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("date");
 
@@ -661,6 +665,16 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedById");
+
+                    b.HasIndex("DescriptionText");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("DescriptionText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("DescriptionText"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("Title");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Title"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Title"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("BoardId", "ArchivedAt");
 

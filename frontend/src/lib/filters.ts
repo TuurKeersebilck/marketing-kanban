@@ -5,7 +5,8 @@ import { addDays, todayIn } from "./dueDates";
 /**
  * Board filters (business-rules#Filters): within one filter the choices widen (Ann or Bob), across
  * filters they narrow (Ann's tickets that are High). They live in the address, so a filtered board can be
- * shared: `?assignee=me,none&label=<id>&priority=High,none&due=overdue,week`.
+ * shared: `?assignee=me,none&label=<id>&priority=High,none&due=overdue,week&q=launch`. The search text `q`
+ * narrows like any other filter (#33).
  */
 export const ME = "me";
 export const NONE = "none";
@@ -19,12 +20,15 @@ export interface Filters {
   /** A priority or `none`. */
   priority: (TicketPriority | typeof NONE)[];
   due: DueFilter[];
+  /** Search text: key, title or description (trimmed; "" is none). */
+  q: string;
 }
 
-export const NO_FILTERS: Filters = { assignee: [], label: [], priority: [], due: [] };
+export const NO_FILTERS: Filters = { assignee: [], label: [], priority: [], due: [], q: "" };
+export const MAX_QUERY_LENGTH = 100;
 
 const KEYS = ["assignee", "label", "priority", "due"] as const;
-type Key = (typeof KEYS)[number];
+export type Key = (typeof KEYS)[number];
 
 /** Each value once, in the order given; empty parts dropped. Repeated keys (?label=a&label=b) count too. */
 function values(raw: LocationQuery[string] | undefined): string[] {
@@ -41,6 +45,7 @@ export function parseFilters(query: LocationQuery): Filters {
     label: values(query.label),
     priority: values(query.priority).filter((p) => priorities.includes(p)) as Filters["priority"],
     due: values(query.due).filter((d) => dues.includes(d)) as DueFilter[],
+    q: (typeof query.q === "string" ? query.q : "").trim().slice(0, MAX_QUERY_LENGTH),
   };
 }
 
@@ -51,12 +56,14 @@ export function filtersToQuery(filters: Filters, query: LocationQuery = {}): Loc
     if (filters[key].length) next[key] = filters[key].join(",");
     else delete next[key];
   }
+  if (filters.q) next.q = filters.q;
+  else delete next.q;
   return next;
 }
 
 /** For "3 filters": each chosen value counts. */
 export function activeFilterCount(filters: Filters): number {
-  return KEYS.reduce((n, key) => n + filters[key].length, 0);
+  return KEYS.reduce((n, key) => n + filters[key].length, filters.q ? 1 : 0);
 }
 
 export function toggleFilter(filters: Filters, key: Key, value: string, on: boolean): Filters {
@@ -67,7 +74,7 @@ export function toggleFilter(filters: Filters, key: Key, value: string, on: bool
 
 /** Same choices, same order: for keeping one object while the address only changed elsewhere. */
 export function sameFilters(a: Filters, b: Filters): boolean {
-  return KEYS.every((key) => a[key].length === b[key].length && a[key].every((v, i) => v === b[key][i]));
+  return a.q === b.q && KEYS.every((key) => a[key].length === b[key].length && a[key].every((v, i) => v === b[key][i]));
 }
 
 export interface Known {
@@ -100,6 +107,19 @@ export interface FilterContext {
   /** yyyy-MM-dd in the workspace timezone; worked out from `now` when not given. */
   today?: string;
   now?: Date;
+  /** Tickets the server found for `q` (description text too); null while it hasn't answered. */
+  searchIds?: Set<string> | null;
+}
+
+/** Title or key, at once on the client: the server's answer adds matches in the description. */
+export function quickMatch(ticket: Ticket, q: string): boolean {
+  const text = q.trim().toLowerCase();
+  if (!text) return true;
+  if (ticket.title.toLowerCase().includes(text)) return true;
+  const key = /^(?:([a-z]{2,6})-?)?0*(\d{1,9})$/.exec(text);
+  if (!key) return false;
+  const [prefix, number] = ticket.key.toLowerCase().split("-");
+  return Number(number) === Number(key[2]) && (!key[1] || key[1] === prefix);
 }
 
 /** The last day of "this week": Sunday (weeks start on Monday), as yyyy-MM-dd. */
@@ -116,6 +136,7 @@ export function ticketMatcher(filters: Filters, ctx: FilterContext): (ticket: Ti
   const assignees = new Set(filters.assignee.map((a) => (a === ME ? ctx.userId ?? "" : a)));
 
   return (t) => {
+    if (filters.q && !quickMatch(t, filters.q) && !ctx.searchIds?.has(t.id)) return false;
     if (assignees.size) {
       const ok = t.assignees.length ? t.assignees.some((a) => assignees.has(a.id)) : assignees.has(NONE);
       if (!ok) return false;

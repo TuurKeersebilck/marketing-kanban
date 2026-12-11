@@ -31,6 +31,12 @@ public class Ticket
     /// <summary>Rich text (Tiptap HTML), sanitized on the server before it is stored (security#Rich text). Null: none.</summary>
     public string? Description { get; set; }
 
+    /// <summary>
+    /// The description's text without markup, for search (#33): set with every write of <see cref="Description"/>
+    /// (IDescriptionSanitizer.PlainText). Never sent to clients.
+    /// </summary>
+    public string? DescriptionText { get; set; }
+
     /// <summary>A calendar date in the workspace timezone, no time.</summary>
     public DateOnly? DueDate { get; set; }
 
