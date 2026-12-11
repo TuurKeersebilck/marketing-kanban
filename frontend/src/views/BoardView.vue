@@ -5,6 +5,7 @@ import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
 import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
+import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
@@ -23,6 +24,7 @@ import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
+import { activeFilterCount, filtersToQuery, parseFilters, ticketMatcher, type Filters } from "@/lib/filters";
 import { useAuthStore } from "@/stores/auth";
 
 const route = useRoute();
@@ -91,9 +93,33 @@ function setGroupBy(value: GroupBy) {
   rebuild();
 }
 
+/**
+ * Filters (business-rules#Filters) live in the address, so a filtered board can be shared and Back
+ * undoes a change. Everything below works on the tickets they let through.
+ */
+const filters = computed(() => parseFilters(route.query));
+const filterCount = computed(() => activeFilterCount(filters.value));
+function setFilters(next: Filters) {
+  void router.replace({ query: filtersToQuery(next, route.query) });
+}
+const matches = computed(() =>
+  ticketMatcher(filters.value, {
+    userId: auth.user?.id,
+    timeZone: auth.user?.workspaceTimeZone,
+    isDone: (columnId) => board.value?.columns.find((c) => c.id === columnId)?.category === "Done",
+  }),
+);
+const visible = computed(() => (filterCount.value ? tickets.value.filter(matches.value) : tickets.value));
+/** Who the assignee filter offers: everyone assignable, plus people still assigned here who no longer are. */
+const people = computed<UserRef[]>(() => {
+  const byId = new Map(assignable.value.map((u) => [u.id, u] as const));
+  for (const t of tickets.value) for (const a of t.assignees) if (!byId.has(a.id)) byId.set(a.id, { id: a.id, displayName: a.displayName });
+  return [...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
+});
+
 const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
 const lanes = computed<Lane[]>(() =>
-  groupBy.value === "assignee" ? buildLanes(tickets.value, onBoard) : [{ id: ALL, name: "", isDisabled: false }],
+  groupBy.value === "assignee" ? buildLanes(visible.value, onBoard) : [{ id: ALL, name: "", isDisabled: false }],
 );
 
 function rebuild() {
@@ -103,19 +129,26 @@ function rebuild() {
     next[listKey(ALL, c.id)] = [];
     for (const lane of lanes.value) next[listKey(lane.id, c.id)] = [];
   }
-  for (const t of tickets.value)
+  for (const t of visible.value)
     for (const lane of lanesOf(t, groupBy.value === "assignee", onBoard)) next[listKey(lane, t.columnId)]?.push(t);
   lists.value = next;
 }
 watch(() => board.value?.columns, rebuild);
+watch(matches, rebuild);
 // After `lanes` and `rebuild` exist: an immediate watcher runs at once.
 watch(groupByKey, (key) => {
   groupBy.value = key && localStorage.getItem(key) === "assignee" ? "assignee" : "status";
   rebuild();
 }, { immediate: true });
 
-/** Column header counts: tickets, not cards (a shared ticket shows in several lanes). */
-const columnCount = (columnId: string) => tickets.value.filter((t) => t.columnId === columnId).length;
+/** Column header counts: tickets, not cards (a shared ticket shows in several lanes); only those the filters show. */
+const columnCount = (columnId: string) => visible.value.filter((t) => t.columnId === columnId).length;
+
+/** A ticket created while filters hide it would just vanish: say where it went. */
+function onCreated(ticket: Ticket) {
+  upsert(ticket);
+  if (filterCount.value && !matches.value(ticket)) toast.success(`${ticket.key} created. Your filters hide it.`);
+}
 
 /** The board's labels for the panel's picker; tickets carry their own labels for the chips. */
 const labels = ref<Label[]>([]);
@@ -257,12 +290,12 @@ const openNumber = computed(() => {
 });
 const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : "board"));
 function openTicket(ticket: Ticket) {
-  void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key } });
+  void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
 }
 /** `replace` after a bad link (missing ticket): Back must not land on it again and bounce. */
 function closeTicket(replace = false) {
   if (!route.params.ticketKey) return;
-  const to = { name: routeName.value, params: { prefix: board.value!.prefix } };
+  const to = { name: routeName.value, params: { prefix: board.value!.prefix }, query: route.query };
   void (replace ? router.replace(to) : router.push(to));
 }
 
@@ -337,7 +370,7 @@ async function onRestore() {
         <RouterLink
           v-for="t in [{ id: 'board', label: 'Board', to: `/b/${board.prefix}` }, { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` }]"
           :key="t.id"
-          :to="t.to"
+          :to="{ path: t.to, query: filtersToQuery(filters) }"
           :class="[
             '-mb-px flex items-center gap-1.5 border-b-2 px-3 pb-2 text-sm font-medium transition-colors',
             tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -366,6 +399,11 @@ async function onRestore() {
         </div>
       </nav>
 
+      <BoardFilterBar :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <p v-if="filterCount && tickets.length && !visible.length" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
+        No tickets match these filters.
+        <button class="underline" @click="setFilters({ assignee: [], label: [], priority: [], due: [] })">Clear them</button>
+      </p>
       <p v-if="ticketsError" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
         {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
       </p>
@@ -406,7 +444,7 @@ async function onRestore() {
             :board-id="board.id"
             :column-id="backlogColumn.id"
             :column-name="backlogColumn.name"
-            @created="upsert"
+            @created="onCreated"
           />
         </div>
       </div>
@@ -444,7 +482,7 @@ async function onRestore() {
             :board-id="board.id"
             :column-id="column.id"
             :column-name="column.name"
-            @created="upsert"
+            @created="onCreated"
           />
           <p v-else-if="!columnCount(column.id)" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
         </section>

@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import {
+  NO_FILTERS,
+  activeFilterCount,
+  endOfWeek,
+  filtersToQuery,
+  parseFilters,
+  ticketMatcher,
+  toggleFilter,
+  type Filters,
+} from "@/lib/filters";
+import type { Ticket } from "@/services/tickets";
+
+const ticket = (over: Partial<Ticket> = {}): Ticket => ({
+  id: "t", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "t", description: null, dueDate: null, priority: null,
+  position: "a0", isArchived: false, completedAt: null, createdBy: { id: "ann", displayName: "Ann" }, createdAt: "", updatedAt: "",
+  version: 1, assignees: [], labels: [], ...over,
+});
+const ann = { id: "ann", displayName: "Ann", isDisabled: false };
+const bob = { id: "bob", displayName: "Bob", isDisabled: false };
+const video = { id: "video", name: "Video", color: "Red" as const };
+const blog = { id: "blog", name: "Blog", color: "Green" as const };
+
+// Wednesday 2026-12-09, noon in Brussels.
+const ctx = { userId: "ann", timeZone: "Europe/Brussels", isDone: (c: string) => c === "done", now: new Date("2026-12-09T11:00:00Z") };
+const f = (over: Partial<Filters>): Filters => ({ ...NO_FILTERS, ...over });
+const keep = (filters: Filters, tickets: Ticket[]) => tickets.filter(ticketMatcher(filters, ctx)).map((t) => t.id);
+
+describe("board filters", () => {
+  it("lets everything through without filters", () => {
+    expect(keep(NO_FILTERS, [ticket({ id: "1" }), ticket({ id: "2", priority: "High" })])).toEqual(["1", "2"]);
+  });
+
+  it("assigned to me, someone else, or nobody: choices widen", () => {
+    const tickets = [ticket({ id: "mine", assignees: [ann] }), ticket({ id: "bobs", assignees: [bob] }), ticket({ id: "shared", assignees: [bob, ann] }), ticket({ id: "nobody" })];
+
+    expect(keep(f({ assignee: ["me"] }), tickets)).toEqual(["mine", "shared"]);
+    expect(keep(f({ assignee: ["bob"] }), tickets)).toEqual(["bobs", "shared"]);
+    expect(keep(f({ assignee: ["none"] }), tickets)).toEqual(["nobody"]);
+    expect(keep(f({ assignee: ["me", "none"] }), tickets)).toEqual(["mine", "shared", "nobody"]);
+  });
+
+  it("'me' is whoever looks, so a shared link shows each person their own", () => {
+    const tickets = [ticket({ id: "mine", assignees: [ann] }), ticket({ id: "bobs", assignees: [bob] })];
+
+    expect(tickets.filter(ticketMatcher(f({ assignee: ["me"] }), { ...ctx, userId: "bob" })).map((t) => t.id)).toEqual(["bobs"]);
+  });
+
+  it("labels and priorities, including no priority", () => {
+    const tickets = [ticket({ id: "v", labels: [video], priority: "High" }), ticket({ id: "b", labels: [blog] }), ticket({ id: "vb", labels: [video, blog], priority: "Low" })];
+
+    expect(keep(f({ label: ["video"] }), tickets)).toEqual(["v", "vb"]);
+    expect(keep(f({ priority: ["High", "none"] }), tickets)).toEqual(["v", "b"]);
+  });
+
+  it("different filters narrow", () => {
+    const tickets = [ticket({ id: "1", assignees: [ann], labels: [video] }), ticket({ id: "2", assignees: [ann] }), ticket({ id: "3", labels: [video] })];
+
+    expect(keep(f({ assignee: ["me"], label: ["video"] }), tickets)).toEqual(["1"]);
+  });
+
+  it("due: overdue (never in Done), this week through Sunday, no date", () => {
+    const tickets = [
+      ticket({ id: "yesterday", dueDate: "2026-12-08" }),
+      ticket({ id: "done-late", dueDate: "2026-12-01", columnId: "done" }),
+      ticket({ id: "today", dueDate: "2026-12-09" }),
+      ticket({ id: "sunday", dueDate: "2026-12-13" }),
+      ticket({ id: "monday", dueDate: "2026-12-14" }),
+      ticket({ id: "none" }),
+    ];
+
+    expect(keep(f({ due: ["overdue"] }), tickets)).toEqual(["yesterday"]);
+    expect(keep(f({ due: ["week"] }), tickets)).toEqual(["today", "sunday"]);
+    expect(keep(f({ due: ["none"] }), tickets)).toEqual(["none"]);
+    expect(keep(f({ due: ["overdue", "week"] }), tickets)).toEqual(["yesterday", "today", "sunday"]);
+  });
+
+  it("a week ends on Sunday, and on a Sunday that is today", () => {
+    expect(endOfWeek("2026-12-07")).toBe("2026-12-13"); // Monday
+    expect(endOfWeek("2026-12-13")).toBe("2026-12-13"); // Sunday
+    expect(endOfWeek("2026-12-31")).toBe("2027-01-03"); // over the year end
+  });
+
+  it("round-trips through the address, keeping other query keys", () => {
+    const filters = f({ assignee: ["me", "none"], label: ["video"], priority: ["Urgent", "none"], due: ["overdue", "week"] });
+
+    const query = filtersToQuery(filters, { other: "x", label: "old" });
+    expect(query).toEqual({ other: "x", assignee: "me,none", label: "video", priority: "Urgent,none", due: "overdue,week" });
+    expect(parseFilters(query as Record<string, string>)).toEqual(filters);
+    expect(filtersToQuery(NO_FILTERS, query as Record<string, string>)).toEqual({ other: "x" });
+  });
+
+  it("ignores what can't mean anything and reads repeated keys", () => {
+    const parsed = parseFilters({ priority: "High,Huge,high", due: "later,week", label: ["a", "b,a"], assignee: ",, " });
+
+    expect(parsed).toEqual(f({ priority: ["High"], due: ["week"], label: ["a", "b"] }));
+  });
+
+  it("toggles and counts", () => {
+    let filters = toggleFilter(NO_FILTERS, "label", "video", true);
+    filters = toggleFilter(filters, "label", "video", true); // twice on is once
+    filters = toggleFilter(filters, "due", "week", true);
+    expect(activeFilterCount(filters)).toBe(2);
+    expect(toggleFilter(filters, "label", "video", false).label).toEqual([]);
+  });
+});
