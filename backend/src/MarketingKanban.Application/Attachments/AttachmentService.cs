@@ -1,0 +1,167 @@
+using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Authorization;
+using MarketingKanban.Application.Tickets;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
+
+namespace MarketingKanban.Application.Attachments;
+
+public sealed record AttachmentDto(
+    Guid Id,
+    Guid TicketId,
+    string FileName,
+    string ContentType,
+    long Size,
+    bool IsInline,
+    UserRefDto UploadedBy,
+    DateTimeOffset CreatedAt,
+    /// <summary>The download address; for an inline image also what the description links.</summary>
+    string Url);
+
+/// <summary>An attachment's bytes with what the download needs to know about them.</summary>
+public sealed record AttachmentContent(string FileName, string ContentType, long Size, Stream Content);
+
+/// <summary>
+/// Files on tickets (business-rules#Attachments). Everything is scoped by board: an attachment of another
+/// board is 404 like a missing one. Bytes go to <see cref="IAttachmentStorage"/>, named by id.
+/// </summary>
+public sealed class AttachmentService(
+    IAppDbContext db, IAccessService access, ICurrentUser currentUser, IAttachmentStorage storage, TimeProvider time)
+{
+    /// <summary>The ticket's files, oldest first; inline images of the description aren't listed.</summary>
+    public async Task<IReadOnlyList<AttachmentDto>> ListAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        if (!await db.Tickets.AnyAsync(t => t.Id == ticketId && t.BoardId == boardId, ct))
+            throw TicketNotFound();
+        return await Project(db.Attachments.AsNoTracking().Where(a => a.TicketId == ticketId && a.BoardId == boardId && !a.IsInline)
+            .OrderBy(a => a.CreatedAt).ThenBy(a => a.FileName)).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Stores the file, then its row. <paramref name="inline"/>: an image for the description (png, jpeg, gif
+    /// or webp only), not logged and not in the list. A ticket deleted meanwhile is 404 and leaves no file.
+    /// </summary>
+    public async Task<AttachmentDto> UploadAsync(Guid boardId, Guid ticketId, Stream content, long length, string? fileName,
+        string? contentType, bool inline, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        if (length > Attachment.MaxBytes)
+            throw new ValidationException("FILE_TOO_LARGE", "Files can be at most 25 MB.");
+        if (length == 0)
+            throw new ValidationException("FILE_EMPTY", "This file is empty.");
+        contentType = string.IsNullOrWhiteSpace(contentType) || contentType.Length > 255 ? "application/octet-stream" : contentType.Trim();
+        if (inline && !Attachment.InlineImageTypes.Contains(contentType))
+            throw new ValidationException("ATTACHMENT_NOT_IMAGE", "Only PNG, JPEG, GIF and WebP images can go in the description.");
+
+        var ticket = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => new { t.IsArchived }).SingleOrDefaultAsync(ct) ?? throw TicketNotFound();
+        if (ticket.IsArchived)
+            throw Archived();
+
+        var now = time.GetUtcNow();
+        var attachment = new Attachment
+        {
+            Id = Guid.NewGuid(), BoardId = boardId, TicketId = ticketId, IsInline = inline, FileName = CleanName(fileName),
+            ContentType = contentType, Size = length, UploadedById = currentUser.UserId!.Value, CreatedAt = now,
+        };
+        await storage.SaveAsync(attachment.Id, content, ct);
+        try
+        {
+            db.Attachments.Add(attachment);
+            if (!inline)
+                Log(ticketId, TicketActivityType.AttachmentAdded, null, attachment.FileName, now);
+            await db.SaveChangesAsync(ct);
+            if (!inline)
+                await TouchAsync(ticketId, now, ct);
+        }
+        catch (DbUpdateException)
+        {
+            storage.Delete(attachment.Id);
+            // The ticket was deleted between our read and the insert (FK).
+            if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
+                throw TicketNotFound();
+            throw;
+        }
+        catch
+        {
+            storage.Delete(attachment.Id);
+            throw;
+        }
+        return await Project(db.Attachments.AsNoTracking().Where(a => a.Id == attachment.Id)).SingleAsync(ct);
+    }
+
+    /// <summary>For the download endpoint. A missing row or a missing file is 404.</summary>
+    public async Task<AttachmentContent> OpenAsync(Guid boardId, Guid attachmentId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        var attachment = await db.Attachments.AsNoTracking().SingleOrDefaultAsync(a => a.Id == attachmentId && a.BoardId == boardId, ct)
+            ?? throw NotFound();
+        var content = storage.OpenRead(attachment.Id) ?? throw NotFound();
+        return new AttachmentContent(attachment.FileName, attachment.ContentType, attachment.Size, content);
+    }
+
+    /// <summary>The row first (with its activity), then the file: a file left by a failed delete is an orphan the sweep removes.</summary>
+    public async Task DeleteAsync(Guid boardId, Guid attachmentId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        var attachment = await db.Attachments.AsNoTracking().Where(a => a.Id == attachmentId && a.BoardId == boardId)
+            .Select(a => new { a.TicketId, a.FileName, a.IsInline, a.Ticket.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (attachment.IsArchived)
+            throw Archived();
+
+        var now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Of two deletes at once the second finds nothing: 404, and no second activity row.
+        if (await db.Attachments.Where(a => a.Id == attachmentId).ExecuteDeleteAsync(ct) == 0)
+            throw NotFound();
+        if (!attachment.IsInline)
+        {
+            Log(attachment.TicketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
+            await db.SaveChangesAsync(ct);
+            await TouchAsync(attachment.TicketId, now, ct);
+        }
+        await tx.CommitAsync(ct);
+        storage.Delete(attachmentId);
+    }
+
+    private Task TouchAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct) =>
+        db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+
+    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now) =>
+        db.TicketActivity.Add(new TicketActivity
+        {
+            Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
+            OldValue = oldValue, NewValue = newValue, CreatedAt = now,
+        });
+
+    private static IQueryable<AttachmentDto> Project(IQueryable<Attachment> attachments) =>
+        attachments.Select(a => new AttachmentDto(a.Id, a.TicketId, a.FileName, a.ContentType, a.Size, a.IsInline,
+            new UserRefDto(a.UploadedById, a.UploadedBy.DisplayName), a.CreatedAt, Attachment.UrlOf(a.BoardId, a.Id)));
+
+    /// <summary>
+    /// The name only (a browser may send a path), without control characters, at most 255 characters with
+    /// its extension kept. Never used for storage: only shown and offered as the download name.
+    /// </summary>
+    public static string CleanName(string? fileName)
+    {
+        var name = (fileName ?? "").Replace('\\', '/');
+        name = name[(name.LastIndexOf('/') + 1)..];
+        name = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (name.Length == 0)
+            return "file";
+        if (name.Length <= Attachment.MaxFileNameLength)
+            return name;
+        var extension = Path.GetExtension(name);
+        if (extension.Length > 20)
+            extension = "";
+        return name[..(Attachment.MaxFileNameLength - extension.Length)] + extension;
+    }
+
+    private static NotFoundException NotFound() => new("ATTACHMENT_NOT_FOUND", "File not found.");
+    private static NotFoundException TicketNotFound() => new("TICKET_NOT_FOUND", "Ticket not found.");
+    private static ConflictException Archived() =>
+        new("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to edit it.");
+}

@@ -24,6 +24,10 @@ public enum TicketActivityType
     LabelRemoved,
     /// <summary>No values (HTML is too long to keep twice). One row per editing spell: see TicketService.</summary>
     DescriptionChanged,
+    /// <summary>New value: the file name. Not for inline images of the description.</summary>
+    AttachmentAdded,
+    /// <summary>Old value: the file name.</summary>
+    AttachmentRemoved,
 }
 
 /// <summary>

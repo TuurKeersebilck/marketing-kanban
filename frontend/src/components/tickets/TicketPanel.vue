@@ -35,6 +35,8 @@ import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
+import TicketAttachments from "@/components/tickets/TicketAttachments.vue";
+import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
 import type { Label as BoardLabel } from "@/services/labels";
 
 // Tiptap is most of the editor's weight: loaded when a panel first shows a description, not with the board.
@@ -275,6 +277,24 @@ async function merge(current: Ticket, baseDescription: string | null, sent: Tick
 }
 
 /** While typing, save a second after the last keystroke; leaving the editor saves at once. */
+const attachmentsSection = ref<InstanceType<typeof TicketAttachments> | null>(null);
+
+/** An image pasted or dropped into the description: stored as an inline attachment, its address goes in the text. */
+async function uploadImage(file: File): Promise<string | null> {
+  const current = ticket.value;
+  if (!current || !editable.value) return null;
+  if (file.size > ATTACHMENT_MAX_BYTES) {
+    toast.error(`${file.name} is larger than 25 MB.`);
+    return null;
+  }
+  try {
+    return (await attachmentService.upload(current.boardId, current.id, file, true)).url;
+  } catch (err) {
+    toast.error(`${file.name}: ${toApiError(err).message}`);
+    return null;
+  }
+}
+
 function onDescription(html: string | null) {
   draft.description = html;
   clearTimeout(descriptionTimer);
@@ -620,14 +640,24 @@ const created = computed(() =>
               :content="draft.description"
               :revision="editorRevision"
               :editable="editable"
+              :upload-image="uploadImage"
               @update:content="onDescription"
               @blur="flushDescription"
+              @files="(files) => attachmentsSection?.upload(files)"
             />
+            <p v-else class="text-sm text-muted-foreground" data-testid="description-none">None</p>
             <p v-if="descriptionTooLong && editable" class="text-sm text-destructive" data-testid="description-too-long">
               Too long to save. Shorten the description; your other changes still save.
             </p>
-            <p v-else class="text-sm text-muted-foreground">None</p>
           </section>
+
+          <TicketAttachments
+            ref="attachmentsSection"
+            :board-id="ticket.boardId"
+            :ticket-id="ticket.id"
+            :editable="editable"
+            @changed="refresh(ticket)"
+          />
 
           <p class="text-xs text-muted-foreground">{{ created }}</p>
         </div>

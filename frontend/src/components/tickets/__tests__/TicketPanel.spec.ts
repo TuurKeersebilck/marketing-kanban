@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import type { Board, BoardPermission } from "@/services/boards";
 import { ticketService, type Ticket } from "@/services/tickets";
+import { attachmentService } from "@/services/attachments";
 
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
@@ -10,6 +11,10 @@ vi.mock("@/services/tickets", async (orig) => ({
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
     move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
+}));
+vi.mock("@/services/attachments", async (orig) => ({
+  ...(await orig<typeof import("@/services/attachments")>()),
+  attachmentService: { list: vi.fn().mockResolvedValue([]), upload: vi.fn(), remove: vi.fn() },
 }));
 const success = vi.fn();
 const error = vi.fn();
@@ -53,6 +58,7 @@ describe("TicketPanel", () => {
   beforeEach(() => {
     // reset, not clear: queued mockImplementationOnce answers from a failed test must not leak into the next
     vi.resetAllMocks();
+    vi.mocked(attachmentService.list).mockResolvedValue([]);
     vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket());
   });
   afterEach(() => {
@@ -316,6 +322,17 @@ describe("TicketPanel", () => {
     expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", description: "<p>Draft</p>", dueDate: null, priority: null }, 8);
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Other");
     wrapper.unmount();
+  });
+
+  it("says None for an empty description only when it can't be edited", async () => {
+    const editable = await mountPanel();
+    expect(inBody("[data-testid=description-none]")).toBeNull();
+    editable.unmount();
+    document.body.innerHTML = "";
+
+    const readOnly = await mountPanel(board(["BoardView"]));
+    expect(inBody("[data-testid=description-none]")).not.toBeNull();
+    readOnly.unmount();
   });
 
   it("asks to replace the address when the linked ticket doesn't exist", async () => {

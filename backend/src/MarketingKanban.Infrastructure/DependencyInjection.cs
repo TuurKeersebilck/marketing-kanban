@@ -2,6 +2,7 @@ using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Email;
 using MarketingKanban.Infrastructure.Email;
 using MarketingKanban.Infrastructure.Persistence;
+using MarketingKanban.Infrastructure.Storage;
 using MarketingKanban.Infrastructure.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.DataProtection;
@@ -26,6 +27,12 @@ public static class DependencyInjection
         services.AddSingleton(SmtpOptions.FromConfiguration(configuration));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddSingleton<IDescriptionSanitizer, DescriptionSanitizer>();
+        // /data/attachments (a named volume) in the container; next to the app when run locally.
+        services.AddSingleton<IAttachmentStorage>(
+            new LocalAttachmentStorage(configuration["ATTACHMENTS_PATH"] is { Length: > 0 } path ? path : "data/attachments"));
+        // Off in tests (they run sweeps themselves).
+        if (configuration.GetValue("ATTACHMENT_SWEEP_ENABLED", true))
+            services.AddHostedService<AttachmentSweepWorker>();
         // Off in tests (they run passes themselves) and anywhere a second instance must not send.
         if (configuration.GetValue("EMAIL_WORKER_ENABLED", true))
             services.AddHostedService<EmailOutboxWorker>();
