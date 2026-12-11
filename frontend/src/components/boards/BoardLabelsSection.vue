@@ -31,66 +31,106 @@ const toast = useAppToast();
 
 const labels = ref<Label[]>([]);
 const loaded = ref(false);
-/** What is typed in each name field; only a save overwrites it. */
+const loadError = ref<string | null>(null);
+/** What is typed in each name field; only a save (or a no-op edit) overwrites it. */
 const drafts = reactive<Record<string, string>>({});
-const byName = (a: Label, b: Label) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 
-watch(() => props.boardId, async (id) => {
-  loaded.value = false;
+/** The server's order (it sorts by the normalized name in the database), so this list matches the chips. */
+async function load() {
+  const id = props.boardId;
   try {
     const list = await labelService.list(id);
     if (id !== props.boardId) return;
     labels.value = list;
-    for (const l of list) drafts[l.id] = l.name;
+    for (const l of list) if (drafts[l.id] === undefined) drafts[l.id] = l.name;
+    loadError.value = null;
   } catch (err) {
-    toast.error(toApiError(err).message);
+    if (id === props.boardId) loadError.value = toApiError(err).message;
   } finally {
-    loaded.value = true;
+    if (id === props.boardId) loaded.value = true;
   }
+}
+watch(() => props.boardId, () => {
+  loaded.value = false;
+  void load();
 }, { immediate: true });
 
-function put(label: Label) {
-  labels.value = [...labels.value.filter((l) => l.id !== label.id), label].sort(byName);
-  drafts[label.id] = label.name;
+/**
+ * One change at a time, in order. Each sends the label as it is by then (a rename saved just before a
+ * colour pick is kept), and the list is read again afterwards for the server's order.
+ */
+const busy = ref(false);
+let queue: Promise<void> = Promise.resolve();
+let pending = 0;
+function enqueue(action: () => Promise<void>) {
+  pending++;
+  busy.value = true;
+  // Each action handles its own errors; the catch only keeps the chain going.
+  queue = queue.then(action).catch(() => undefined).then(async () => {
+    if (--pending === 0) {
+      await load();
+      busy.value = false;
+    }
+  });
+  return queue;
 }
 
-const busy = ref(false);
-async function save(label: Label, name: string, color: LabelColor) {
-  const trimmed = name.trim();
-  if (!trimmed) {
-    drafts[label.id] = label.name; // a label always has a name: put the saved one back
+/** A saved label replaces its old self at once (the next queued change reads it); the order follows the reload. */
+function apply(saved: Label) {
+  labels.value = labels.value.map((l) => (l.id === saved.id ? saved : l));
+}
+
+function saveName(id: string) {
+  const label = labels.value.find((l) => l.id === id);
+  if (!label) return;
+  const name = (drafts[id] ?? "").trim();
+  if (!name || name === label.name) {
+    drafts[id] = label.name; // emptied or unchanged: show the saved name, trimmed
     return;
   }
-  if (trimmed === label.name && color === label.color) return;
-  busy.value = true;
-  try {
-    put(await labelService.update(props.boardId, label.id, trimmed, color));
-  } catch (err) {
-    toast.error(toApiError(err).message);
-    drafts[label.id] = label.name;
-  } finally {
-    busy.value = false;
-  }
+  void enqueue(async () => {
+    const latest = labels.value.find((l) => l.id === id) ?? label;
+    try {
+      const saved = await labelService.update(props.boardId, id, name, latest.color);
+      apply(saved);
+      drafts[id] = saved.name;
+    } catch (err) {
+      toast.error(toApiError(err).message);
+      drafts[id] = latest.name;
+    }
+  });
+}
+
+function saveColor(id: string, color: LabelColor) {
+  void enqueue(async () => {
+    const latest = labels.value.find((l) => l.id === id);
+    if (!latest || latest.color === color) return;
+    try {
+      apply(await labelService.update(props.boardId, id, latest.name, color));
+    } catch (err) {
+      toast.error(toApiError(err).message);
+    }
+  });
 }
 
 const newName = ref("");
 const newColor = ref<LabelColor>("Blue");
 const newError = ref<string | null>(null);
-async function add() {
+function add() {
   const name = newName.value.trim();
   newError.value = name ? null : "Enter a name.";
-  if (!name || busy.value) return;
-  busy.value = true;
-  try {
-    put(await labelService.create(props.boardId, name, newColor.value));
-    newName.value = "";
-  } catch (err) {
-    const error = toApiError(err);
-    if (error.code === "LABEL_NAME_TAKEN") newError.value = error.message;
-    else toast.error(error.message);
-  } finally {
-    busy.value = false;
-  }
+  if (!name) return;
+  void enqueue(async () => {
+    try {
+      const created = await labelService.create(props.boardId, name, newColor.value);
+      drafts[created.id] = created.name;
+      if (newName.value.trim() === name) newName.value = "";
+    } catch (err) {
+      const error = toApiError(err);
+      if (error.code === "LABEL_NAME_TAKEN") newError.value = error.message;
+      else toast.error(error.message);
+    }
+  });
 }
 
 /** Kept apart from the dialog's open flag: AlertDialogAction closes the dialog before its click runs. */
@@ -100,19 +140,17 @@ function askDelete(label: Label) {
   deleteTarget.value = label;
   confirmOpen.value = true;
 }
-async function remove() {
+function remove() {
   const target = deleteTarget.value;
   if (!target) return;
-  busy.value = true;
-  try {
-    await labelService.remove(props.boardId, target.id);
-    labels.value = labels.value.filter((l) => l.id !== target.id);
-    toast.success(`${target.name} deleted`);
-  } catch (err) {
-    toast.error(toApiError(err).message);
-  } finally {
-    busy.value = false;
-  }
+  void enqueue(async () => {
+    try {
+      await labelService.remove(props.boardId, target.id);
+      toast.success(`${target.name} deleted`);
+    } catch (err) {
+      toast.error(toApiError(err).message);
+    }
+  });
 }
 </script>
 
@@ -123,7 +161,10 @@ async function remove() {
       <p class="text-sm text-muted-foreground">Everyone on the board can put these on tickets. Names are unique on the board.</p>
     </div>
 
-    <p v-if="loaded && !labels.length" class="mb-3 text-sm text-muted-foreground" data-testid="no-labels">No labels yet.</p>
+    <p v-if="loadError" class="mb-3 text-sm text-destructive" data-testid="labels-error">
+      {{ loadError }} <button type="button" class="underline" @click="load">Try again</button>
+    </p>
+    <p v-else-if="loaded && !labels.length" class="mb-3 text-sm text-muted-foreground" data-testid="no-labels">No labels yet.</p>
     <ul v-if="labels.length" class="mb-4 flex flex-col divide-y rounded-lg border">
       <li v-for="label in labels" :key="label.id" class="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap sm:gap-3" :data-testid="`label-row-${label.name}`">
         <span :class="['w-24 truncate rounded px-1.5 py-0.5 text-xs font-medium', LABEL_CHIP_CLASSES[label.color]]">{{ label.name }}</span>
@@ -133,10 +174,10 @@ async function remove() {
           class="h-8 min-w-32 flex-1"
           :aria-label="`Name of ${label.name}`"
           data-testid="label-name"
-          @blur="save(label, drafts[label.id] ?? '', label.color)"
+          @blur="saveName(label.id)"
           @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
         />
-        <Select :model-value="label.color" @update:model-value="(v) => save(label, label.name, v as LabelColor)">
+        <Select :model-value="label.color" @update:model-value="(v) => saveColor(label.id, v as LabelColor)">
           <SelectTrigger size="sm" class="w-32" :aria-label="`Colour of ${label.name}`" data-testid="label-color">
             <SelectValue />
           </SelectTrigger>
@@ -152,7 +193,7 @@ async function remove() {
       </li>
     </ul>
 
-    <form class="flex flex-wrap items-start gap-2 sm:flex-nowrap" novalidate data-testid="add-label-form" @submit.prevent="add">
+    <form v-if="!loadError" class="flex flex-wrap items-start gap-2 sm:flex-nowrap" novalidate data-testid="add-label-form" @submit.prevent="add">
       <div class="flex min-w-40 flex-1 flex-col gap-1">
         <Input
           v-model="newName"

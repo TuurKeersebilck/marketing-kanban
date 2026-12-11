@@ -68,8 +68,13 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         await LockBoardAsync(boardId, ct);
         var name = await db.Labels.Where(l => l.Id == labelId && l.BoardId == boardId).Select(l => l.Name)
             .SingleOrDefaultAsync(ct) ?? throw NotFound();
-        var ticketIds = await db.TicketLabels.Where(tl => tl.LabelId == labelId).Select(tl => tl.TicketId).ToListAsync(ct);
+        // Ticket deletes don't take the board lock. Updating the labelled tickets first locks their rows:
+        // a delete already running finishes first (and its row drops out of the read below), a later one
+        // waits for this transaction, so no activity row below can lose its ticket.
         var now = time.GetUtcNow();
+        await db.Tickets.Where(t => t.Labels.Any(tl => tl.LabelId == labelId))
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+        var ticketIds = await db.TicketLabels.Where(tl => tl.LabelId == labelId).Select(tl => tl.TicketId).ToListAsync(ct);
         foreach (var ticketId in ticketIds)
             db.TicketActivity.Add(new TicketActivity
             {
@@ -77,8 +82,6 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
                 Type = TicketActivityType.LabelRemoved, OldValue = name, CreatedAt = now,
             });
         await db.SaveChangesAsync(ct);
-        if (ticketIds.Count > 0)
-            await db.Tickets.Where(t => ticketIds.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await db.Labels.Where(l => l.Id == labelId).ExecuteDeleteAsync(ct); // the TicketLabels rows go by cascade
         await tx.CommitAsync(ct);
     }

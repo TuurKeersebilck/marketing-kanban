@@ -246,7 +246,9 @@ async function onDragEnd(event: SortableEvent) {
 
 // No live updates until SignalR (Phase 4): coming back to the tab shows what others changed meanwhile.
 useEventListener(document, "visibilitychange", () => {
-  if (document.visibilityState === "visible" && !dragging.value && movesInFlight.value === 0) void loadTickets();
+  if (document.visibilityState !== "visible") return;
+  void loadLabels(); // labels may have changed in Board settings meanwhile
+  if (!dragging.value && movesInFlight.value === 0) void loadTickets();
 });
 
 const openNumber = computed(() => {
@@ -500,6 +502,7 @@ async function onRestore() {
         :number="openNumber"
         :assignable="assignable"
         :labels="labels"
+        @labels-stale="loadLabels"
         @changed="upsert"
         @removed="removeTicket"
         @close="closeTicket"

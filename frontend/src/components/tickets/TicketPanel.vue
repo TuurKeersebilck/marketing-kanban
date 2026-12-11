@@ -51,6 +51,8 @@ const emit = defineEmits<{
   removed: [ticketId: string];
   /** `replace`: the link itself was bad (missing ticket), so Back mustn't return to it. */
   close: [replace?: boolean];
+  /** The board's label list is out of date (a picked label was deleted meanwhile). */
+  labelsStale: [];
 }>();
 
 const toast = useAppToast();
@@ -178,6 +180,17 @@ async function reload(stale: Ticket) {
   }
 }
 
+/** Like reload, but keeps what is being typed: for changes that didn't touch the fields. */
+async function refresh(stale: Ticket) {
+  try {
+    const fresh = await ticketService.get(stale.boardId, stale.id);
+    emit("changed", fresh);
+    if (ticket.value?.id === stale.id) ticket.value = fresh;
+  } catch {
+    // The next action reports what is wrong.
+  }
+}
+
 function onTitleEnter(event: KeyboardEvent) {
   if (event.isComposing) return; // confirming an IME candidate
   event.preventDefault();
@@ -280,6 +293,9 @@ async function onToggleLabel(labelId: string, add: boolean) {
     if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
+    } else if (error.code === "LABEL_NOT_FOUND") {
+      emit("labelsStale");
+      await refresh(current); // its chips may still show the deleted label
     } else if (error.status === 409) {
       await reload(current);
     }

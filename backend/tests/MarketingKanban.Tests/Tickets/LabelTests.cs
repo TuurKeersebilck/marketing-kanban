@@ -193,6 +193,29 @@ public class LabelTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Deleting_a_label_while_its_tickets_are_deleted_never_fails_with_a_server_error()
+    {
+        await SetUpAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var label = await LabelId($"L{round}");
+            var tickets = new List<Guid>();
+            for (var i = 0; i < 3; i++)
+            {
+                var t = await AddTicket($"t{round}.{i}");
+                await ApplyLabel(t, label);
+                tickets.Add(t);
+            }
+
+            var responses = await Task.WhenAll(
+                tickets.Select(t => As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{t}"))
+                    .Append(As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{label}")));
+
+            Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
+        }
+    }
+
+    [Fact]
     public async Task Deleting_a_ticket_removes_its_labels_but_keeps_the_label()
     {
         await SetUpAsync();

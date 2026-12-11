@@ -26,6 +26,10 @@ describe("BoardLabelsSection", () => {
     vi.mocked(labelService.create)
       .mockResolvedValueOnce({ id: "l2", name: "Blog", color: "Blue" })
       .mockRejectedValueOnce(taken);
+    // After each change the list is read again, in the server's order.
+    vi.mocked(labelService.list)
+      .mockResolvedValueOnce([{ id: "l1", name: "Video", color: "Red" }])
+      .mockResolvedValue([{ id: "l2", name: "Blog", color: "Blue" }, { id: "l1", name: "Video", color: "Red" }]);
     const wrapper = mount(BoardLabelsSection, { props: { boardId: "b1" } });
     await flushPromises();
 
@@ -42,6 +46,38 @@ describe("BoardLabelsSection", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("sends a colour picked right after a rename with the new name", async () => {
+    let finishRename!: (l: { id: string; name: string; color: "Red" }) => void;
+    vi.mocked(labelService.update)
+      .mockImplementationOnce(() => new Promise((r) => (finishRename = r)))
+      .mockResolvedValueOnce({ id: "l1", name: "Videos", color: "Green" });
+    const wrapper = mount(BoardLabelsSection, { props: { boardId: "b1" } });
+    await flushPromises();
+    vi.mocked(labelService.list).mockResolvedValue([{ id: "l1", name: "Videos", color: "Red" }]);
+    const vm = wrapper.vm as unknown as { saveColor: (id: string, c: string) => void };
+
+    const input = wrapper.get<HTMLInputElement>("[data-testid=label-name]");
+    await input.setValue("Videos");
+    await input.trigger("blur");
+    vm.saveColor("l1", "Green");
+    await flushPromises();
+    expect(labelService.update).toHaveBeenCalledTimes(1); // the colour waits for the rename
+    finishRename({ id: "l1", name: "Videos", color: "Red" });
+    await flushPromises();
+
+    expect(vi.mocked(labelService.update).mock.calls[1]).toEqual(["b1", "l1", "Videos", "Green"]);
+  });
+
+  it("says when the list can't load instead of claiming there are no labels", async () => {
+    vi.mocked(labelService.list).mockRejectedValue({ isAxiosError: true, response: { status: 500, data: { message: "Something went wrong." } } });
+    const wrapper = mount(BoardLabelsSection, { props: { boardId: "b1" } });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid=labels-error]").exists()).toBe(true);
+    expect(wrapper.find("[data-testid=no-labels]").exists()).toBe(false);
+    expect(wrapper.find("[data-testid=add-label-form]").exists()).toBe(false);
+  });
+
   it("renames on blur, puts an emptied name back and doesn't save it", async () => {
     vi.mocked(labelService.update).mockResolvedValue({ id: "l1", name: "Videos", color: "Red" });
     const wrapper = mount(BoardLabelsSection, { props: { boardId: "b1" } });
@@ -51,6 +87,9 @@ describe("BoardLabelsSection", () => {
     await input.setValue("   ");
     await input.trigger("blur");
     expect(input.element.value).toBe("Video");
+    await input.setValue("Video  ");
+    await input.trigger("blur");
+    expect(input.element.value).toBe("Video"); // no change: trimmed back, nothing sent
     await input.setValue("Videos");
     await input.trigger("blur");
     await flushPromises();

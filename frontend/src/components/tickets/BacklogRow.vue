@@ -29,7 +29,8 @@ defineEmits<{ open: []; moveToBoard: [] }>();
     >
       <span class="w-16 shrink-0 font-mono text-xs text-muted-foreground">{{ ticket.key }}</span>
       <span class="min-w-0 flex-1 truncate">{{ ticket.title }}</span>
-      <LabelChips class="hidden max-w-60 flex-nowrap overflow-hidden md:flex" :labels="ticket.labels" />
+      <!-- Hidden on small screens by a wrapper: LabelChips' own display classes would fight these. -->
+      <span class="hidden max-w-60 overflow-hidden md:block"><LabelChips :labels="ticket.labels" /></span>
       <TicketDueDate :due-date="ticket.dueDate" :time-zone="timeZone" />
       <TicketPriorityIcon :priority="ticket.priority" />
       <AssigneeAvatars :assignees="ticket.assignees" />

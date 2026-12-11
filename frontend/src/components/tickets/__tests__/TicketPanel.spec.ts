@@ -150,6 +150,7 @@ describe("TicketPanel", () => {
     vi.mocked(ticketService.removeLabel).mockRejectedValue({
       isAxiosError: true, response: { status: 404, data: { code: "LABEL_NOT_FOUND", message: "Label not found." } },
     });
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ labels: [], version: 9 }));
     const wrapper = await mountPanel();
     const vm = wrapper.vm as unknown as { onToggleLabel: (id: string, on: boolean) => Promise<void> };
 
@@ -161,6 +162,8 @@ describe("TicketPanel", () => {
     expect(ticketService.addLabel).toHaveBeenCalledWith("b1", "t1", "l1");
     expect(error).toHaveBeenCalledWith("Label not found.");
     expect(wrapper.emitted("close")).toBeUndefined(); // a missing label isn't a missing ticket
+    expect(wrapper.emitted("labelsStale")).toHaveLength(1);
+    expect(inBody("[data-testid=ticket-labels]")!.textContent).not.toContain("Video"); // reloaded
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch p");
     wrapper.unmount();
   });
