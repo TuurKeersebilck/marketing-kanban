@@ -139,6 +139,8 @@ describe("board filters", () => {
     expect(keep(f({ q: "LAUNCH" }), tickets)).toEqual(["1"]);
     for (const q of ["SOC-12", "soc12", "12", "soc-0012"]) expect(keep(f({ q }), tickets)).toEqual(["1"]);
     expect(keep(f({ q: "web-12" }), tickets)).toEqual([]); // another board's prefix
+    expect(keep(f({ q: "l" }), tickets)).toEqual(["1", "2", "3"]); // one letter: no search, like the server
+    expect(keep(f({ q: "2" }), tickets)).toEqual(["2"]); // a bare number is a key
     const withServer = tickets.filter(ticketMatcher(f({ q: "photos" }), { ...ctx, searchIds: new Set(["2"]) })).map((t) => t.id);
     expect(withServer).toEqual(["2"]);
   });

@@ -111,10 +111,16 @@ export interface FilterContext {
   searchIds?: Set<string> | null;
 }
 
+/** Like the server: 2 characters or more, or a bare number (a key); one letter searches nothing. */
+export function isSearchable(q: string): boolean {
+  const text = q.trim();
+  return text.length >= 2 || /^\d$/.test(text);
+}
+
 /** Title or key, at once on the client: the server's answer adds matches in the description. */
 export function quickMatch(ticket: Ticket, q: string): boolean {
   const text = q.trim().toLowerCase();
-  if (!text) return true;
+  if (!isSearchable(text)) return true;
   if (ticket.title.toLowerCase().includes(text)) return true;
   const key = /^(?:([a-z]{2,6})-?)?0*(\d{1,9})$/.exec(text);
   if (!key) return false;
@@ -136,7 +142,7 @@ export function ticketMatcher(filters: Filters, ctx: FilterContext): (ticket: Ti
   const assignees = new Set(filters.assignee.map((a) => (a === ME ? ctx.userId ?? "" : a)));
 
   return (t) => {
-    if (filters.q && !quickMatch(t, filters.q) && !ctx.searchIds?.has(t.id)) return false;
+    if (isSearchable(filters.q) && !quickMatch(t, filters.q) && !ctx.searchIds?.has(t.id)) return false;
     if (assignees.size) {
       const ok = t.assignees.length ? t.assignees.some((a) => assignees.has(a.id)) : assignees.has(NONE);
       if (!ok) return false;

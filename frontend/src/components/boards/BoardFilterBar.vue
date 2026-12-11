@@ -67,7 +67,11 @@ const mine = computed(() => has("assignee", ME));
 
 /** The search box: the address follows a moment after typing stops; a change from outside (Clear) shows at once. */
 const text = ref(props.filters.q);
+/** What this box sent last: the address echoing it back must not overwrite what was typed since. */
+let sent = props.filters.q;
 watch(() => props.filters.q, (q) => {
+  if (q === sent) return;
+  sent = q; // from outside (Clear, a link): show it
   if (q !== text.value.trim()) text.value = q;
 });
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -79,7 +83,9 @@ function onType(value: string | number) {
 function flush() {
   clearTimeout(timer);
   const q = text.value.trim().slice(0, MAX_QUERY_LENGTH);
-  if (q !== props.filters.q) emit("change", { ...props.filters, q });
+  if (q === props.filters.q) return;
+  sent = q;
+  emit("change", { ...props.filters, q });
 }
 onBeforeUnmount(() => clearTimeout(timer));
 </script>

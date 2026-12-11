@@ -60,6 +60,8 @@ watch(query, (value) => {
     } catch (err) {
       if (controller !== mine || mine.signal.aborted) return;
       failed.value = toApiError(err).message;
+      results.value = []; // an old list under the error would open tickets for text no longer asked
+      searched.value = "";
     } finally {
       if (controller === mine) loading.value = false;
     }

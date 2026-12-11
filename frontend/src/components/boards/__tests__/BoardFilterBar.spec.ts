@@ -51,4 +51,21 @@ describe("BoardFilterBar", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps what was typed while the address catches up", async () => {
+    vi.useFakeTimers();
+    try {
+      const bar = mountBar();
+      const box = bar.get("[data-testid=filter-search]");
+      await box.setValue("launc");
+      vi.advanceTimersByTime(300);
+      await box.setValue("launch"); // typed before the address answered
+      await bar.setProps({ filters: { ...NO_FILTERS, q: "launc" } }); // the echo of the first send
+      expect((box.element as HTMLInputElement).value).toBe("launch");
+      vi.advanceTimersByTime(300);
+      expect(bar.emitted("change")!.at(-1)![0]).toEqual({ ...NO_FILTERS, q: "launch" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

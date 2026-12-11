@@ -83,4 +83,22 @@ describe("QuickJump", () => {
     expect(document.querySelector("[data-testid=quick-jump-empty]")?.textContent).toContain("“lau”");
     wrapper.unmount();
   });
+
+  it("drops the old results when a later search fails", async () => {
+    vi.mocked(searchService.search).mockResolvedValueOnce([result()]).mockRejectedValueOnce(new Error("down"));
+    const wrapper = mount(QuickJump, { attachTo: document.body, props: { open: true } });
+    await flushPromises();
+    const input = document.querySelector<HTMLInputElement>("[data-testid=quick-jump-input]")!;
+    input.value = "soc";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    expect(document.querySelector("[data-testid=quick-jump-SOC-012]")).not.toBeNull();
+
+    input.value = "soc1";
+    input.dispatchEvent(new Event("input"));
+    await settle();
+    expect(document.querySelector("[data-testid=quick-jump-SOC-012]")).toBeNull();
+    expect(document.querySelector("[role=alert]")).not.toBeNull();
+    wrapper.unmount();
+  });
 });

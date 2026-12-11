@@ -34,12 +34,12 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { boardService } from "@/services/boards";
-import { searchService } from "@/services/search";
+import { useBoardSearch } from "@/composables/useBoardSearch";
 import { ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { toApiError } from "@/lib/apiError";
-import { ME, NO_FILTERS, activeFilterCount, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
+import { ME, NO_FILTERS, activeFilterCount, isSearchable, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
 import { todayIn } from "@/lib/dueDates";
 import { useAuthStore } from "@/stores/auth";
 
@@ -216,27 +216,12 @@ function refreshToday() {
 }
 useIntervalFn(refreshToday, 60_000);
 
-/**
- * The server's matches for the search text (description included); until it answers, title and key
- * match on the client. Only the latest question counts.
- */
-const searchIds = ref<Set<string> | null>(null);
-let searchController: AbortController | undefined;
-watch(
-  () => [board.value?.id, filters.value.q] as const,
-  async ([boardId, q]) => {
-    searchController?.abort();
-    searchIds.value = null;
-    if (!boardId || !q) return;
-    const mine = (searchController = new AbortController());
-    try {
-      const ids = await searchService.boardTicketIds(boardId, q, mine.signal);
-      if (searchController === mine) searchIds.value = new Set(ids);
-    } catch {
-      // Title and key still match; a failed description search only finds less.
-    }
-  },
-  { immediate: true },
+/** Description matches from the server; until it answers, title and key match on the client. */
+const searchIds = useBoardSearch(
+  computed(() => board.value?.id),
+  computed(() => (isSearchable(filters.value.q) ? filters.value.q : "")),
+  // Only while searching: an edited description, a new or restored ticket can change the answer.
+  computed(() => (filters.value.q ? tickets.value.map((t) => `${t.id}:${t.version}`).join() : "")),
 );
 
 const matches = computed(() =>
