@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
-import TicketComments from "@/components/tickets/TicketComments.vue";
+import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { commentService, type Comment } from "@/services/comments";
+import { ticketService } from "@/services/tickets";
+import type { TicketActivity } from "@/lib/activity";
 
 vi.mock("@/services/comments", async (orig) => ({
   ...(await orig<typeof import("@/services/comments")>()),
   commentService: { list: vi.fn(), add: vi.fn(), edit: vi.fn(), remove: vi.fn() },
+}));
+vi.mock("@/services/tickets", async (orig) => ({
+  ...(await orig<typeof import("@/services/tickets")>()),
+  ticketService: { activity: vi.fn() },
 }));
 const success = vi.fn();
 const error = vi.fn();
@@ -39,7 +45,7 @@ const comment = (over: Partial<Comment> = {}): Comment => ({
 });
 
 async function mountComments(canComment = true) {
-  const wrapper = mount(TicketComments, { props: { boardId: "b1", ticketId: "t1", canComment }, attachTo: document.body });
+  const wrapper = mount(TicketTimeline, { props: { boardId: "b1", ticketId: "t1", canComment, revision: "7" }, attachTo: document.body });
   await flushPromises();
   return wrapper;
 }
@@ -48,10 +54,16 @@ async function type(wrapper: ReturnType<typeof mount>, testid: string, value: st
   await wrapper.find(`[data-testid=${testid}]`).setValue(value);
 }
 
-describe("TicketComments", () => {
+const change = (over: Partial<TicketActivity> = {}): TicketActivity => ({
+  id: "a1", type: "StatusChanged", actor: { id: "u1", displayName: "Anna" }, oldValue: "To Do", newValue: "In Progress",
+  createdAt: "2026-12-11T08:00:00Z", ...over,
+});
+
+describe("TicketTimeline", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(commentService.list).mockResolvedValue([]);
+    vi.mocked(ticketService.activity).mockResolvedValue([]);
   });
   afterEach(() => {
     document.body.innerHTML = "";
@@ -186,8 +198,9 @@ describe("TicketComments", () => {
     await flushPromises();
 
     expect(commentService.remove).toHaveBeenCalledWith("b1", "c1");
+    expect(ticketService.activity).toHaveBeenCalledTimes(2); // "deleted a comment" is read back
     expect(wrapper.findAll("li")).toHaveLength(0);
-    expect(wrapper.text()).toContain("No comments yet.");
+    expect(wrapper.text()).toContain("Nothing yet.");
     wrapper.unmount();
   });
 
@@ -197,6 +210,72 @@ describe("TicketComments", () => {
 
     expect(wrapper.find("[data-testid=comment-editor]").exists()).toBe(false);
     expect(wrapper.findAll("li")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("mixes comments and changes newest first, without a row for the comment itself", async () => {
+    vi.mocked(commentService.list).mockResolvedValue([comment({ createdAt: "2026-12-11T09:00:00Z" })]);
+    vi.mocked(ticketService.activity).mockResolvedValue([
+      change({ id: "added", type: "CommentAdded", oldValue: null, newValue: null, createdAt: "2026-12-11T09:00:00Z" }),
+      change({ id: "moved", createdAt: "2026-12-11T08:30:00Z" }),
+      change({ id: "created", type: "Created", oldValue: null, newValue: "Launch", createdAt: "2026-12-11T08:00:00Z" }),
+    ]);
+    const wrapper = await mountComments();
+
+    expect(wrapper.findAll("li").map((li) => li.attributes("data-testid"))).toEqual(["comment-c1", "change-moved", "change-created"]);
+    expect(wrapper.find("[data-testid=change-moved]").text()).toContain("Anna moved this from To Do to In Progress");
+    wrapper.unmount();
+  });
+
+  it("folds a long run of changes and opens it", async () => {
+    vi.mocked(ticketService.activity).mockResolvedValue(
+      [5, 4, 3, 2, 1].map((n) => change({ id: `a${n}`, createdAt: `2026-12-11T08:0${n}:00Z` })),
+    );
+    const wrapper = await mountComments();
+
+    expect(wrapper.findAll("[data-testid^=change-]")).toHaveLength(2);
+    await wrapper.find("[data-testid=timeline-fold]").trigger("click");
+    expect(wrapper.findAll("[data-testid^=change-]")).toHaveLength(5);
+    expect(wrapper.find("[data-testid=timeline-fold]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("reads the changes again when the ticket changes", async () => {
+    const wrapper = await mountComments();
+    expect(ticketService.activity).toHaveBeenCalledTimes(1);
+
+    vi.mocked(ticketService.activity).mockResolvedValue([change()]);
+    await wrapper.setProps({ revision: "8" });
+    await flushPromises();
+
+    expect(ticketService.activity).toHaveBeenCalledTimes(2);
+    expect(commentService.list).toHaveBeenCalledTimes(1); // comments didn't change
+    expect(wrapper.find("[data-testid=change-a1]").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("still shows the comments when the changes can't be read", async () => {
+    vi.mocked(commentService.list).mockResolvedValue([comment()]);
+    vi.mocked(ticketService.activity).mockRejectedValue({ isAxiosError: true, response: { status: 500, data: { code: "X", message: "Boom" } } });
+    const wrapper = await mountComments();
+
+    expect(wrapper.find("[data-testid=comment-c1]").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("doesn't let the first load's changes overwrite newer ones", async () => {
+    let finishFirst!: (v: TicketActivity[]) => void;
+    vi.mocked(ticketService.activity)
+      .mockImplementationOnce(() => new Promise((r) => (finishFirst = r)))
+      .mockResolvedValueOnce([change({ id: "newer" })]);
+    const wrapper = mount(TicketTimeline, { props: { boardId: "b1", ticketId: "t1", canComment: true, revision: "7" } });
+    await wrapper.setProps({ revision: "8" });
+    await flushPromises();
+    finishFirst([change({ id: "older" })]);
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid=change-newer]").exists()).toBe(true);
+    expect(wrapper.find("[data-testid=change-older]").exists()).toBe(false);
     wrapper.unmount();
   });
 });

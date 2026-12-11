@@ -10,7 +10,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    activity: vi.fn().mockResolvedValue([]), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
 }));
 vi.mock("@/services/attachments", async (orig) => ({
@@ -65,6 +65,7 @@ describe("TicketPanel", () => {
     vi.resetAllMocks();
     vi.mocked(attachmentService.list).mockResolvedValue([]);
     vi.mocked(commentService.list).mockResolvedValue([]);
+    vi.mocked(ticketService.activity).mockResolvedValue([]);
     vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket());
   });
   afterEach(() => {

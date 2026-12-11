@@ -1,5 +1,6 @@
 import { api } from "./api";
 import type { Label } from "./labels";
+import type { TicketActivity } from "@/lib/activity";
 
 export type TicketPriority = "Low" | "Medium" | "High" | "Urgent";
 
@@ -81,6 +82,10 @@ export const ticketService = {
   },
   async getByNumber(boardId: string, number: number): Promise<Ticket> {
     return (await api.get<Ticket>(`/boards/${boardId}/tickets/number/${number}`)).data;
+  },
+  /** Newest first; rows of one edit in the order they were written. */
+  async activity(boardId: string, ticketId: string): Promise<TicketActivity[]> {
+    return (await api.get<TicketActivity[]>(`/boards/${boardId}/tickets/${ticketId}/activity`)).data;
   },
   /** At the bottom of the column. */
   async create(boardId: string, columnId: string, title: string): Promise<Ticket> {
