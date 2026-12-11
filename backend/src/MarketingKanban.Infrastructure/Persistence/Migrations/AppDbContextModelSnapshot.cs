@@ -441,6 +441,107 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("PendingNotifications");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ColumnId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(100000)
+                        .HasColumnType("character varying(100000)");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Interval")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsPaused")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("MonthDay")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("NextRunDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Priority")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Weekdays")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId");
+
+                    b.HasIndex("ColumnId");
+
+                    b.HasIndex("NextRunDate");
+
+                    b.ToTable("RecurringTasks");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTaskAssignee", b =>
+                {
+                    b.Property<Guid>("RecurringTaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("RecurringTaskId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("RecurringTaskAssignees");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTaskLabel", b =>
+                {
+                    b.Property<Guid>("RecurringTaskId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LabelId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("RecurringTaskId", "LabelId");
+
+                    b.HasIndex("LabelId");
+
+                    b.ToTable("RecurringTaskLabels");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Ticket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -985,6 +1086,59 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTask", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Column", "Column")
+                        .WithMany()
+                        .HasForeignKey("ColumnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("Column");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTaskAssignee", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.RecurringTask", null)
+                        .WithMany("Assignees")
+                        .HasForeignKey("RecurringTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTaskLabel", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Label", "Label")
+                        .WithMany()
+                        .HasForeignKey("LabelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.RecurringTask", null)
+                        .WithMany("Labels")
+                        .HasForeignKey("RecurringTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Label");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Ticket", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
@@ -1142,6 +1296,13 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Columns");
 
                     b.Navigation("Members");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTask", b =>
+                {
+                    b.Navigation("Assignees");
+
+                    b.Navigation("Labels");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Ticket", b =>

@@ -32,6 +32,9 @@ public interface IAppDbContext
     DbSet<NotificationDefault> NotificationDefaults { get; }
     DbSet<UserNotificationPreference> UserNotificationPreferences { get; }
     DbSet<PendingNotification> PendingNotifications { get; }
+    DbSet<RecurringTask> RecurringTasks { get; }
+    DbSet<RecurringTaskAssignee> RecurringTaskAssignees { get; }
+    DbSet<RecurringTaskLabel> RecurringTaskLabels { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;

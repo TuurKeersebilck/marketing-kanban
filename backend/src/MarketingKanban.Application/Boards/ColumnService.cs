@@ -122,6 +122,8 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         // Archived tickets count: they still belong to the column and are restored into it.
         if (await db.Tickets.AnyAsync(t => t.ColumnId == columnId, ct))
             throw new ConflictException("COLUMN_HAS_TICKETS", "This column still has tickets, archived ones included. Move them first.");
+        if (await db.RecurringTasks.AnyAsync(r => r.ColumnId == columnId, ct))
+            throw new ConflictException("COLUMN_HAS_RECURRING_TICKETS", "Recurring tickets create their tickets in this column. Change or delete them first.");
         db.Columns.Remove(column);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

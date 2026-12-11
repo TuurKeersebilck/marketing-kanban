@@ -75,6 +75,13 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: "Archived tickets" },
       },
       {
+        // Same view again: the board's recurring ticket templates.
+        path: "b/:prefix/recurring",
+        name: "board-recurring",
+        component: () => import("@/views/BoardView.vue"),
+        meta: { title: "Recurring tickets" },
+      },
+      {
         path: "b/:prefix/settings",
         name: "board-settings",
         component: () => import("@/views/BoardSettingsView.vue"),
