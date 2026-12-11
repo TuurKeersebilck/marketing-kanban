@@ -208,6 +208,21 @@ public class ReminderTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Someone_without_an_email_address_isnt_marked_as_reminded()
+    {
+        await SetUpAsync();
+        await TicketAsync("Launch", 11);
+        await NewContext().Users.Where(u => u.Id == _ann.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.Email, (string?)null));
+
+        await Run();
+        Assert.Empty(NewContext().SentReminders);
+
+        await NewContext().Users.Where(u => u.Id == _ann.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.Email, _ann.Email));
+        await Run();
+        Assert.Equal("Due today: SOC-001 Launch", Assert.Single(MailsTo(_ann)).Subject);
+    }
+
+    [Fact]
     public async Task People_who_cant_see_the_board_get_nothing_and_parallel_passes_send_once()
     {
         await SetUpAsync();

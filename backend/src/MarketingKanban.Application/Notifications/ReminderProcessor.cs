@@ -87,7 +87,21 @@ public sealed class ReminderProcessor(
             }
             catch (DbUpdateException ex) when (db.IsUniqueViolation(ex))
             {
-                // Another instance sent these at the same moment: nothing to do.
+                // Another instance sent some of these at the same moment: send the rest, once.
+                db.ChangeTracker.Clear();
+                var done = (await db.SentReminders.Where(r => r.UserId == userId)
+                        .Select(r => new { r.TicketId, r.Kind, r.DueDate }).ToListAsync(ct))
+                    .Select(r => (r.TicketId, r.Kind, r.DueDate)).ToHashSet();
+                var rest = items.Where(i => !done.Contains((i.TicketId, i.Kind, i.DueDate))).ToList();
+                try
+                {
+                    if (rest.Count > 0 && await SendAsync(userId, rest, today, ct))
+                        queued++;
+                }
+                catch (DbUpdateException again) when (db.IsUniqueViolation(again))
+                {
+                    // Raced again: the next pass sends what is still left.
+                }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -104,14 +118,12 @@ public sealed class ReminderProcessor(
     private async Task<bool> SendAsync(Guid userId, List<Due> items, DateOnly today, CancellationToken ct)
     {
         var email = await db.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync(ct);
+        // Nothing recorded without an address: once they have one, the reminders still come.
+        if (email is not { Length: > 0 })
+            return false;
         var now = time.GetUtcNow();
         foreach (var d in items)
             db.SentReminders.Add(new SentReminder { TicketId = d.TicketId, UserId = userId, Kind = d.Kind, DueDate = d.DueDate, SentAt = now });
-        if (email is not { Length: > 0 })
-        {
-            await db.SaveChangesAsync(ct);
-            return false;
-        }
 
         var lines = new List<string>();
         foreach (var kind in Kinds)

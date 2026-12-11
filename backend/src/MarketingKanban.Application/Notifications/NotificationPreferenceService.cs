@@ -14,7 +14,7 @@ public sealed record NotificationPreferenceDto(NotificationEvent Event, bool? En
 
 /// <summary>
 /// Which notifications people get (business-rules#Notifications): the Workspace Admin sets a default per
-/// event, each user may override it. Resolution: the user's choice, else the workspace default, else on.
+/// event, each user may override it. Resolution: the user's choice, else the workspace default, else the built-in default (NotificationDefault.BuiltIn: on, except reminders for watched tickets).
 /// </summary>
 public sealed class NotificationPreferenceService(IAppDbContext db, IAccessService access, ICurrentUser currentUser)
 {
