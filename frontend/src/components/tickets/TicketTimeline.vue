@@ -49,21 +49,19 @@ const entries = computed(() => buildTimeline(comments.value, activity.value, exp
 let request = 0;
 async function load() {
   const current = ++request;
-  activityRequest++; // this load reads the changes too: an older changes answer mustn't land after it
-  try {
-    const [list, changes] = await Promise.all([
-      commentService.list(props.boardId, props.ticketId),
-      ticketService.activity(props.boardId, props.ticketId),
-    ]);
-    if (current === request) {
-      comments.value = list;
-      activity.value = changes;
-    }
-  } catch (err) {
-    if (current === request) toast.error(toApiError(err).message);
-  } finally {
-    if (current === request) loaded.value = true;
+  const currentActivity = ++activityRequest;
+  // Apart, so changes that can't be read never hide the comments (and the other way round).
+  const [list, changes] = await Promise.allSettled([
+    commentService.list(props.boardId, props.ticketId),
+    ticketService.activity(props.boardId, props.ticketId),
+  ]);
+  if (current === request) {
+    if (list.status === "fulfilled") comments.value = list.value;
+    else toast.error(toApiError(list.reason).message);
+    loaded.value = true;
   }
+  // A loadActivity started after this one has newer changes: keep those.
+  if (currentActivity === activityRequest && changes.status === "fulfilled") activity.value = changes.value;
 }
 
 let activityRequest = 0;

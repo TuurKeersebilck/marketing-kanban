@@ -48,6 +48,15 @@ describe("buildTimeline", () => {
     expect(keys(entries)).toEqual(["c1", "a1"]);
   });
 
+  it("keeps an opened fold open when a newer change joins the run", () => {
+    const activity = [change("a4", 40), change("a3", 30), change("a2", 20), change("a1", 10)];
+    const fold = buildTimeline([], activity).find((e) => e.kind === "fold")!;
+
+    const later = buildTimeline([], [change("a5", 50), ...activity], new Set([fold.key]));
+
+    expect(later.some((e) => e.kind === "fold")).toBe(false);
+  });
+
   it("doesn't fold a short run", () => {
     expect(keys(buildTimeline([], [change("a3", 3), change("a2", 2), change("a1", 1)]))).toEqual(["a3", "a2", "a1"]);
   });

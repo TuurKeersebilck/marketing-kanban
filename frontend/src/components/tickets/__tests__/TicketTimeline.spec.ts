@@ -253,4 +253,29 @@ describe("TicketTimeline", () => {
     expect(wrapper.find("[data-testid=change-a1]").exists()).toBe(true);
     wrapper.unmount();
   });
+
+  it("still shows the comments when the changes can't be read", async () => {
+    vi.mocked(commentService.list).mockResolvedValue([comment()]);
+    vi.mocked(ticketService.activity).mockRejectedValue({ isAxiosError: true, response: { status: 500, data: { code: "X", message: "Boom" } } });
+    const wrapper = await mountComments();
+
+    expect(wrapper.find("[data-testid=comment-c1]").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("doesn't let the first load's changes overwrite newer ones", async () => {
+    let finishFirst!: (v: TicketActivity[]) => void;
+    vi.mocked(ticketService.activity)
+      .mockImplementationOnce(() => new Promise((r) => (finishFirst = r)))
+      .mockResolvedValueOnce([change({ id: "newer" })]);
+    const wrapper = mount(TicketTimeline, { props: { boardId: "b1", ticketId: "t1", canComment: true, revision: "7" } });
+    await wrapper.setProps({ revision: "8" });
+    await flushPromises();
+    finishFirst([change({ id: "older" })]);
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid=change-newer]").exists()).toBe(true);
+    expect(wrapper.find("[data-testid=change-older]").exists()).toBe(false);
+    wrapper.unmount();
+  });
 });

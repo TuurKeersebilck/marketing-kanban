@@ -42,7 +42,8 @@ export function buildTimeline(comments: Comment[], activity: TicketActivity[], e
   let run: TimelineEntry[] = [];
   const flush = () => {
     if (run.length > FOLD_AFTER) {
-      const foldKey = `fold-${run[SHOWN_OF_RUN]!.key}`;
+      // Named by the run's oldest change: new changes join at the top, so an opened fold stays open.
+      const foldKey = `fold-${run[run.length - 1]!.key}`;
       if (expanded.has(foldKey)) result.push(...run);
       else result.push(...run.slice(0, SHOWN_OF_RUN), { kind: "fold", key: foldKey, count: run.length - SHOWN_OF_RUN });
     } else {
