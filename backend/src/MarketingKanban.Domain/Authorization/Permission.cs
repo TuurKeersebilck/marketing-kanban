@@ -14,8 +14,13 @@ public enum Permission
 
     // Board scope: checked against one board.
     BoardView,
-    /// <summary>Board settings: name, prefix, columns, labels.</summary>
+    /// <summary>Board settings: name, columns, labels.</summary>
     BoardManage,
+    /// <summary>
+    /// Change a board's prefix (on top of BoardManage). No board role has it: Workspace Admins only, so a
+    /// Board Admin can't probe which prefixes boards they can't see use (vault security.md).
+    /// </summary>
+    BoardChangePrefix,
     /// <summary>Change and remove board members, and add existing users.</summary>
     BoardManageMembers,
     /// <summary>Invite people by email to this board.</summary>

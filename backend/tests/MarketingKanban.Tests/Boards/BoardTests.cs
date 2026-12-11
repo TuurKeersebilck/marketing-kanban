@@ -195,14 +195,54 @@ public class BoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
-    public async Task A_board_admin_renames_and_changes_the_prefix_before_any_ticket()
+    public async Task A_workspace_admin_renames_and_changes_the_prefix_before_any_ticket()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var board = await AddBoardAsync("MKT");
+
+        var response = await As(admin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "Marketing", prefix = "mar" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("BoardChangePrefix", Permissions(await Json(response)));
+        var stored = await NewContext().Boards.SingleAsync();
+        Assert.Equal(("Marketing", "MAR"), (stored.Name, stored.Prefix));
+    }
+
+    [Fact]
+    public async Task A_board_admin_renames_but_their_prefix_is_ignored()
     {
         var boardAdmin = await TestUsers.AddAsync(Db, "lead@example.test");
         var board = await AddBoardAsync("MKT", members: (boardAdmin, BoardRole.Admin));
+        await AddBoardAsync("HR"); // a board they can't see
 
-        var response = await As(boardAdmin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "Marketing", prefix = "mar" });
+        var rename = await As(boardAdmin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "Marketing", prefix = "MKT" });
+        var free = await As(boardAdmin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "Marketing", prefix = "MAR" });
+        // Same answer for a prefix in use elsewhere: no probing which prefixes exist.
+        var taken = await As(boardAdmin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "Social", prefix = "HR" });
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            [HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK],
+            new[] { rename.StatusCode, free.StatusCode, taken.StatusCode });
+        Assert.DoesNotContain("BoardChangePrefix", Permissions(await Json(rename)));
+        Assert.Equal("MKT", (await Json(free)).GetProperty("prefix").GetString());
+        Assert.Equal("MKT", (await Json(taken)).GetProperty("prefix").GetString());
+        var stored = await NewContext().Boards.SingleAsync(b => b.Id == board.Id);
+        Assert.Equal(("Social", "MKT"), (stored.Name, stored.Prefix));
+    }
+
+    [Fact]
+    public async Task A_board_admins_rename_from_a_stale_page_saves_after_a_prefix_change()
+    {
+        var boardAdmin = await TestUsers.AddAsync(Db, "lead@example.test");
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var board = await AddBoardAsync("MKT", members: (boardAdmin, BoardRole.Admin));
+
+        var change = await As(admin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "MKT board", prefix = "MAR" });
+        // Their page still shows MKT.
+        var rename = await As(boardAdmin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "Marketing", prefix = "MKT" });
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (change.StatusCode, rename.StatusCode));
+        Assert.Equal("MAR", (await Json(rename)).GetProperty("prefix").GetString());
         var stored = await NewContext().Boards.SingleAsync();
         Assert.Equal(("Marketing", "MAR"), (stored.Name, stored.Prefix));
     }
