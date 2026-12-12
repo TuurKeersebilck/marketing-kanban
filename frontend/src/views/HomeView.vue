@@ -107,7 +107,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
               class="rounded-full bg-muted px-2 py-0.5 hover:underline"
               data-testid="home-board-mine"
             >
-              {{ plural(b.mine, "ticket") }} assigned to you
+              {{ plural(b.mine, "open ticket") }} assigned to you
             </RouterLink>
             <RouterLink
               v-if="b.overdue"

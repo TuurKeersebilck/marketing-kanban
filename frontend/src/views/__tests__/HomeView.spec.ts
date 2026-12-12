@@ -39,7 +39,7 @@ describe("HomeView", () => {
     expect(soc.text()).toContain("Social Media");
     expect(soc.get("[data-testid=home-board-counts]").text()).toBe("5 open · 2 done · 3 in backlog");
     expect(soc.get("a").attributes("data-to")).toBe("/b/SOC");
-    expect(soc.get("[data-testid=home-board-mine]").text()).toBe("2 tickets assigned to you");
+    expect(soc.get("[data-testid=home-board-mine]").text()).toBe("2 open tickets assigned to you");
     expect(soc.get("[data-testid=home-board-mine]").attributes("data-to")).toBe("/b/SOC?assignee=me");
     expect(soc.get("[data-testid=home-board-overdue]").attributes("data-to")).toBe("/b/SOC?due=overdue");
 

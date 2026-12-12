@@ -93,6 +93,19 @@ public class BoardOverviewTests(PostgresFixture fixture) : DatabaseTestBase(fixt
     }
 
     [Fact]
+    public async Task Overdue_starts_the_day_after_the_due_date_in_workspace_time()
+    {
+        await SetUpAsync();
+        var soc = await BoardAsync("Social", "SOC", (_ann, BoardRole.Member));
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(Workspace.DefaultTimeZone);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime);
+        await TicketAsync(soc, "To Do", due: today);
+        await TicketAsync(soc, "To Do", due: today.AddDays(-1));
+
+        Assert.Equal(1, N(Assert.Single(await Overview(_ann)), "overdue"));
+    }
+
+    [Fact]
     public async Task Only_live_boards_I_can_see()
     {
         await SetUpAsync();
