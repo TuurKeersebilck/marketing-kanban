@@ -19,7 +19,8 @@ const title = computed(() => pageTitleOverride.value ?? (route.meta.title as str
 </script>
 
 <template>
-  <SidebarProvider>
+  <!-- Exactly the window height: pages scroll inside <main>, and a long board column inside itself (#123). -->
+  <SidebarProvider class="h-dvh">
     <AppSidebar />
     <SidebarInset class="min-w-0">
       <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
