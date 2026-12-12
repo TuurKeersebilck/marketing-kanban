@@ -14,5 +14,8 @@ void useWorkspaceStore().loadInfo();
   <TooltipProvider :delay-duration="200">
     <RouterView />
   </TooltipProvider>
-  <Toaster :theme="isDark ? 'dark' : 'light'" position="bottom-right" rich-colors close-button />
+  <!-- pointer-events-auto: an open panel or dialog turns pointer events off outside itself, which would
+       make a toast's Undo and close buttons unclickable while the ticket panel is open. While it is open,
+       style.css lifts the toasts above its footer (Archive, Restore, Delete). -->
+  <Toaster :theme="isDark ? 'dark' : 'light'" position="bottom-right" rich-colors close-button class="pointer-events-auto" />
 </template>

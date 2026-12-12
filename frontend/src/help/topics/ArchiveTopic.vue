@@ -1,12 +1,12 @@
 <template>
   <h3>Archive or delete?</h3>
   <ul>
-    <li><strong>Archive</strong> when a ticket is finished or no longer needed but may be worth looking up later. It disappears from the board and the backlog, keeps its comments, files and history, and can be restored.</li>
+    <li><strong>Archive</strong> when a ticket is finished or no longer needed but may be worth looking up later. It disappears from the board and the backlog, keeps its comments, files and history, and can be restored. Archived by mistake? Click <strong>Undo</strong> on the message that appears: the ticket goes back exactly where it was.</li>
     <li><strong>Delete</strong> only when a ticket should never have existed (a duplicate, a mistake). It is permanent: comments, history and files go with it. The app asks first. Its number isn't reused.</li>
   </ul>
 
   <h3>Archived tickets</h3>
-  <p>The board's <strong>Archived</strong> tab lists its archived tickets, most recently archived first, 100 at a time (<strong>Show older</strong> loads more). An archived ticket opens read-only. <strong>Restore</strong> puts it back at the bottom of its column. To find an old one quickly, use the search (<kbd>Ctrl</kbd> + <kbd>K</kbd>).</p>
+  <p>The board's <strong>Archived</strong> tab lists its archived tickets, most recently archived first, 100 at a time (<strong>Show older</strong> loads more). An archived ticket opens read-only. <strong>Restore</strong> puts it back at the bottom of its column (its message has an Undo too). To find an old one quickly, use the search (<kbd>Ctrl</kbd> + <kbd>K</kbd>).</p>
 
   <h3>Auto-archive</h3>
   <p>In <strong>Board settings</strong> a board can archive its Done tickets automatically, a chosen number of days (1 to 365) after they were done. It is off by default. The settings show how many tickets it would archive now. Auto-archived tickets are ordinary archived tickets: restore them like any other.</p>

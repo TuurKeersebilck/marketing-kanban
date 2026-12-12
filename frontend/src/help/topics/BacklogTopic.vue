@@ -1,7 +1,7 @@
 <template>
   <h3>The Backlog tab</h3>
   <p>The Backlog tab of a board lists ideas and work that isn't planned yet. Add tickets there like on the board, put them in the order you want by dragging their handle, and give them assignees, labels and due dates as usual.</p>
-  <p><strong>Move to board</strong> (the arrow on a row) puts a ticket at the bottom of the board's first To do column. To send a ticket back to the backlog, choose Backlog as its status in the side panel.</p>
+  <p><strong>Move to board</strong> (the arrow on a row) puts a ticket at the bottom of the board's first To do column; <strong>Undo</strong> on its message puts it back in its spot in the backlog. To send a ticket back to the backlog, choose Backlog as its status in the side panel.</p>
 
   <h3>Drag-and-drop</h3>
   <ul>

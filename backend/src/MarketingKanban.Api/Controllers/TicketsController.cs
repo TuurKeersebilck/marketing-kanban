@@ -133,8 +133,8 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
 
     [HttpPost("{ticketId:guid}/restore")]
     [RequiresPermission(Permission.TicketEdit)]
-    public Task<TicketDto> Restore(Guid boardId, Guid ticketId, CancellationToken ct) =>
-        tickets.SetArchivedAsync(boardId, ticketId, false, ct);
+    public Task<TicketDto> Restore(Guid boardId, Guid ticketId, CancellationToken ct, [FromQuery] bool inPlace = false) =>
+        tickets.SetArchivedAsync(boardId, ticketId, false, ct, inPlace);
 
     [HttpDelete("{ticketId:guid}")]
     [RequiresPermission(Permission.TicketDelete)]
