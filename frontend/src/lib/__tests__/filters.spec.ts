@@ -16,7 +16,7 @@ import type { Ticket } from "@/services/tickets";
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: "t", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "t", description: null, dueDate: null, priority: null,
   position: "a0", isArchived: false, archivedAt: null, completedAt: null, createdBy: { id: "ann", displayName: "Ann" }, createdAt: "", updatedAt: "",
-  version: 1, assignees: [], labels: [], ...over,
+  version: 1, assignees: [], labels: [], badges: { hasDescription: false, checklistDone: 0, checklistTotal: 0, comments: 0, attachments: 0 }, ...over,
 });
 const ann = { id: "ann", displayName: "Ann", isDisabled: false };
 const bob = { id: "bob", displayName: "Bob", isDisabled: false };

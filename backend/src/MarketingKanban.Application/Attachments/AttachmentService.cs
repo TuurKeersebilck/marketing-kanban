@@ -28,7 +28,8 @@ public sealed record AttachmentContent(string FileName, string ContentType, long
 /// board is 404 like a missing one. Bytes go to <see cref="IAttachmentStorage"/>, named by id.
 /// </summary>
 public sealed class AttachmentService(
-    IAppDbContext db, IAccessService access, ICurrentUser currentUser, IAttachmentStorage storage, TimeProvider time)
+    IAppDbContext db, IAccessService access, ICurrentUser currentUser, IAttachmentStorage storage, TimeProvider time,
+    TicketService tickets)
 {
     /// <summary>The ticket's files, oldest first; inline images of the description aren't listed.</summary>
     public async Task<IReadOnlyList<AttachmentDto>> ListAsync(Guid boardId, Guid ticketId, CancellationToken ct)
@@ -91,7 +92,10 @@ public sealed class AttachmentService(
         // After the row is saved, never in the block above: its failure must not delete a file that has a row.
         // Not the request token either: a client going away now doesn't undo a finished upload.
         if (!inline)
+        {
             await TouchAsync(ticketId, now, CancellationToken.None);
+            await tickets.CardChangedAsync(boardId, ticketId, CancellationToken.None); // the file count
+        }
         return await Project(db.Attachments.AsNoTracking().Where(a => a.Id == attachment.Id)).SingleAsync(ct);
     }
 
@@ -137,6 +141,8 @@ public sealed class AttachmentService(
         }
         await tx.CommitAsync(ct);
         storage.Delete(attachmentId); // logs instead of failing: a file left behind is the sweep's
+        if (!attachment.IsInline)
+            await tickets.CardChangedAsync(boardId, attachment.TicketId, CancellationToken.None); // the file count
     }
 
     private Task TouchAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct) =>

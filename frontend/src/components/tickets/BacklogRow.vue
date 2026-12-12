@@ -3,6 +3,7 @@ import { ArrowRight, GripVertical, Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
+import TicketBadges from "@/components/tickets/TicketBadges.vue";
 import TicketDueDate from "@/components/tickets/TicketDueDate.vue";
 import TicketPriorityIcon from "@/components/tickets/TicketPriorityIcon.vue";
 import type { Ticket } from "@/services/tickets";
@@ -31,6 +32,7 @@ defineEmits<{ open: []; moveToBoard: [] }>();
       <span class="min-w-0 flex-1 truncate">{{ ticket.title }}</span>
       <!-- Hidden on small screens by a wrapper: LabelChips' own display classes would fight these. -->
       <span class="hidden max-w-60 overflow-hidden md:block"><LabelChips :labels="ticket.labels" /></span>
+      <span class="hidden md:block"><TicketBadges :badges="ticket.badges" /></span>
       <TicketDueDate :due-date="ticket.dueDate" :time-zone="timeZone" />
       <TicketPriorityIcon :priority="ticket.priority" />
       <AssigneeAvatars :assignees="ticket.assignees" />

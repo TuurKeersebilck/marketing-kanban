@@ -71,6 +71,14 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         return text.Length == 0 ? null : text;
     }
 
+    public (int Total, int Done) Checklist(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html) || !html.Contains("taskItem", StringComparison.Ordinal))
+            return (0, 0);
+        var items = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html).QuerySelectorAll("li[data-type='taskItem']");
+        return (items.Length, items.Count(i => i.GetAttribute("data-checked") == "true"));
+    }
+
     [GeneratedRegex(@"</(?:p|h[1-6]|li|pre|blockquote|div)>|<br\s*/?>|<hr\s*/?>", RegexOptions.IgnoreCase)]
     private static partial Regex BlockEnd();
 

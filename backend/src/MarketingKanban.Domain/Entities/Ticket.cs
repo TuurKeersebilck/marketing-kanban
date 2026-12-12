@@ -37,6 +37,13 @@ public class Ticket
     /// </summary>
     public string? DescriptionText { get; set; }
 
+    /// <summary>
+    /// Checklist items in the description, and how many are ticked (#88): for the card's "2/5" badge, so
+    /// board lists don't need the description. Set with every write of <see cref="Description"/>.
+    /// </summary>
+    public int ChecklistTotal { get; set; }
+    public int ChecklistDone { get; set; }
+
     /// <summary>A calendar date in the workspace timezone, no time.</summary>
     public DateOnly? DueDate { get; set; }
 

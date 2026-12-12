@@ -18,8 +18,9 @@ import HelpLink from "../HelpLink.vue";
   </ul>
   <p>The <strong>Activity</strong> section lists comments and every change to the ticket, newest first.</p>
 
-  <h3>Due dates on cards</h3>
+  <h3>What a card shows</h3>
   <p>A card's date turns <strong>red</strong> when it is overdue (before today) and <strong>amber</strong> when it is due today or tomorrow. "Today" is the workspace's timezone, set in Settings. Tickets in a Done column never show as overdue.</p>
+  <p>Small icons next to the date show what is inside without opening the ticket: a description, checklist progress such as <strong>2/5</strong> (green once everything is ticked), the number of comments and the number of attached files.</p>
 
   <h3>Working together</h3>
   <p>Boards update live: when someone adds, edits, moves or deletes a ticket, you see it without reloading. If someone changes a ticket you have open, their change appears in the fields you haven't touched, and what you are typing stays.</p>

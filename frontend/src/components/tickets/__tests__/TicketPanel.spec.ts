@@ -38,7 +38,7 @@ const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "T
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: "t1", boardId: "b1", columnId: "todo", number: 12, key: "SOC-012", title: "Launch post", description: null, dueDate: null,
   priority: null, position: "a0", isArchived: false, archivedAt: null, completedAt: null, createdBy: { id: "u1", displayName: "Ann" },
-  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, assignees: [], labels: [], ...over,
+  createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 7, assignees: [], labels: [], badges: { hasDescription: false, checklistDone: 0, checklistTotal: 0, comments: 0, attachments: 0 }, ...over,
 });
 
 const conflict = {
