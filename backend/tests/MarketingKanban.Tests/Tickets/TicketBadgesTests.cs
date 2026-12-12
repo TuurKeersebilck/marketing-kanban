@@ -1,10 +1,13 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Realtime;
+using MarketingKanban.Application.Tickets;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Tests.Tickets;
 
@@ -12,17 +15,34 @@ namespace MarketingKanban.Tests.Tickets;
 [Collection(DatabaseCollection.Name)]
 public class TicketBadgesTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 {
-    private sealed class Factory(string cs) : ApiFactory(cs)
+    /// <summary>Live updates that fail once <see cref="Broken"/> is set.</summary>
+    private sealed class FlakyEvents : IBoardEvents
+    {
+        public bool Broken { get; set; }
+        private Task Send() => Broken ? throw new InvalidOperationException("hub down") : Task.CompletedTask;
+        public Task TicketChangedAsync(TicketDto card, CancellationToken ct = default) => Send();
+        public Task TicketDeletedAsync(Guid boardId, Guid ticketId, Guid deletedBy, CancellationToken ct = default) => Send();
+        public Task BoardChangedAsync(Guid boardId, CancellationToken ct = default) => Send();
+        public Task AccessChangedAsync(Guid userId, CancellationToken ct = default) => Send();
+    }
+
+    private readonly FlakyEvents _events = new();
+
+    private sealed class Factory(string cs, FlakyEvents events) : ApiFactory(cs)
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
-            builder.ConfigureServices(services => services.AddTestAuthentication());
+            builder.ConfigureServices(services =>
+            {
+                services.AddTestAuthentication();
+                services.AddSingleton<IBoardEvents>(events);
+            });
         }
     }
 
     private Factory? _api;
-    private HttpClient Client => (_api ??= CreateApi(cs => new Factory(cs))).CreateClient().As(_ann.Id);
+    private HttpClient Client => (_api ??= CreateApi(cs => new Factory(cs, _events))).CreateClient().As(_ann.Id);
 
     private static async Task<JsonElement> Json(HttpResponseMessage r) =>
         JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
@@ -109,6 +129,22 @@ public class TicketBadgesTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         await Client.DeleteAsync($"/api/boards/{_board.Id}/comments/{second.GetProperty("id").GetGuid()}");
         // A file upload touches the ticket (new version): clear the description from a fresh read.
         await DescribeAsync(await Json(await Client.GetAsync($"{Tickets}/{id}")), "");
+        AssertBadges(await BadgesAsync("Teaser"), false, 0, 0, 1, 1);
+    }
+
+    [Fact]
+    public async Task A_failing_live_update_doesnt_fail_a_saved_comment_or_file()
+    {
+        await SetUpAsync();
+        var id = (await CreateAsync("Teaser")).GetProperty("id").GetGuid();
+        _events.Broken = true;
+
+        // Saved, so the answer must say so: an error here would invite a retry and a duplicate comment.
+        Assert.Equal(System.Net.HttpStatusCode.Created,
+            (await Client.PostAsJsonAsync($"{Tickets}/{id}/comments", new { body = "<p>Once</p>" })).StatusCode);
+        Assert.True((await UploadAsync(id, inline: false)).IsSuccessStatusCode);
+
+        _events.Broken = false;
         AssertBadges(await BadgesAsync("Teaser"), false, 0, 0, 1, 1);
     }
 }

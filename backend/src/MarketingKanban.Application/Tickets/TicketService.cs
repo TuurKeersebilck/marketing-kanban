@@ -6,6 +6,7 @@ using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
 using MarketingKanban.Domain.Ordering;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MarketingKanban.Application.Tickets;
 
@@ -73,7 +74,7 @@ public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnly
 /// </summary>
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    IAttachmentStorage storage, TicketNotifier notifier, Realtime.IBoardEvents events)
+    IAttachmentStorage storage, TicketNotifier notifier, Realtime.IBoardEvents events, ILogger<TicketService> logger)
 {
     /// <summary>
     /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
@@ -660,14 +661,22 @@ public sealed class TicketService(
 
     /// <summary>
     /// A comment or file added or removed (#88): the card's counts changed, so everyone watching the board
-    /// gets it again. Best effort: the change is saved, and a reload shows it anyway.
+    /// gets it again. Best effort, never throws: the change is already saved, so failing the request would
+    /// invite a retry (a second comment), and a reload shows the counts anyway.
     /// </summary>
     public async Task CardChangedAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
-        var card = await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId), withDescription: false)
-            .SingleOrDefaultAsync(ct);
-        if (card is not null)
-            await events.TicketChangedAsync(card, ct);
+        try
+        {
+            var card = await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId), withDescription: false)
+                .SingleOrDefaultAsync(ct);
+            if (card is not null)
+                await events.TicketChangedAsync(card, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Sending the card of ticket {TicketId} again failed", ticketId);
+        }
     }
 
     /// <summary>After a saved change: the ticket for the caller, and its card for everyone watching the board live (#35).</summary>
