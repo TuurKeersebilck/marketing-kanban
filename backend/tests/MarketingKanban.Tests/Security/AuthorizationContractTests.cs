@@ -67,7 +67,7 @@ public class AuthorizationContractTests
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/labels"] = Requires(Permission.TicketEdit),
         ["DELETE /api/boards/{boardId:guid}/tickets/{ticketId:guid}/labels/{labelId:guid}"] = Requires(Permission.TicketEdit),
         ["GET /api/boards/{boardId:guid}/labels"] = Requires(Permission.BoardView),
-        ["POST /api/boards/{boardId:guid}/labels"] = Requires(Permission.BoardManage),
+        ["POST /api/boards/{boardId:guid}/labels"] = Requires(Permission.LabelCreate),
         ["PUT /api/boards/{boardId:guid}/labels/{labelId:guid}"] = Requires(Permission.BoardManage),
         ["DELETE /api/boards/{boardId:guid}/labels/{labelId:guid}"] = Requires(Permission.BoardManage),
         ["GET /api/boards/{boardId:guid}/tickets/{ticketId:guid}/attachments"] = Requires(Permission.BoardView),

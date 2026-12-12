@@ -5,6 +5,7 @@ import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import { useAuthStore } from "@/stores/auth";
 import type { Board, BoardPermission } from "@/services/boards";
 import { ticketService, type Ticket } from "@/services/tickets";
+import { labelService } from "@/services/labels";
 import { attachmentService } from "@/services/attachments";
 import { commentService } from "@/services/comments";
 
@@ -14,6 +15,10 @@ vi.mock("@/services/tickets", async (orig) => ({
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
     activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
+}));
+vi.mock("@/services/labels", async (orig) => ({
+  ...(await orig<typeof import("@/services/labels")>()),
+  labelService: { create: vi.fn() },
 }));
 vi.mock("@/services/attachments", async (orig) => ({
   ...(await orig<typeof import("@/services/attachments")>()),
@@ -853,5 +858,95 @@ describe("TicketPanel: copy link (#93)", () => {
 
     expect(info).toHaveBeenCalledWith("Copy this link", `${window.location.origin}/b/SOC/SOC-012`);
     wrapper.unmount();
+  });
+});
+
+describe("TicketPanel: create a label from the picker (#92)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket());
+  });
+
+  it("creates it with an unused colour, then puts it on the ticket", async () => {
+    const launch = { id: "l9", name: "Launch", color: "Green" as const };
+    vi.mocked(labelService.create).mockResolvedValue(launch);
+    vi.mocked(ticketService.addLabel).mockResolvedValue(ticket({ labels: [launch], version: 8 }));
+    const wrapper = mount(TicketPanel, {
+      props: { board: board([...board().permissions, "LabelCreate"]), number: 12, labels: [{ id: "l1", name: "Video", color: "Blue" }] },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const vm = wrapper.vm as unknown as { onCreateLabel: (name: string) => Promise<void> };
+
+    await vm.onCreateLabel("Launch");
+    await flushPromises();
+
+    expect(labelService.create).toHaveBeenCalledWith("b1", "Launch", "Green");
+    expect(ticketService.addLabel).toHaveBeenCalledWith("b1", "t1", "l9");
+    expect(wrapper.emitted("labelsStale")).toHaveLength(1);
+    expect(inBody("[data-testid=ticket-labels]")!.textContent).toContain("Launch");
+    wrapper.unmount();
+  });
+
+  it("shows the refusal and reloads the board's labels when the name was taken meanwhile", async () => {
+    vi.mocked(labelService.create).mockRejectedValue({
+      isAxiosError: true, response: { status: 409, data: { code: "LABEL_NAME_TAKEN", message: "This board already has a label with that name." } },
+    });
+    const wrapper = await mountPanel(board([...board().permissions, "LabelCreate"]));
+    const vm = wrapper.vm as unknown as { onCreateLabel: (name: string) => Promise<void> };
+
+    await vm.onCreateLabel("Video");
+    await flushPromises();
+
+    expect(error).toHaveBeenCalledWith("This board already has a label with that name.");
+    expect(wrapper.emitted("labelsStale")).toHaveLength(1);
+    expect(ticketService.addLabel).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("puts the new label on the ticket it was typed on, even when another ticket is opened meanwhile", async () => {
+    let finishCreate!: (l: { id: string; name: string; color: "Blue" }) => void;
+    vi.mocked(labelService.create).mockReturnValue(new Promise((r) => (finishCreate = r)));
+    vi.mocked(ticketService.getByNumber).mockImplementation(async (_b, n) => (n === 13 ? ticket({ id: "t2", number: 13, key: "SOC-013" }) : ticket()));
+    vi.mocked(ticketService.addLabel).mockResolvedValue(ticket({ labels: [{ id: "l9", name: "Launch", color: "Blue" }], version: 8 }));
+    const wrapper = await mountPanel(board([...board().permissions, "LabelCreate"]));
+    const vm = wrapper.vm as unknown as { onCreateLabel: (name: string) => Promise<void>; onToggleLabel: (id: string, on: boolean) => Promise<void> };
+
+    const creating = vm.onCreateLabel("Launch");
+    await flushPromises();
+    await vm.onToggleLabel("l1", true); // the panel is busy: a second label action waits its turn, not interleaves
+    expect(ticketService.addLabel).not.toHaveBeenCalled();
+    await wrapper.setProps({ number: 13 });
+    await flushPromises();
+    finishCreate({ id: "l9", name: "Launch", color: "Blue" });
+    await creating;
+
+    expect(ticketService.addLabel).toHaveBeenCalledTimes(1);
+    expect(ticketService.addLabel).toHaveBeenCalledWith("b1", "t1", "l9");
+    expect(inBody("[data-testid=ticket-key]")!.textContent).toBe("SOC-013"); // the open ticket keeps its own labels
+    wrapper.unmount();
+  });
+
+  it("says so when the label was created but couldn't be added", async () => {
+    vi.mocked(labelService.create).mockResolvedValue({ id: "l9", name: "Launch", color: "Blue" });
+    vi.mocked(ticketService.addLabel).mockRejectedValue({
+      isAxiosError: true, response: { status: 404, data: { code: "LABEL_NOT_FOUND", message: "Label not found." } },
+    });
+    const wrapper = await mountPanel(board([...board().permissions, "LabelCreate"]));
+    await (wrapper.vm as unknown as { onCreateLabel: (name: string) => Promise<void> }).onCreateLabel("Launch");
+    await flushPromises();
+
+    expect(error).toHaveBeenCalledWith("Label Launch was created but not added: Label not found.");
+    wrapper.unmount();
+  });
+
+  it("offers create in the picker only with LabelCreate", async () => {
+    const without = await mountPanel();
+    expect(without.findComponent({ name: "LabelMenu" }).props("canCreate")).toBe(false);
+    without.unmount();
+    const withIt = await mountPanel(board([...board().permissions, "LabelCreate"]));
+    expect(withIt.findComponent({ name: "LabelMenu" }).props("canCreate")).toBe(true);
+    withIt.unmount();
   });
 });

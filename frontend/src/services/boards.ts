@@ -17,7 +17,8 @@ export type BoardPermission =
   | "TicketComment"
   | "CommentDeleteAny"
   | "TicketWatch"
-  | "RecurringManage";
+  | "RecurringManage"
+  | "LabelCreate";
 
 export interface BoardSummary {
   id: string;

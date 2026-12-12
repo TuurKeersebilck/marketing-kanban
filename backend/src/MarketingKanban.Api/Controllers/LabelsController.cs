@@ -10,7 +10,7 @@ namespace MarketingKanban.Api.Controllers;
 /// <summary>The length only stops oversized bodies; the real rule runs after trimming in LabelService.</summary>
 public sealed record LabelRequest([Required, MaxLength(Label.MaxNameLength * 2)] string? Name, [Required] LabelColor? Color);
 
-/// <summary>Board settings → Labels.</summary>
+/// <summary>Board settings → Labels; creating also from the ticket's label picker (#92).</summary>
 [Route("api/boards/{boardId:guid}/labels")]
 public sealed class LabelsController(LabelService labels) : ApiControllerBase
 {
@@ -19,7 +19,7 @@ public sealed class LabelsController(LabelService labels) : ApiControllerBase
     public Task<IReadOnlyList<LabelDto>> List(Guid boardId, CancellationToken ct) => labels.ListAsync(boardId, ct);
 
     [HttpPost]
-    [RequiresPermission(Permission.BoardManage)]
+    [RequiresPermission(Permission.LabelCreate)]
     public async Task<ActionResult<LabelDto>> Create(Guid boardId, LabelRequest request, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, await labels.CreateAsync(boardId, request.Name!, request.Color!.Value, ct));
 
