@@ -39,9 +39,15 @@ describe("TicketCard", () => {
     expect(editor.find("[data-testid=multi-lane-marker]").exists()).toBe(true);
   });
 
-  it("shows the priority as an icon with a readable label, and nothing without one", () => {
+  it("shows the priority as an icon and its word (#118), and nothing without one", () => {
     const urgent = mount(TicketCard, { props: { ticket: ticket({ priority: "Urgent" }) } });
-    expect(urgent.get("[data-testid=ticket-priority-icon]").text()).toContain("Urgent priority");
+    const priority = urgent.get("[data-testid=ticket-priority-icon]");
+    expect(priority.text()).toContain("Urgent priority");
+    // The word is visible, not in a hover hint or only for screen readers.
+    expect(priority.attributes("title")).toBeUndefined();
+    const visible = priority.element.cloneNode(true) as HTMLElement;
+    visible.querySelectorAll(".sr-only").forEach((el) => el.remove());
+    expect(visible.textContent?.trim()).toBe("Urgent");
     expect(mount(TicketCard, { props: { ticket: ticket() } }).find("[data-testid=ticket-priority-icon]").exists()).toBe(false);
   });
 });

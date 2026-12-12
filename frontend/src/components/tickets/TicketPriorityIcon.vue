@@ -15,8 +15,9 @@ const shown = computed(() => (props.priority ? PRIORITY[props.priority] : null))
 </script>
 
 <template>
-  <span v-if="shown" :class="['flex items-center', shown.class]" :title="`${priority} priority`" data-testid="ticket-priority-icon">
+  <!-- The word is shown, not only the icon: a hover hint is slow to appear and phones have none. -->
+  <span v-if="shown" :class="['flex shrink-0 items-center gap-1 text-xs font-medium', shown.class]" data-testid="ticket-priority-icon">
     <component :is="shown.icon" class="size-4" aria-hidden="true" />
-    <span class="sr-only">{{ priority }} priority</span>
+    {{ priority }}<span class="sr-only"> priority</span>
   </span>
 </template>
