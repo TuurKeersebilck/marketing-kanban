@@ -32,6 +32,10 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBoardAsync(boardId, ct);
         await EnsureFreeAsync(boardId, valid, null, ct);
+        // Under the board lock, so parallel creates can't pass the limit together.
+        if (await db.Labels.CountAsync(l => l.BoardId == boardId, ct) >= Label.MaxPerBoard)
+            throw new ConflictException("LABEL_LIMIT",
+                $"A board can have at most {Label.MaxPerBoard} labels. A Board Admin can delete unused ones in Board settings.");
         var label = new Label
         {
             Id = Guid.NewGuid(), BoardId = boardId, Name = valid, NormalizedName = Label.Normalize(valid), Color = color,

@@ -92,6 +92,31 @@ public class LabelTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_board_holds_at_most_the_label_limit()
+    {
+        await SetUpAsync();
+        await using (var db = NewContext())
+        {
+            for (var i = 0; i < Label.MaxPerBoard - 1; i++)
+                db.Labels.Add(new Label
+                {
+                    Id = Guid.NewGuid(), BoardId = _board.Id, Name = $"L{i}", NormalizedName = $"L{i}", Color = LabelColor.Blue,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var last = await CreateLabel("Last", by: _member);
+        var over = await CreateLabel("Over", by: _member);
+        var elsewhere = await CreateLabel("Over", board: _other, by: _member);
+
+        Assert.Equal(HttpStatusCode.Created, last.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, over.StatusCode);
+        Assert.Equal("LABEL_LIMIT", await Code(over));
+        Assert.Equal(HttpStatusCode.Created, elsewhere.StatusCode); // per board
+    }
+
+    [Fact]
     public async Task Parallel_creates_of_one_name_make_one_label()
     {
         await SetUpAsync();

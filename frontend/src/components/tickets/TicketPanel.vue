@@ -612,21 +612,41 @@ async function onToggleLabel(labelId: string, add: boolean) {
 
 /**
  * "Create label" in the picker (#92): make it on the board with an unused colour, then put it on the
- * ticket. The board's list reloads, so the new label shows in every picker and filter.
+ * ticket it was typed on, as one action: the panel stays busy throughout, and the label goes on that
+ * ticket even if another one is opened meanwhile. The board's list reloads, so the new label shows in
+ * every picker and filter.
  */
 async function onCreateLabel(name: string) {
+  if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
-  if (!current || !editable.value || busy.value) return;
-  let created: BoardLabel;
+  busy.value = true;
+  fieldAction.value = true;
+  let created = false;
   try {
-    created = await labelService.create(current.boardId, name, pickLabelColor(props.labels ?? []));
-  } catch (err) {
-    toast.error(toApiError(err).message); // LABEL_NAME_TAKEN: someone made it meanwhile, the list reloads
+    const label = await labelService.create(current.boardId, name, pickLabelColor(props.labels ?? []));
+    created = true;
     emit("labelsStale");
-    return;
+    const updated = await ticketService.addLabel(current.boardId, current.id, label.id);
+    if (ticket.value?.id === current.id) ticket.value = updated;
+    emit("changed", updated);
+    settle(current, true);
+  } catch (err) {
+    const error = toApiError(err);
+    // LABEL_NAME_TAKEN: someone made it meanwhile; the reloaded list has it to pick.
+    toast.error(created ? `Label ${name} was created but not added: ${error.message}` : error.message);
+    if (!created) emit("labelsStale");
+    settle(current, false);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    } else if (created && error.status === 409) {
+      await reload(current);
+    }
+  } finally {
+    busy.value = false;
+    fieldAction.value = false;
   }
-  emit("labelsStale");
-  await onToggleLabel(created.id, true);
+  void save();
 }
 
 const watchers = computed(() => ticket.value?.watchers ?? []);

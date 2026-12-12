@@ -54,6 +54,17 @@ describe("LabelMenu", () => {
     wrapper.unmount();
   });
 
+  it("Enter on a label already on the ticket changes nothing but clears the field", async () => {
+    const wrapper = await openMenu({ selected: [video], canCreate: true });
+    const field = await type("video");
+    enter(field);
+    await flushPromises();
+    expect(wrapper.emitted("toggle")).toBeUndefined();
+    expect(field.value).toBe("");
+    expect(inBody("[data-testid=label-option-Photo]")).not.toBeNull(); // the whole list again
+    wrapper.unmount();
+  });
+
   it("Enter on a new name creates it", async () => {
     const wrapper = await openMenu({ canCreate: true });
     enter(await type(" Launch "));
@@ -71,10 +82,13 @@ describe("LabelMenu", () => {
     wrapper.unmount();
   });
 
-  it("tells someone who can create how to start on an empty board", async () => {
+  it("tells someone who can create how to start on an empty board, and nobody else to create", async () => {
     const wrapper = await openMenu({ options: [], canCreate: true });
     expect(inBody("[data-testid=label-menu-empty]")!.textContent).toContain("Type a name to create one.");
     wrapper.unmount();
+    const readOnly = await openMenu({ options: [] });
+    expect(inBody("[data-testid=label-menu-empty]")!.textContent!.trim()).toBe("This board has no labels yet.");
+    readOnly.unmount();
   });
 });
 

@@ -905,6 +905,42 @@ describe("TicketPanel: create a label from the picker (#92)", () => {
     wrapper.unmount();
   });
 
+  it("puts the new label on the ticket it was typed on, even when another ticket is opened meanwhile", async () => {
+    let finishCreate!: (l: { id: string; name: string; color: "Blue" }) => void;
+    vi.mocked(labelService.create).mockReturnValue(new Promise((r) => (finishCreate = r)));
+    vi.mocked(ticketService.getByNumber).mockImplementation(async (_b, n) => (n === 13 ? ticket({ id: "t2", number: 13, key: "SOC-013" }) : ticket()));
+    vi.mocked(ticketService.addLabel).mockResolvedValue(ticket({ labels: [{ id: "l9", name: "Launch", color: "Blue" }], version: 8 }));
+    const wrapper = await mountPanel(board([...board().permissions, "LabelCreate"]));
+    const vm = wrapper.vm as unknown as { onCreateLabel: (name: string) => Promise<void>; onToggleLabel: (id: string, on: boolean) => Promise<void> };
+
+    const creating = vm.onCreateLabel("Launch");
+    await flushPromises();
+    await vm.onToggleLabel("l1", true); // the panel is busy: a second label action waits its turn, not interleaves
+    expect(ticketService.addLabel).not.toHaveBeenCalled();
+    await wrapper.setProps({ number: 13 });
+    await flushPromises();
+    finishCreate({ id: "l9", name: "Launch", color: "Blue" });
+    await creating;
+
+    expect(ticketService.addLabel).toHaveBeenCalledTimes(1);
+    expect(ticketService.addLabel).toHaveBeenCalledWith("b1", "t1", "l9");
+    expect(inBody("[data-testid=ticket-key]")!.textContent).toBe("SOC-013"); // the open ticket keeps its own labels
+    wrapper.unmount();
+  });
+
+  it("says so when the label was created but couldn't be added", async () => {
+    vi.mocked(labelService.create).mockResolvedValue({ id: "l9", name: "Launch", color: "Blue" });
+    vi.mocked(ticketService.addLabel).mockRejectedValue({
+      isAxiosError: true, response: { status: 404, data: { code: "LABEL_NOT_FOUND", message: "Label not found." } },
+    });
+    const wrapper = await mountPanel(board([...board().permissions, "LabelCreate"]));
+    await (wrapper.vm as unknown as { onCreateLabel: (name: string) => Promise<void> }).onCreateLabel("Launch");
+    await flushPromises();
+
+    expect(error).toHaveBeenCalledWith("Label Launch was created but not added: Label not found.");
+    wrapper.unmount();
+  });
+
   it("offers create in the picker only with LabelCreate", async () => {
     const without = await mountPanel();
     expect(without.findComponent({ name: "LabelMenu" }).props("canCreate")).toBe(false);

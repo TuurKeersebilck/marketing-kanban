@@ -29,8 +29,8 @@ const has = (id: string) => props.selected.some((l) => l.id === id);
 const query = ref("");
 const typed = computed(() => query.value.trim());
 const shown = computed(() => {
-  const q = typed.value.toLocaleLowerCase();
-  return q ? props.options.filter((l) => l.name.toLocaleLowerCase().includes(q)) : props.options;
+  const q = typed.value.toUpperCase();
+  return q ? props.options.filter((l) => l.name.toUpperCase().includes(q)) : props.options;
 });
 const exact = computed(() => props.options.find((l) => sameLabelName(l.name, typed.value)) ?? null);
 const offerCreate = computed(() => !!props.canCreate && !!typed.value && !exact.value);
@@ -55,7 +55,7 @@ function create() {
   query.value = "";
 }
 
-/** Enter: put on the label of exactly that name, or create it. */
+/** Enter: put on the label of exactly that name (already on: nothing to do, the field clears), or create it. */
 function onEnter(event: KeyboardEvent) {
   if (event.isComposing) return;
   if (exact.value) {
@@ -99,7 +99,7 @@ function onKeydown(event: KeyboardEvent) {
       <DropdownMenuSeparator />
       <p v-if="!options.length && !offerCreate" class="px-2 py-1.5 text-sm text-muted-foreground" data-testid="label-menu-empty">
         <template v-if="canCreate">This board has no labels yet. Type a name to create one.</template>
-        <template v-else>This board has no labels yet. Create them from a ticket's labels.</template>
+        <template v-else>This board has no labels yet.</template>
       </p>
       <p v-else-if="options.length && !shown.length && !offerCreate" class="px-2 py-1.5 text-sm text-muted-foreground">
         No label matches.

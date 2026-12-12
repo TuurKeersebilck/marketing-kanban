@@ -5,7 +5,8 @@ export type LabelColor = (typeof LABEL_COLORS)[number];
 export const LABEL_MAX_NAME = 30;
 
 /** The server's uniqueness rule: names compare trimmed and ignoring case. */
-export const sameLabelName = (a: string, b: string) => a.trim().toLocaleUpperCase() === b.trim().toLocaleUpperCase();
+/** `toUpperCase`, not the locale version: like the server's ToUpperInvariant, so a Turkish locale gives the same answer. */
+export const sameLabelName = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
 
 /** Colours for new labels from the picker, in the order they are handed out: Gray last, it reads as "none". */
 const AUTO_COLORS: LabelColor[] = ["Blue", "Green", "Amber", "Purple", "Red", "Teal", "Pink", "Orange", "Indigo", "Gray"];
