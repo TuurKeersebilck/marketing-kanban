@@ -10,7 +10,7 @@ import HelpLink from "../HelpLink.vue";
   <p>The prefix can only change while the board has never had a ticket, and only a Workspace Admin can change it. Anyone who manages the board can rename it at any time.</p>
 
   <h3>Columns and their categories</h3>
-  <p>Columns show where a ticket stands. A new board starts with <strong>Backlog, To Do, In Progress, Review</strong> and <strong>Done</strong>. In <strong>Board settings → Columns</strong> you can rename, reorder, add and delete columns.</p>
+  <p>Columns show where a ticket stands. A new board starts with <strong>Backlog, To Do, In Progress, Review</strong> and <strong>Done</strong>. Board Admins change them right on the board: the <strong>⋮</strong> menu on a column header renames it, changes its category, moves it left or right, or deletes it; <strong>+ Add column</strong> after the last column adds one; and dragging a column header moves the column. <strong>Board settings → Columns</strong> does the same in a list, and is where the Backlog column is renamed.</p>
   <p>Each column has a <strong>category</strong> that tells the app what it means:</p>
   <ul>
     <li><strong>Backlog</strong>: ideas and work not planned yet. Every board has exactly one, shown on its own Backlog tab, not on the board.</li>

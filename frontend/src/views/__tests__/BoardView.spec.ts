@@ -1,0 +1,251 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { ref } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+import BoardView from "@/views/BoardView.vue";
+import { columnService, type Board, type BoardPermission, type Column } from "@/services/boards";
+import { ticketService, type Ticket } from "@/services/tickets";
+import { useAuthStore } from "@/stores/auth";
+
+// The board itself comes from useBoard; everything around it is mocked so only the view runs.
+const current = ref<Board | null>(null);
+const apply = vi.fn((b: Board) => (current.value = b));
+vi.mock("@/composables/useBoard", () => ({
+  useBoard: () => ({
+    board: current,
+    loading: ref(false),
+    notFound: ref(false),
+    error: ref(null),
+    load: vi.fn(),
+    apply,
+    can: (p: BoardPermission) => current.value?.permissions.includes(p) ?? false,
+    title: ref("Social"),
+  }),
+}));
+vi.mock("@/composables/useLiveBoard", () => ({ useLiveBoard: vi.fn(), isNotOlder: () => true }));
+vi.mock("@/composables/useBoardSearch", () => ({ useBoardSearch: () => ref(null) }));
+vi.mock("@/services/boards", async (orig) => ({
+  ...(await orig<typeof import("@/services/boards")>()),
+  columnService: { add: vi.fn(), update: vi.fn(), move: vi.fn(), remove: vi.fn() },
+}));
+vi.mock("@/services/tickets", async (orig) => ({
+  ...(await orig<typeof import("@/services/tickets")>()),
+  ticketService: { list: vi.fn(), assignable: vi.fn() },
+}));
+vi.mock("@/services/labels", () => ({ labelService: { list: vi.fn().mockResolvedValue([]) } }));
+const success = vi.fn();
+const error = vi.fn();
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo: vi.fn() }) }));
+
+const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
+const makeBoard = (permissions: BoardPermission[]): Board => ({
+  id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
+  columns: [col("bl", "Backlog", "Backlog", "a0"), col("todo", "To Do", "Unstarted", "a1"), col("done", "Done", "Done", "a2")],
+});
+const ticket = { id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "Launch", position: "a0", assignees: [], labels: [] } as unknown as Ticket;
+
+const member: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"];
+const admin: BoardPermission[] = [...member, "BoardManage", "BoardManageMembers"];
+
+async function mountView(permissions: BoardPermission[]) {
+  current.value = makeBoard(permissions);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", component: { template: "<div />" } },
+      { path: "/b/:prefix/:ticketKey(SOC-\\d+)?", name: "board", component: BoardView },
+      { path: "/b/:prefix/backlog/:ticketKey?", name: "board-backlog", component: BoardView },
+      { path: "/b/:prefix/archived/:ticketKey?", name: "board-archived", component: BoardView },
+      { path: "/b/:prefix/recurring", name: "board-recurring", component: BoardView },
+      { path: "/b/:prefix/settings", component: { template: "<div />" } },
+    ],
+  });
+  await router.push("/b/SOC");
+  const wrapper = mount(BoardView, {
+    global: { plugins: [router], stubs: { TicketPanel: true, RecurringDialog: true, BoardFilterBar: true } },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  return wrapper;
+}
+const inBody = (selector: string) => document.querySelector<HTMLElement>(selector);
+
+/** Reka menus open on pointerdown in a real browser; happy-dom needs the keyboard path. */
+async function openMenu(wrapper: Awaited<ReturnType<typeof mountView>>, column: string) {
+  await wrapper.get(`[data-testid='column-${column}'] [data-testid=column-menu]`).trigger("keydown", { key: "Enter" });
+  await flushPromises();
+}
+
+describe("BoardView: managing columns from the board (#91)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    localStorage.clear();
+    setActivePinia(createPinia());
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels" } as never;
+    vi.mocked(ticketService.list).mockResolvedValue([ticket]);
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("shows no column menu and no add slot to a Board Member", async () => {
+    const wrapper = await mountView(member);
+
+    expect(wrapper.findAll("[data-testid=column-title]").map((t) => t.text())).toEqual(["To Do", "Done"]);
+    expect(wrapper.find("[data-testid=column-menu]").exists()).toBe(false);
+    expect(wrapper.find("[data-testid=board-add-column]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("shows no column menu in the assignee grouping either", async () => {
+    localStorage.setItem("mk.groupBy.ann.b1", "assignee");
+    const wrapper = await mountView(member);
+
+    expect(wrapper.find("[data-testid=board-lanes]").exists()).toBe(true);
+    expect(wrapper.find("[data-testid=column-menu]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("gives a Board Admin a menu on each column and the add slot", async () => {
+    const wrapper = await mountView(admin);
+
+    expect(wrapper.findAll("[data-testid=column-menu]")).toHaveLength(2);
+    expect(wrapper.find("[data-testid=board-add-column]").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("adds a column from the slot at the end of the board and keeps the box open", async () => {
+    vi.mocked(columnService.add).mockImplementation(async () => ({
+      ...makeBoard(admin),
+      columns: [...makeBoard(admin).columns, col("blocked", "Blocked", "Started", "a3")],
+    }));
+    const wrapper = await mountView(admin);
+
+    await wrapper.get("[data-testid=board-add-column]").trigger("click");
+    await wrapper.get("[data-testid=board-new-column-name]").setValue("Blocked");
+    await wrapper.get("[data-testid=board-add-column-form]").trigger("submit");
+    await flushPromises();
+
+    expect(columnService.add).toHaveBeenCalledWith("b1", "Blocked", "Started");
+    expect(wrapper.findAll("[data-testid=column-title]").map((t) => t.text())).toEqual(["To Do", "Done", "Blocked"]);
+    expect((wrapper.get("[data-testid=board-new-column-name]").element as HTMLInputElement).value).toBe("");
+    wrapper.unmount();
+  });
+
+  it("deletes only after the confirm, and shows the refusal for a column with tickets", async () => {
+    vi.mocked(columnService.remove).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 409, data: { code: "COLUMN_HAS_TICKETS", message: "This column still has tickets, archived ones included. Move them first." } },
+    });
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-delete]")!.click();
+    await flushPromises();
+    expect(columnService.remove).not.toHaveBeenCalled();
+    inBody("[data-testid=confirm-delete-column]")!.click();
+    await flushPromises();
+
+    expect(columnService.remove).toHaveBeenCalledWith("b1", "todo");
+    expect(error).toHaveBeenCalledWith("This column still has tickets, archived ones included. Move them first.");
+    expect(wrapper.findAll("[data-testid=column-title]").map((t) => t.text())).toEqual(["To Do", "Done"]);
+    wrapper.unmount();
+  });
+
+  it("moves a column one place with the same call Board settings uses", async () => {
+    vi.mocked(columnService.move).mockResolvedValue(makeBoard(admin));
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "Done");
+    inBody("[data-testid=column-menu-left]")!.click();
+    await flushPromises();
+
+    expect(columnService.move).toHaveBeenCalledWith("b1", "done", null);
+    wrapper.unmount();
+  });
+
+  it("renames in place from the menu", async () => {
+    vi.mocked(columnService.update).mockResolvedValue({
+      ...makeBoard(admin),
+      columns: makeBoard(admin).columns.map((c) => (c.id === "todo" ? { ...c, name: "Ready" } : c)),
+    });
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-rename]")!.click();
+    await flushPromises();
+    const input = wrapper.get("[data-testid=column-rename-input]");
+    await input.setValue("Ready");
+    await input.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    expect(columnService.update).toHaveBeenCalledWith("b1", "todo", "Ready", "Unstarted");
+    expect(success).toHaveBeenCalledWith("Column renamed to Ready");
+    expect(wrapper.findAll("[data-testid=column-title]").map((t) => t.text())).toEqual(["Ready", "Done"]);
+    wrapper.unmount();
+  });
+
+  it("keeps the rename field open with a message for an empty name", async () => {
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-rename]")!.click();
+    await flushPromises();
+    const input = wrapper.get("[data-testid=column-rename-input]");
+    await input.setValue("  ");
+    await input.trigger("keydown", { key: "Enter" });
+
+    expect(wrapper.find("[data-testid=column-rename-error]").text()).toBe("Enter a name.");
+    expect(columnService.update).not.toHaveBeenCalled();
+    await input.trigger("blur"); // leaving it empty puts the saved name back
+    expect(wrapper.findAll("[data-testid=column-title]").map((t) => t.text())).toEqual(["To Do", "Done"]);
+    wrapper.unmount();
+  });
+
+  it("still asks the server about a column deleted meanwhile, and shows its answer instead of a success", async () => {
+    const withoutTodo = { ...makeBoard(admin), columns: makeBoard(admin).columns.filter((c) => c.id !== "todo") };
+    let releaseMove!: () => void;
+    // The queued move's answer is the board after someone else deleted To Do.
+    vi.mocked(columnService.move).mockReturnValueOnce(new Promise((r) => (releaseMove = () => r(withoutTodo))));
+    vi.mocked(columnService.update).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 404, data: { code: "COLUMN_NOT_FOUND", message: "Column not found." } },
+    });
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "Done");
+    inBody("[data-testid=column-menu-left]")!.click(); // queued first
+    await flushPromises();
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-category]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await flushPromises();
+    inBody("[data-testid=column-category-Done]")!.click();
+    releaseMove();
+    await flushPromises();
+
+    expect(columnService.update).toHaveBeenCalledWith("b1", "todo", "To Do", "Done");
+    expect(error).toHaveBeenCalledWith("Column not found.");
+    expect(success).not.toHaveBeenCalledWith(expect.stringContaining("is now"));
+    wrapper.unmount();
+  });
+
+  it("drops a queued column action when the board changed before it could run", async () => {
+    let releaseMove!: () => void;
+    vi.mocked(columnService.move).mockReturnValueOnce(new Promise((r) => (releaseMove = () => r(makeBoard(admin)))));
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "Done");
+    inBody("[data-testid=column-menu-left]")!.click();
+    await flushPromises();
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-delete]")!.click();
+    await flushPromises();
+    inBody("[data-testid=confirm-delete-column]")!.click();
+    current.value = { ...makeBoard(admin), id: "b2", prefix: "MKT" }; // another board now
+    releaseMove();
+    await flushPromises();
+
+    expect(columnService.remove).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});

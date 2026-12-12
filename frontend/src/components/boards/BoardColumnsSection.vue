@@ -15,15 +15,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { toApiError } from "@/lib/apiError";
 import { useAppToast } from "@/composables/useAppToast";
-import { COLUMN_CATEGORY_LABELS, columnService, type Board, type Column, type ColumnCategory } from "@/services/boards";
+import { useColumnActions } from "@/composables/useColumnActions";
+import { COLUMN_CATEGORY_LABELS, COLUMN_MAX_NAME, type Board, type Column, type ColumnCategory } from "@/services/boards";
 
 const props = defineProps<{ board: Board }>();
 const emit = defineEmits<{ changed: [board: Board] }>();
 
 const toast = useAppToast();
-const MAX_NAME = 50;
+const MAX_NAME = COLUMN_MAX_NAME;
 const categories = Object.entries(COLUMN_CATEGORY_LABELS) as [Exclude<ColumnCategory, "Backlog">, string][];
 
 const backlog = computed(() => props.board.columns.find((c) => c.category === "Backlog"));
@@ -39,34 +39,10 @@ watch(
   { immediate: true },
 );
 
-/**
- * One column request at a time, in order: each answer is the whole board, so an older answer
- * arriving last would undo a newer one. Errors (LAST_DONE_COLUMN, ...) become a toast.
- */
-const pending = ref(0);
-let queue: Promise<unknown> = Promise.resolve();
-function run(action: () => Promise<Board>): Promise<Board | undefined> {
-  pending.value++;
-  const result = queue.then(async () => {
-    try {
-      const board = await action();
-      emit("changed", board);
-      return board;
-    } catch (err) {
-      toast.error(toApiError(err).message);
-      return undefined;
-    } finally {
-      pending.value--;
-    }
-  });
-  queue = result;
-  return result;
-}
+const actions = useColumnActions(() => props.board, (board) => emit("changed", board));
+const pending = actions.pending;
 
 const nameError = (id: string) => (drafts[id]?.trim() ? null : "Enter a name.");
-
-/** The column as the latest answer has it: queued actions run later than the click that made them. */
-const current = (id: string) => props.board.columns.find((c) => c.id === id);
 
 async function rename(column: Column) {
   const sent = drafts[column.id]?.trim() ?? "";
@@ -75,10 +51,7 @@ async function rename(column: Column) {
     return;
   }
   if (sent === column.name) return;
-  const board = await run(async () => {
-    const latest = current(column.id) ?? column;
-    return columnService.update(props.board.id, column.id, sent, latest.category);
-  });
+  const board = await actions.rename(column, sent);
   const saved = board?.columns.find((c) => c.id === column.id);
   // Keep whatever was typed while the request was on its way.
   if (saved && drafts[column.id]?.trim() === sent) drafts[column.id] = saved.name;
@@ -88,22 +61,12 @@ async function rename(column: Column) {
 async function recategorise(column: Column, value: unknown) {
   const category = value as ColumnCategory;
   if (category === column.category) return;
-  const board = await run(async () => {
-    const latest = current(column.id) ?? column;
-    return columnService.update(props.board.id, column.id, latest.name, category);
-  });
+  const board = await actions.recategorise(column, category);
   if (board) toast.success(`${column.name} is now ${COLUMN_CATEGORY_LABELS[category as keyof typeof COLUMN_CATEGORY_LABELS]}`);
 }
 
 function move(columnId: string, direction: -1 | 1) {
-  void run(async () => {
-    // Worked out when the request goes, from the latest order: earlier clicks may have moved things.
-    const list = columns.value;
-    const index = list.findIndex((c) => c.id === columnId);
-    if (index < 0 || (direction === -1 && index === 0) || (direction === 1 && index === list.length - 1)) return props.board;
-    const afterId = direction === -1 ? (list[index - 2]?.id ?? null) : list[index + 1]!.id;
-    return columnService.move(props.board.id, columnId, afterId);
-  });
+  void actions.moveBy(columnId, direction);
 }
 
 /** Kept apart from the open flag: AlertDialogAction closes the dialog before its click handler runs. */
@@ -117,7 +80,7 @@ async function remove() {
   const column = deleteTarget.value;
   confirmDeleteOpen.value = false;
   if (!column) return;
-  const board = await run(() => columnService.remove(props.board.id, column.id));
+  const board = await actions.remove(column.id);
   if (board) {
     delete drafts[column.id];
     toast.success(`${column.name} deleted`);
@@ -132,7 +95,7 @@ async function add() {
   newTouched.value = true;
   const name = newName.value.trim();
   if (!name) return;
-  const board = await run(() => columnService.add(props.board.id, name, newCategory.value));
+  const board = await actions.add(name, newCategory.value);
   if (board) {
     newName.value = "";
     newTouched.value = false;

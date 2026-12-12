@@ -91,6 +91,9 @@ export const columnService = {
   },
 };
 
+/** The server's limit on a column name. */
+export const COLUMN_MAX_NAME = 50;
+
 export const COLUMN_CATEGORY_LABELS: Record<Exclude<ColumnCategory, "Backlog">, string> = {
   Unstarted: "To do",
   Started: "In progress",
