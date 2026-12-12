@@ -26,7 +26,10 @@ vi.mock("@/services/comments", async (orig) => ({
 const success = vi.fn();
 const successWithUndo = vi.fn();
 const error = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, successWithUndo, error }) }));
+const info = vi.fn();
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, successWithUndo, error, info }) }));
+const copyText = vi.fn();
+vi.mock("@/lib/ticketLink", async (orig) => ({ ...(await orig<typeof import("@/lib/ticketLink")>()), copyText: (t: string) => copyText(t) }));
 
 const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"]): Board => ({
   id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
@@ -821,5 +824,34 @@ describe("TicketPanel", () => {
       expect(ticketService.get).not.toHaveBeenCalled();
       wrapper.unmount();
     });
+  });
+});
+
+describe("TicketPanel: copy link (#93)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket());
+  });
+
+  it("copies the ticket's full address and confirms", async () => {
+    copyText.mockResolvedValue(true);
+    const wrapper = await mountPanel();
+    inBody("[data-testid=copy-link]")!.click();
+    await flushPromises();
+
+    expect(copyText).toHaveBeenCalledWith(`${window.location.origin}/b/SOC/SOC-012`);
+    expect(success).toHaveBeenCalledWith("Link to SOC-012 copied");
+    wrapper.unmount();
+  });
+
+  it("shows the address to copy by hand when the browser won't copy", async () => {
+    copyText.mockResolvedValue(false);
+    const wrapper = await mountPanel(board(["BoardView"])); // read-only people can share links too
+    inBody("[data-testid=copy-link]")!.click();
+    await flushPromises();
+
+    expect(info).toHaveBeenCalledWith("Copy this link", `${window.location.origin}/b/SOC/SOC-012`);
+    wrapper.unmount();
   });
 });
