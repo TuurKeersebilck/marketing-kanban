@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
@@ -39,13 +39,19 @@ const emit = defineEmits<{
  * The `@` picker (#94). Drawn inside this component, not in a popover on the body: the ticket panel is a
  * modal, and its focus trap and outside-click handling would fight anything outside it.
  */
-type Suggest = { open: boolean; items: UserRef[]; index: number; left: number; top: number; pick: ((u: UserRef) => void) | null };
-const suggest = reactive<Suggest>({ open: false, items: [], index: 0, left: 0, top: 0, pick: null });
+type Suggest = { open: boolean; query: string; items: UserRef[]; index: number; left: number; top: number; pick: ((u: UserRef) => void) | null };
+const suggest = reactive<Suggest>({ open: false, query: "", items: [], index: 0, left: 0, top: 0, pick: null });
+/**
+ * Names have spaces ("Bea Peeters"), so the query may too. Once nobody matches and a space was typed,
+ * it's just a sentence after an "@": the list hides (the next "@" starts a new one).
+ */
+const listShown = computed(() => suggest.open && props.people.length > 0 && (suggest.items.length > 0 || !/\s/.test(suggest.query)));
 const root = ref<HTMLElement | null>(null);
 const MAX_SUGGESTIONS = 8;
 
 function showSuggest(p: SuggestionProps<UserRef, { id: string; label: string }>) {
   suggest.items = p.items;
+  suggest.query = p.query;
   suggest.index = Math.min(suggest.index, Math.max(p.items.length - 1, 0));
   suggest.pick = (u) => p.command({ id: u.id, label: u.displayName });
   const rect = p.clientRect?.();
@@ -57,7 +63,7 @@ function showSuggest(p: SuggestionProps<UserRef, { id: string; label: string }>)
   suggest.open = true;
 }
 function suggestKey({ event }: SuggestionKeyDownProps) {
-  if (!suggest.open) return false;
+  if (!listShown.value) return false;
   if (event.key === "Escape") {
     suggest.open = false;
     return true;
@@ -108,8 +114,9 @@ const editor = useEditor({
     BoardMention.configure({
       suggestion: {
         char: "@",
+        allowSpaces: true,
         items: ({ query }) => {
-          const q = query.toLowerCase();
+          const q = query.trim().toLowerCase();
           return props.people.filter((u) => u.displayName.toLowerCase().includes(q)).slice(0, MAX_SUGGESTIONS);
         },
         render: () => ({
@@ -134,7 +141,11 @@ const editor = useEditor({
         emit("submit");
         return true;
       }
-      if (event.key === "Escape" && suggest.open) return false; // the picker closes first
+      if (event.key === "Escape" && listShown.value) {
+        // The picker closes first (the suggestion plugin handles it); not on to the panel, which would close.
+        event.stopPropagation();
+        return false;
+      }
       if (event.key === "Escape" && (props.cancellable || !editor.value?.isEmpty)) {
         // Not on to the panel, which closes on Esc and would take the typed text with it.
         event.stopPropagation();
@@ -196,7 +207,7 @@ const actions: Action[] = [
   <div ref="root" class="relative rounded-md border focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
     <EditorContent :editor="editor" />
     <ul
-      v-if="suggest.open && people.length"
+      v-if="listShown"
       class="absolute z-50 w-56 overflow-hidden rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
       :style="{ left: `${suggest.left}px`, top: `${suggest.top}px` }"
       role="listbox"

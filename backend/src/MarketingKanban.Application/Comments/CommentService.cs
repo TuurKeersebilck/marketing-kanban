@@ -141,18 +141,21 @@ public sealed class CommentService(
         return resolved;
     }
 
-    /// <summary>"mentioned you" for everyone mentioned whom this comment hasn't notified yet; returns who was mentioned now.</summary>
+    /// <summary>
+    /// "mentioned you" for everyone mentioned whom this comment hasn't notified yet. Returns who got it: they
+    /// don't also get "commented". Someone who switched mentions off isn't in it, so a watcher still gets that.
+    /// </summary>
     private async Task<IReadOnlyList<Guid>> NotifyMentionsAsync(Comment comment, CancellationToken ct)
     {
         var fresh = sanitizer.MentionIds(comment.Body).Except(comment.NotifiedMentions).ToList();
         if (fresh.Count == 0)
             return [];
-        await notifier.QueueToAsync(comment.TicketId, NotificationEvent.Mentioned,
+        var queued = await notifier.QueueToAsync(comment.TicketId, NotificationEvent.Mentioned,
             $"mentioned you: “{TicketNotifier.Excerpt(comment.Body)}”", fresh, ct);
         // Everyone mentioned counts as notified, also those who switched it off: turning it on later
         // doesn't send old mentions. A new list, so EF sees the change.
         comment.NotifiedMentions = [.. comment.NotifiedMentions, .. fresh];
-        return fresh;
+        return queued;
     }
 
     private sealed record Rights(Guid UserId, bool DeleteAny, bool Comment);

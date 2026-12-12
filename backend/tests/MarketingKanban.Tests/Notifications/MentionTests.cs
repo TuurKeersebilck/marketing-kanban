@@ -177,6 +177,40 @@ public class MentionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_watcher_who_switched_mentions_off_still_gets_the_comment()
+    {
+        await SetUpAsync();
+        await using (var db = NewContext())
+        {
+            db.Set<UserNotificationPreference>().Add(new UserNotificationPreference
+            {
+                UserId = _watcher.Id, Event = NotificationEvent.Mentioned, Enabled = false,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await Comment($"<p>{Mention(_watcher)} please check</p>");
+
+        Assert.Empty(Pending(NotificationEvent.Mentioned));
+        Assert.Equal([_watcher.Id], Pending(NotificationEvent.Commented).Select(p => p.RecipientId));
+        await Digest();
+        Assert.Contains("author commented:", Assert.Single(MailsTo(_watcher)).TextBody);
+    }
+
+    [Fact]
+    public async Task A_mention_and_an_assignment_in_one_email_say_both_in_the_footer()
+    {
+        await SetUpAsync();
+        await As(_author).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/assignees", new { userId = _carol.Id });
+        await As(_carol).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/watchers/{_carol.Id}"); // assignees watch automatically
+        await Comment($"<p>{Mention(_carol)}</p>");
+
+        await Digest();
+
+        Assert.Contains("You get this because you were mentioned on and assigned to SOC-001", Assert.Single(MailsTo(_carol)).TextBody);
+    }
+
+    [Fact]
     public async Task Someone_removed_from_the_board_before_the_digest_gets_nothing()
     {
         await SetUpAsync();

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import type { Editor } from "@tiptap/vue-3";
 import CommentEditor from "@/components/tickets/CommentEditor.vue";
@@ -65,6 +65,36 @@ describe("CommentEditor mentions (#94)", () => {
     editor.commands.insertContent(" thanks");
     await flushPromises();
     expect(lastHtml(wrapper)).toContain('data-id="11111111-1111-1111-1111-111111111111" data-label="Bea Peeters"');
+    wrapper.unmount();
+  });
+
+  it("finds people by full name, and hides when what follows the @ is just a sentence", async () => {
+    const { wrapper, editor, dom } = await mountEditor();
+    editor.commands.focus();
+    editor.commands.insertContent("@Bea P");
+    await flushPromises();
+    expect(wrapper.findAll("[role=option]").map((o) => o.text())).toEqual(["Bea Peeters"]);
+
+    editor.commands.insertContent("lease check");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=mention-list]").exists()).toBe(false);
+    key(dom, "Enter"); // a normal Enter again, no mention
+    await flushPromises();
+    expect(lastHtml(wrapper)).not.toContain("data-type=\"mention\"");
+    wrapper.unmount();
+  });
+
+  it("Esc on an open list doesn't reach the panel around it", async () => {
+    const { wrapper, editor, dom } = await mountEditor();
+    const outside = vi.fn();
+    document.body.addEventListener("keydown", outside);
+    editor.commands.focus();
+    editor.commands.insertContent("@a");
+    await flushPromises();
+    key(dom, "Escape");
+    await flushPromises();
+    expect(outside).not.toHaveBeenCalled();
+    document.body.removeEventListener("keydown", outside);
     wrapper.unmount();
   });
 
