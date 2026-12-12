@@ -1,6 +1,6 @@
-# Production and local: `docker compose up -d --build` builds locally; on the server
-# `docker compose pull && docker compose up -d` uses the GHCR images.
-# Settings come from .env next to this file (see .env.example).
+# Production: the server needs only this file and .env (see .env.example), no source code.
+# Update with `docker compose pull && docker compose up -d` (GHCR images, :latest = last green main).
+# Locally, docker-compose.override.yml (loaded automatically) adds the builds: `docker compose up -d --build`.
 name: marketing-kanban
 
 x-defaults: &defaults
@@ -35,7 +35,6 @@ services:
   backend:
     <<: *defaults
     image: ghcr.io/tuurkeersebilck/marketing-kanban-backend:latest
-    build: ./backend
     depends_on:
       db:
         condition: service_healthy
@@ -55,7 +54,6 @@ services:
   frontend:
     <<: *defaults
     image: ghcr.io/tuurkeersebilck/marketing-kanban-frontend:latest
-    build: ./frontend
     depends_on:
       - backend
     ports:

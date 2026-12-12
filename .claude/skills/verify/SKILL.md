@@ -63,14 +63,15 @@ printf 'POSTGRES_PASSWORD=%s\nFRONTEND_PORT=18091\n' "$(openssl rand -hex 16)" >
 # --env-file only fills ${...} in the compose file; the backend reads its settings from the repo's
 # .env (env_file), which may not exist. It refuses to start without APP_URL, so pass them here.
 printf 'services:\n  backend:\n    environment:\n      APP_URL: http://localhost:18091\n      ADMIN_EMAIL: ann@example.test\n      ADMIN_PASSWORD: verify-pass-123\n      ADMIN_NAME: Ann\n' > $O
-docker compose -p mk-verify --env-file $E -f docker-compose.yml -f $O up -d --build
+# Name the override too: with -f, compose no longer loads docker-compose.override.yml (the builds) by itself.
+docker compose -p mk-verify --env-file $E -f docker-compose.yml -f docker-compose.override.yml -f $O up -d --build
 curl -sI http://127.0.0.1:18091/ ; curl -s http://127.0.0.1:18091/api/health
 ```
 
 Always clean up, also when a step failed (the env file holds a generated password):
 
 ```bash
-docker compose -p mk-verify --env-file $E -f docker-compose.yml -f $O down -v; rm -f $E $O
+docker compose -p mk-verify --env-file $E -f docker-compose.yml -f docker-compose.override.yml -f $O down -v; rm -f $E $O
 ```
 
 - Check security headers on `/`, `/assets/*` and `/api/*` (nginx drops inherited headers per location)

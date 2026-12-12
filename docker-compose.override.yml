@@ -1,0 +1,9 @@
+# Local builds, loaded automatically next to docker-compose.yml. Not copied to the server, which
+# only pulls the published images. Keep it to build: entries only: the verify skill loads it too,
+# so anything else here (ports, environment) would change what gets verified.
+services:
+  backend:
+    build: ./backend
+
+  frontend:
+    build: ./frontend
