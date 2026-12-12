@@ -1,0 +1,4 @@
+# A private workspace: only people with the address use it. Every crawler, search engines and
+# AI crawlers alike, is asked to stay out. Responses also carry X-Robots-Tag: noindex.
+User-agent: *
+Disallow: /
