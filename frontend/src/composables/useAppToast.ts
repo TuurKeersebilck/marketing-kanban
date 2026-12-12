@@ -9,5 +9,7 @@ export function useAppToast() {
       toast.success(message, { duration: 15_000, action: { label: "Undo", onClick: onUndo } }),
     error: (message: string, description?: string) => toast.error(message, { description, duration: 6000 }),
     info: (message: string, description?: string) => toast.info(message, { description }),
+    /** Info to act on, such as an address to copy by hand: stays until closed. */
+    infoLong: (message: string, description?: string) => toast.info(message, { description, duration: Infinity, closeButton: true }),
   };
 }

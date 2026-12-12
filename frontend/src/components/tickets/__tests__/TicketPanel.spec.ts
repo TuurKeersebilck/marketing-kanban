@@ -27,7 +27,7 @@ const success = vi.fn();
 const successWithUndo = vi.fn();
 const error = vi.fn();
 const info = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, successWithUndo, error, info }) }));
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, successWithUndo, error, infoLong: info }) }));
 const copyText = vi.fn();
 vi.mock("@/lib/ticketLink", async (orig) => ({ ...(await orig<typeof import("@/lib/ticketLink")>()), copyText: (t: string) => copyText(t) }));
 

@@ -724,9 +724,9 @@ const created = computed(() =>
 async function copyLink() {
   const t = ticket.value;
   if (!t) return;
-  const url = ticketUrl(props.board.prefix, t.key);
+  const url = ticketUrl(props.board.prefix, t.number);
   if (await copyText(url)) toast.success(`Link to ${t.key} copied`);
-  else toast.info("Copy this link", url);
+  else toast.infoLong("Copy this link", url);
 }
 </script>
 
