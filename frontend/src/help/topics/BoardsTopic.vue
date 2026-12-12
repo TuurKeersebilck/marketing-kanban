@@ -3,7 +3,7 @@ import HelpLink from "../HelpLink.vue";
 </script>
 
 <template>
-  <p>A <strong>board</strong> holds the work of one team or stream, for example "Social" or "Website". The sidebar lists the boards you are on; Workspace Admins see every board.</p>
+  <p>A <strong>board</strong> holds the work of one team or stream, for example "Social" or "Website". The sidebar lists the boards you are on; Workspace Admins see every board. <RouterLink to="/">Home</RouterLink> shows the same boards with how many tickets are open, done and in the backlog, and links to the ones assigned to you and the overdue ones.</p>
 
   <h3>Ticket keys and the prefix</h3>
   <p>Every board has a short prefix of 2 to 6 letters, such as <code>SOC</code>. Its tickets are numbered from 1 and get keys like <code>SOC-001</code>, <code>SOC-012</code> or <code>SOC-1000</code>. A number is never used twice on a board, not even after a ticket is deleted, so a key you shared always means the same ticket.</p>
