@@ -13,7 +13,7 @@ docker compose up -d --build
 
 The app is served on `http://127.0.0.1:${FRONTEND_PORT}`. Put the host's reverse proxy (nginx, Caddy) in front of that port for the public domain.
 
-On a server, copy only `docker-compose.yml` and a filled-in `.env`: the builds live in `docker-compose.override.yml`, which stays behind, and the server runs the published images. Every merge into `main` with green tests publishes a new `:latest`; update with:
+On a server, copy only `docker-compose.yml` and a filled-in `.env`: the builds live in `docker-compose.override.yml`, which stays behind, and the server runs the published images. Every merge into `main` with green tests publishes a new `:latest`; update the server (only there: in a checkout the override is loaded too, and this would replace your local build with the published one) with:
 
 ```bash
 docker compose pull && docker compose up -d   # database migrations run when the backend starts
