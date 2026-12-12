@@ -37,6 +37,7 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory } from "@/services/boards";
 import { useColumnActions } from "@/composables/useColumnActions";
+import { useColumnDropZones } from "@/composables/useColumnDropZones";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -177,6 +178,8 @@ watch(() => board.value?.id, () => {
  */
 const lists = ref<Record<string, Ticket[]>>({});
 const dragging = ref(false);
+// The whole column under the pointer takes the card, not only its list of cards.
+useColumnDropZones(dragging);
 const movesInFlight = ref(0);
 
 /** Lists are keyed by lane and column (lib/lanes). */
@@ -931,6 +934,7 @@ async function onRestore() {
             class="flex max-h-full w-72 shrink-0 snap-start flex-col rounded-xl bg-muted/50 p-3 max-sm:w-[calc(100vw-4rem)]"
             :data-column-id="column.id"
             :data-testid="`column-${column.name}`"
+            data-drop-zone
           >
             <BoardColumnHeader
               :class="['mb-2', canManageColumns && 'column-drag-handle cursor-grab active:cursor-grabbing']"
@@ -1004,7 +1008,7 @@ async function onRestore() {
               <span v-if="lane.isDisabled" class="text-xs text-muted-foreground">(disabled)</span>
             </h4>
             <div class="flex gap-3">
-              <div v-for="column in boardColumns" :key="column.id" class="w-72 shrink-0 rounded-xl bg-muted/50 p-2">
+              <div v-for="column in boardColumns" :key="column.id" class="w-72 shrink-0 rounded-xl bg-muted/50 p-2" data-drop-zone>
                 <TicketColumnList
                   v-if="lists[listKey(lane.id, column.id)]"
                   v-model="lists[listKey(lane.id, column.id)]!"

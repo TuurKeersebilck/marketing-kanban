@@ -5,7 +5,7 @@
 
   <h3>Drag-and-drop</h3>
   <ul>
-    <li>Drag a card to another column to change its status, or within a column to change its order.</li>
+    <li>Drag a card to another column to change its status, or within a column to change its order. The card goes to the column under the pointer, anywhere in it: over the cards, the header or the empty space below.</li>
     <li>The card lands at once. If the move isn't allowed (someone deleted the ticket meanwhile, for example), it jumps back and you get a message.</li>
     <li>Grouped by assignee, dragging a card to another person's lane reassigns it. That only works for a ticket with one assignee; for several, change the assignees in the ticket.</li>
     <li>With filters on, a dropped card goes between the cards you can see; hidden tickets keep their place.</li>

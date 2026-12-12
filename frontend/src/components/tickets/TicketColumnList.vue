@@ -32,7 +32,7 @@ const emit = defineEmits<{
     v-model="tickets"
     tag="ol"
     group="tickets"
-    class="flex min-h-10 flex-col gap-2"
+    class="flex min-h-10 flex-col"
     :data-column-id="columnId"
     :data-lane-id="laneId"
     :disabled="!canMove"
@@ -46,7 +46,8 @@ const emit = defineEmits<{
     @start="emit('start')"
     @end="(e: SortableEvent) => emit('end', e)"
   >
-    <li v-for="ticket in tickets" :key="ticket.id" :data-ticket-id="ticket.id">
+    <!-- Spacing as padding, not a gap: a card between two others must not have a dead strip around it. -->
+    <li v-for="ticket in tickets" :key="ticket.id" class="pb-2 last:pb-0" :data-ticket-id="ticket.id">
       <TicketCard
         :ticket="ticket"
         :done="done"
