@@ -11,7 +11,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - MIT license, like TimeManagement; the repository is public since 2026-12-12
 
 ### Fixed
-- `.env.example` warns that Docker Compose rewrites values containing `$` or ` #` (a password with `$` silently became a different one), and to use single quotes
+- `.env.example` warns that Docker Compose rewrites values containing `$` (also in double quotes) or an unquoted ` #`, so a password with `$` silently became a different one; single quotes keep a value exactly
 
 ## 0.2.0 (2026-12-12)
 
