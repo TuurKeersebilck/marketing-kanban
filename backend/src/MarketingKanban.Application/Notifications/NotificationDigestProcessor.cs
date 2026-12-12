@@ -98,13 +98,14 @@ public sealed class NotificationDigestProcessor(
             .SingleAsync(ct);
 
         // Checked again now, not only when queued: someone who unwatched or switched an event off in the
-        // last five minutes doesn't get it. "Assigned you" doesn't need watching.
+        // last five minutes doesn't get it. "Assigned you" and "mentioned you" don't need watching.
         var watching = await db.TicketWatchers.AnyAsync(w => w.TicketId == ticketId && w.UserId == recipientId, ct);
         var wanted = new HashSet<NotificationEvent>();
         foreach (var e in rows.Select(r => r.Event).Distinct())
             if ((await preferences.WhoWantsAsync([recipientId], e, ct)).Contains(recipientId))
                 wanted.Add(e);
-        var send = rows.Where(r => wanted.Contains(r.Event) && (watching || r.Event == NotificationEvent.Assigned)).ToList();
+        var send = rows.Where(r => wanted.Contains(r.Event)
+            && (watching || r.Event is NotificationEvent.Assigned or NotificationEvent.Mentioned)).ToList();
 
         var sent = false;
         string? skipped = recipient.IsDisabled ? "disabled" : !recipient.CanSee ? "no longer sees the board"
@@ -119,7 +120,7 @@ public sealed class NotificationDigestProcessor(
             var content = EmailTemplate.Render(await branding.GetAsync(ct), $"{key} {ticket.Title}",
                 [send.Count == 1 ? $"An update to {key} {ticket.Title}:" : $"{send.Count} updates to {key} {ticket.Title}:", .. lines],
                 new EmailAction($"Open {key}", links.Absolute($"/b/{ticket.Prefix}/{key}")),
-                $"You get this because you {(watching ? "watch" : "were assigned to")} {key}. Choose which emails you get in Settings, Notifications.");
+                $"You get this because you {(watching ? "watch" : send.All(r => r.Event == NotificationEvent.Mentioned) ? "were mentioned on" : "were assigned to")} {key}. Choose which emails you get in Settings, Notifications.");
             // Named by the group's first row: a retry of this pass (the delete below failed) can't send it twice.
             sent = await outbox.EnqueueAsync($"notify:{recipientId}:{rows[0].Id}", email, content, ct);
             if (!sent)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { UserRef } from "@/services/tickets";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { ChevronDown, Loader2, Pencil, Trash2 } from "@lucide/vue";
 import {
@@ -31,6 +32,8 @@ const props = defineProps<{
   canComment: boolean;
   /** Changes whenever the ticket does (its version and update time): the changes list is read again. */
   revision: string;
+  /** Who a comment can @mention (#94): people who can be on the board. */
+  people?: UserRef[];
 }>();
 
 const toast = useAppToast();
@@ -189,7 +192,7 @@ async function remove() {
     <h3 class="text-sm text-muted-foreground">Activity</h3>
 
     <div v-if="canComment" class="space-y-1">
-      <CommentEditor :key="ticketId" ref="composer" @update:content="(html) => (draft = html)" @submit="post">
+      <CommentEditor :key="ticketId" ref="composer" :people="people" @update:content="(html) => (draft = html)" @submit="post">
         <span class="hidden text-xs text-muted-foreground sm:inline">Ctrl + Enter</span>
         <Button size="sm" :disabled="!draft || posting || tooLong(draft)" data-testid="comment-post" @click="post">
           <Loader2 v-if="posting" class="size-4 animate-spin" />
@@ -261,6 +264,7 @@ async function remove() {
           </div>
           <CommentEditor
             v-if="editing === entry.comment.id"
+            :people="people"
             :content="entry.comment.body"
             cancellable
             testid="comment-edit-editor"

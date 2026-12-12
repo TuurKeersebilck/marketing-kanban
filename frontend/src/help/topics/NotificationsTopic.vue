@@ -4,6 +4,7 @@
   <ul>
     <li>someone <strong>assigns you</strong> to a ticket;</li>
     <li>a ticket you watch <strong>moves to another column</strong>, gets a <strong>new due date</strong> or a <strong>new comment</strong>.</li>
+    <li>someone <strong>@mentions you</strong> in a comment, on any ticket of your boards.</li>
   </ul>
   <p>You are never told about your own changes. Changes to one ticket within five minutes come together in one email. Title and description edits, archiving and recurring tickets don't send emails.</p>
 

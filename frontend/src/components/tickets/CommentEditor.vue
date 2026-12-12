@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from "vue";
+import { nextTick, onBeforeUnmount, reactive, ref } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
+import Mention from "@tiptap/extension-mention";
+import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
+import type { UserRef } from "@/services/tickets";
 import { Bold, Code, Italic, Link as LinkIcon, List, ListOrdered, Unlink } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +20,10 @@ const props = withDefaults(defineProps<{
   testid?: string;
   /** Esc cancels (editing an existing comment). Otherwise Esc only leaves the editor when it has text, so the panel doesn't close on it. */
   cancellable?: boolean;
+  /** Who `@` offers (#94): people who can be on the board, as for assignees. None: no mentions. */
+  people?: UserRef[];
 }>(), {
+  people: () => [],
   content: "",
   placeholder: "Write a comment…",
   testid: "comment-editor",
@@ -28,6 +34,61 @@ const emit = defineEmits<{
   submit: [];
   cancel: [];
 }>();
+
+/**
+ * The `@` picker (#94). Drawn inside this component, not in a popover on the body: the ticket panel is a
+ * modal, and its focus trap and outside-click handling would fight anything outside it.
+ */
+type Suggest = { open: boolean; items: UserRef[]; index: number; left: number; top: number; pick: ((u: UserRef) => void) | null };
+const suggest = reactive<Suggest>({ open: false, items: [], index: 0, left: 0, top: 0, pick: null });
+const root = ref<HTMLElement | null>(null);
+const MAX_SUGGESTIONS = 8;
+
+function showSuggest(p: SuggestionProps<UserRef, { id: string; label: string }>) {
+  suggest.items = p.items;
+  suggest.index = Math.min(suggest.index, Math.max(p.items.length - 1, 0));
+  suggest.pick = (u) => p.command({ id: u.id, label: u.displayName });
+  const rect = p.clientRect?.();
+  const box = root.value?.getBoundingClientRect();
+  if (rect && box) {
+    suggest.left = Math.max(0, Math.min(rect.left - box.left, box.width - 224));
+    suggest.top = rect.bottom - box.top + 4;
+  }
+  suggest.open = true;
+}
+function suggestKey({ event }: SuggestionKeyDownProps) {
+  if (!suggest.open) return false;
+  if (event.key === "Escape") {
+    suggest.open = false;
+    return true;
+  }
+  if (!suggest.items.length) return false;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    suggest.index = (suggest.index + step + suggest.items.length) % suggest.items.length;
+    return true;
+  }
+  if ((event.key === "Enter" && !event.ctrlKey && !event.metaKey) || event.key === "Tab") {
+    const user = suggest.items[suggest.index];
+    if (user) suggest.pick?.(user);
+    return true;
+  }
+  return false;
+}
+
+/** Server-sent mentions carry no data-label: the name is the text after "@". */
+const BoardMention = Mention.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      label: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.getAttribute("data-label") ?? el.textContent?.replace(/^@/, "") ?? null,
+        renderHTML: (attrs: { label?: string | null }) => (attrs.label ? { "data-label": attrs.label } : {}),
+      },
+    };
+  },
+});
 
 const editor = useEditor({
   content: props.content,
@@ -44,6 +105,27 @@ const editor = useEditor({
       },
     }),
     Placeholder.configure({ placeholder: props.placeholder }),
+    BoardMention.configure({
+      suggestion: {
+        char: "@",
+        items: ({ query }) => {
+          const q = query.toLowerCase();
+          return props.people.filter((u) => u.displayName.toLowerCase().includes(q)).slice(0, MAX_SUGGESTIONS);
+        },
+        render: () => ({
+          onStart: (p) => {
+            suggest.index = 0;
+            showSuggest(p);
+          },
+          onUpdate: showSuggest,
+          onKeyDown: suggestKey,
+          onExit: () => {
+            suggest.open = false;
+            suggest.pick = null;
+          },
+        }),
+      },
+    }),
   ],
   editorProps: {
     attributes: { class: "rich-text min-h-16 px-3 py-2 outline-none", "data-testid": props.testid },
@@ -52,6 +134,7 @@ const editor = useEditor({
         emit("submit");
         return true;
       }
+      if (event.key === "Escape" && suggest.open) return false; // the picker closes first
       if (event.key === "Escape" && (props.cancellable || !editor.value?.isEmpty)) {
         // Not on to the panel, which closes on Esc and would take the typed text with it.
         event.stopPropagation();
@@ -110,8 +193,30 @@ const actions: Action[] = [
 </script>
 
 <template>
-  <div class="rounded-md border focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+  <div ref="root" class="relative rounded-md border focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
     <EditorContent :editor="editor" />
+    <ul
+      v-if="suggest.open && people.length"
+      class="absolute z-50 w-56 overflow-hidden rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+      :style="{ left: `${suggest.left}px`, top: `${suggest.top}px` }"
+      role="listbox"
+      aria-label="Mention someone"
+      data-testid="mention-list"
+    >
+      <li v-if="!suggest.items.length" class="px-2 py-1.5 text-muted-foreground">Nobody on this board by that name</li>
+      <li
+        v-for="(user, i) in suggest.items"
+        :key="user.id"
+        role="option"
+        :aria-selected="i === suggest.index"
+        :class="['cursor-default truncate rounded-sm px-2 py-1.5', i === suggest.index && 'bg-accent text-accent-foreground']"
+        :data-testid="`mention-option-${user.displayName}`"
+        @mousedown.prevent="suggest.pick?.(user)"
+        @mouseenter="suggest.index = i"
+      >
+        {{ user.displayName }}
+      </li>
+    </ul>
     <form v-if="linkOpen" class="flex items-center gap-2 border-t p-2" @submit.prevent="applyLink">
       <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.esc.prevent.stop="linkOpen = false" />
       <Button type="submit" size="sm">Apply</Button>

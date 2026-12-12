@@ -22,6 +22,8 @@ public enum NotificationEvent
     Overdue,
     /// <summary>Not an email of its own: the three reminders also for tickets you only watch. Off unless chosen.</summary>
     RemindersForWatched,
+    /// <summary>Someone mentioned you in a comment (#94). Needs no watching.</summary>
+    Mentioned,
 }
 
 /// <summary>A reminder that went out (#32): once per ticket, person, kind and due date. A new due date is a new key.</summary>

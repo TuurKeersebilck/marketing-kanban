@@ -107,6 +107,8 @@ public sealed class CommentConfiguration : IEntityTypeConfiguration<Comment>
     public void Configure(EntityTypeBuilder<Comment> builder)
     {
         builder.Property(c => c.Body).HasMaxLength(Comment.MaxBodyLength).IsRequired();
+        // uuid[]; existing comments notified nobody of a mention.
+        builder.Property(c => c.NotifiedMentions).HasDefaultValueSql("'{}'::uuid[]");
         // A ticket's comments, newest first.
         builder.HasIndex(c => new { c.TicketId, c.CreatedAt });
         // Kept on archive, removed with the ticket.

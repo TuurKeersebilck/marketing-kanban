@@ -953,6 +953,7 @@ async function copyLink() {
           />
 
           <TicketTimeline
+            :people="assignable ?? []"
             :board-id="ticket.boardId"
             :ticket-id="ticket.id"
             :can-comment="!ticket.isArchived && can('TicketComment')"
