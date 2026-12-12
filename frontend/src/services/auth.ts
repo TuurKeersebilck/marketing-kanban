@@ -31,4 +31,12 @@ export const authService = {
   async me(): Promise<Me> {
     return (await api.get<Me>("/auth/me")).data;
   },
+  /** Settings → Account: your own display name. Returns the updated profile. */
+  async updateMe(displayName: string): Promise<Me> {
+    return (await api.put<Me>("/auth/me", { displayName })).data;
+  },
+  /** Signs out every other session; this one stays signed in. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await api.post("/auth/change-password", { currentPassword, newPassword });
+  },
 };

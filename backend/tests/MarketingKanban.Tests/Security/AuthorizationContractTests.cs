@@ -32,6 +32,8 @@ public class AuthorizationContractTests
         // Idempotent: ends the session if there is one, so an expired cookie can still log out.
         ["POST /api/auth/logout"] = Anonymous,
         ["GET /api/auth/me"] = EndpointInventory.Authenticated,
+        ["PUT /api/auth/me"] = EndpointInventory.Authenticated,
+        ["POST /api/auth/change-password"] = EndpointInventory.Authenticated,
         // Forgotten password: always 202, never reveals whether the email exists. Rate-limited per IP.
         ["POST /api/auth/forgot-password"] = Anonymous,
         // Proof is the emailed one-hour token. Rate-limited per IP.

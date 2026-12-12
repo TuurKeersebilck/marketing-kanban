@@ -46,11 +46,11 @@ describe("auth guard", () => {
     expect(router.currentRoute.value.path).toBe("/settings/notifications");
   });
 
-  it("sends members from Settings to their notifications", async () => {
+  it("sends members from Settings to their account", async () => {
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
     await router.push("/settings");
-    expect(router.currentRoute.value.path).toBe("/settings/notifications");
+    expect(router.currentRoute.value.path).toBe("/settings/account");
   });
 
   it("keeps admins on Settings → General", async () => {

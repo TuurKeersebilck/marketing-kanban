@@ -1,0 +1,163 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { KeyRound, Loader2, UserRound } from "@lucide/vue";
+import SettingsTabs from "@/components/settings/SettingsTabs.vue";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useApiCall } from "@/composables/useApiCall";
+import { useAppToast } from "@/composables/useAppToast";
+import { authService } from "@/services/auth";
+import { useAuthStore } from "@/stores/auth";
+
+/** Settings → Account (business-rules#Users and roles, #87): your own name and password. */
+const auth = useAuthStore();
+const toast = useAppToast();
+
+// Name: saves itself on blur or Enter, like the other settings fields.
+const name = ref(auth.user?.displayName ?? "");
+const { execute: saveNameCall, loading: savingName, error: nameSaveError } = useApiCall((n: string) => authService.updateMe(n));
+const nameError = computed(() => {
+  if (!name.value.trim()) return "Enter your name.";
+  if (name.value.trim().length > 100) return "Use at most 100 characters.";
+  return nameSaveError.value?.fieldErrors.displayName?.[0] ?? null;
+});
+
+// A server error belongs to the name that was sent: editing clears it, or the field could never save again.
+watch(name, () => {
+  if (nameSaveError.value) nameSaveError.value = null;
+});
+
+let saveNameAgain = false;
+async function saveName() {
+  const sent = name.value.trim();
+  if (nameError.value || !auth.user || sent === auth.user.displayName) return;
+  if (savingName.value) {
+    saveNameAgain = true;
+    return;
+  }
+  const me = await saveNameCall(sent);
+  if (me) {
+    auth.user = me;
+    // Don't overwrite a name typed while this request was on its way.
+    if (name.value.trim() === sent) name.value = me.displayName;
+    toast.success("Name saved");
+  } else if (nameSaveError.value && !nameSaveError.value.fieldErrors.displayName) {
+    toast.error(nameSaveError.value.message);
+  }
+  if (saveNameAgain) {
+    saveNameAgain = false;
+    await saveName();
+  }
+}
+
+// Password: a form with a button, because it needs the current one and a confirmation.
+const current = ref("");
+const next = ref("");
+const confirm = ref("");
+const touched = ref(false);
+const { execute: changePasswordCall, loading: changing, error: passwordError } = useApiCall(
+  (c: string, n: string) => authService.changePassword(c, n),
+);
+const currentError = computed(() =>
+  (touched.value && !current.value ? "Enter your current password." : null) ?? passwordError.value?.fieldErrors.currentPassword?.[0] ?? null,
+);
+const nextError = computed(() =>
+  (touched.value && next.value.length < 10 ? "Use at least 10 characters." : null) ?? passwordError.value?.fieldErrors.newPassword?.[0] ?? null,
+);
+const confirmError = computed(() => (touched.value && confirm.value !== next.value ? "The passwords don't match." : null));
+const formError = computed(() =>
+  passwordError.value && !passwordError.value.fieldErrors.currentPassword && !passwordError.value.fieldErrors.newPassword
+    ? passwordError.value.message
+    : null,
+);
+
+async function changePassword() {
+  touched.value = true;
+  passwordError.value = null;
+  if (currentError.value || nextError.value || confirmError.value || changing.value) return;
+  await changePasswordCall(current.value, next.value);
+  if (passwordError.value) return;
+  current.value = next.value = confirm.value = "";
+  touched.value = false;
+  toast.success("Password changed. Other devices were signed out.");
+}
+</script>
+
+<template>
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6" data-testid="account">
+    <SettingsTabs />
+
+    <section class="rounded-xl border bg-card p-5" data-testid="account-profile">
+      <div class="mb-5 flex items-start gap-3">
+        <div class="rounded-md bg-muted p-2"><UserRound class="size-4" /></div>
+        <div>
+          <h2 class="font-medium">Profile</h2>
+          <p class="text-sm text-muted-foreground">Your name is shown on tickets, comments and in emails to others.</p>
+        </div>
+      </div>
+      <div class="flex flex-col gap-5">
+        <div class="flex flex-col gap-1.5">
+          <Label for="account-name">Name</Label>
+          <div class="flex items-center gap-2">
+            <Input
+              id="account-name"
+              v-model="name"
+              maxlength="100"
+              autocomplete="name"
+              class="sm:w-72"
+              :aria-invalid="!!nameError"
+              data-testid="account-name"
+              @blur="saveName"
+              @keydown.enter.prevent="saveName"
+            />
+            <Loader2 v-if="savingName" class="size-4 animate-spin text-muted-foreground" />
+          </div>
+          <p v-if="nameError" class="text-xs text-destructive">{{ nameError }}</p>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <Label for="account-email">Email</Label>
+          <Input id="account-email" :model-value="auth.user?.email" disabled class="sm:w-72" />
+          <p class="text-xs text-muted-foreground">You sign in with this address. It can't be changed in the app.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="rounded-xl border bg-card p-5" data-testid="account-password">
+      <div class="mb-5 flex items-start gap-3">
+        <div class="rounded-md bg-muted p-2"><KeyRound class="size-4" /></div>
+        <div>
+          <h2 class="font-medium">Password</h2>
+          <p class="text-sm text-muted-foreground">Changing it signs you out on every other device.</p>
+        </div>
+      </div>
+      <form class="flex flex-col gap-4 sm:w-72" novalidate @submit.prevent="changePassword">
+        <div v-if="formError" role="alert" class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {{ formError }}
+        </div>
+        <!-- For password managers: which account this form belongs to. -->
+        <input type="email" :value="auth.user?.email" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" readonly />
+        <div class="flex flex-col gap-1.5">
+          <Label for="account-current">Current password</Label>
+          <Input id="account-current" v-model="current" type="password" autocomplete="current-password" :aria-invalid="!!currentError" data-testid="account-current" />
+          <p v-if="currentError" class="text-xs text-destructive">{{ currentError }}</p>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <Label for="account-new">New password</Label>
+          <Input id="account-new" v-model="next" type="password" autocomplete="new-password" :aria-invalid="!!nextError" data-testid="account-new" />
+          <p v-if="nextError" class="text-xs text-destructive">{{ nextError }}</p>
+          <p v-else class="text-xs text-muted-foreground">At least 10 characters. A few words in a row work well.</p>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <Label for="account-confirm">Repeat new password</Label>
+          <Input id="account-confirm" v-model="confirm" type="password" autocomplete="new-password" :aria-invalid="!!confirmError" data-testid="account-confirm" />
+          <p v-if="confirmError" class="text-xs text-destructive">{{ confirmError }}</p>
+        </div>
+        <Button type="submit" class="self-start" :disabled="changing" data-testid="account-change-password">
+          <Loader2 v-if="changing" class="size-4 animate-spin" />
+          Change password
+        </Button>
+      </form>
+    </section>
+  </div>
+</template>

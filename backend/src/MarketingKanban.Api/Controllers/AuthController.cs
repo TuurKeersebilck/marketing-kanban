@@ -19,9 +19,15 @@ public sealed record ResetPasswordRequest(
     [Required, MaxLength(100)] string? Token,
     [Required, MaxLength(PasswordRules.MaxLength)] string? Password);
 
+public sealed record UpdateProfileRequest([Required, MaxLength(AccountService.MaxDisplayNameLength * 2)] string? DisplayName);
+
+public sealed record ChangePasswordRequest(
+    [Required, MaxLength(PasswordRules.MaxLength)] string? CurrentPassword,
+    [Required, MaxLength(PasswordRules.MaxLength)] string? NewPassword);
+
 /// <summary>Sign in and out. There is deliberately no registration endpoint: accounts come from invites.</summary>
 [Route("api/auth")]
-public sealed class AuthController(AuthService auth, PasswordResetService resets) : ApiControllerBase
+public sealed class AuthController(AuthService auth, PasswordResetService resets, AccountService account) : ApiControllerBase
 {
     [HttpPost("login")]
     [AllowAnonymous]
@@ -71,4 +77,23 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     [HttpGet("me")]
     [Authorize]
     public async Task<ActionResult<MeDto>> Me(CancellationToken ct) => await auth.GetMeAsync(ct);
+
+    /// <summary>Settings → Account (#87): the caller's own display name.</summary>
+    [HttpPut("me")]
+    [Authorize]
+    public async Task<ActionResult<MeDto>> UpdateMe(UpdateProfileRequest request, CancellationToken ct)
+    {
+        await account.UpdateProfileAsync(request.DisplayName!, ct);
+        return await auth.GetMeAsync(ct);
+    }
+
+    /// <summary>Settings → Account (#87): needs the current password; every other session is signed out.</summary>
+    [HttpPost("change-password")]
+    [Authorize]
+    [EnableRateLimiting(LoginRateLimit.Policy)]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
+    {
+        await account.ChangePasswordAsync(request.CurrentPassword!, request.NewPassword!, AuthCookie.SessionId(User), ct);
+        return NoContent();
+    }
 }
