@@ -130,7 +130,8 @@ function matchWeight(word: string, term: string, synonyms: Set<string>): number 
   if (word === term) return 1;
   if (synonyms.has(word)) return 0.8;
   const [short, long] = word.length < term.length ? [word, term] : [term, word];
-  return short.length >= 4 && long.startsWith(short) ? 0.6 : 0;
+  // At least five letters, so "use" or "time" doesn't match "user" or "timeline".
+  return short.length >= 5 && long.startsWith(short) ? 0.6 : 0;
 }
 
 interface Indexed {

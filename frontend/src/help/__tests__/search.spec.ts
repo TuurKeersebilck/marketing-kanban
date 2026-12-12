@@ -91,6 +91,20 @@ describe("help search (#125): questions over the real help pages", () => {
     expect(answers[0]!.passage.section.startsWith(expected), answers[0]!.passage.text).toBe(true);
   });
 
+  it("reads the pages' sources cleanly: only components it knows, no template syntax in the answers", async () => {
+    // A new component in a help page needs its text in passagesOf's expand list (like the role
+    // table), or its text can't be found; links only wrap words that are read as they are.
+    const known = new Set(["RouterLink", "HelpLink", "RolesTable"]);
+    for (const t of HELP_TOPICS) {
+      const template = (await HELP_SOURCES[t.slug]()).default.split("<template>")[1]!;
+      for (const [, name] of template.matchAll(/<([A-Z][A-Za-z]+)/g)) expect(known, `${t.slug}: <${name}>`).toContain(name);
+      expect(template, t.slug).not.toMatch(/\{\{|\sv-(if|for|show)=/);
+    }
+    for (const a of search.ask("ticket board column label comment file email role", 200)) {
+      expect(a.passage.text).not.toMatch(/[<>{}]|\bv-\w+=/);
+    }
+  });
+
   it("gives every heading on a page its own anchor, so a link can't land on the wrong section", async () => {
     for (const t of HELP_TOPICS) {
       const source = (await HELP_SOURCES[t.slug]()).default;

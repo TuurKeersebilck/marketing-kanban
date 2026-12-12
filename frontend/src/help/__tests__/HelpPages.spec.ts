@@ -4,7 +4,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App.vue";
 import { routes } from "@/router";
-import { HELP_TOPICS } from "@/help/topics";
+import { HELP_PAGES, HELP_SOURCES, HELP_TOPICS } from "@/help/topics";
 import roles from "@/help/roles.json";
 
 // The bell (#95) in the layout loads the inbox and opens the live connection: neither exists here.
@@ -158,12 +158,63 @@ describe("in-app help (#65)", () => {
       expect(errors).toEqual([]);
     });
 
+    it("Enter right after typing opens the answer to what was typed, not to the text before", async () => {
+      await open("/help");
+      await ask("archive");
+      await wrapper!.find("[data-testid=help-ask-input]").setValue("change my password");
+      await wrapper!.find("[data-testid=help-ask-input]").trigger("keydown", { key: "Enter" });
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+    });
+
+    it("an answer on the address already open clears the box, so the page shows", async () => {
+      await open("/help/roles#your-account");
+      await ask("change my password");
+      await wrapper!.find("[data-testid=help-answer]").trigger("click");
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+      expect(wrapper!.find("[data-testid=help-ask-results]").exists()).toBe(false);
+    });
+
+    it("says so when the help pages can't be loaded, and tries again on the next question", async () => {
+      const original = HELP_SOURCES.boards;
+      HELP_SOURCES.boards = () => Promise.reject(new Error("offline"));
+      try {
+        await open("/help");
+        await ask("archive");
+        expect(wrapper!.find("[data-testid=help-ask-failed]").exists()).toBe(true);
+      } finally {
+        HELP_SOURCES.boards = original;
+      }
+      await ask("archive a ticket");
+      expect(wrapper!.find("[data-testid=help-ask-failed]").exists()).toBe(false);
+      expect(wrapper!.findAll("[data-testid=help-answer]").length).toBeGreaterThan(0);
+    });
+
     it("says so when nothing matches", async () => {
       await open("/help");
       await ask("xyzzy");
       expect(wrapper!.find("[data-testid=help-ask-none]").exists()).toBe(true);
       expect(wrapper!.findAll("[data-testid=help-answer]")).toHaveLength(0);
     });
+  });
+
+  it("shows an error with Try again when a page can't be loaded, not the last page's text", async () => {
+    const original = HELP_PAGES.archive;
+    HELP_PAGES.archive = () => Promise.reject(new Error("offline"));
+    try {
+      await open("/help/boards");
+      await router.push("/help/archive");
+      await settle();
+      expect(helpTitle()).toBe("Archive or delete");
+      expect(wrapper!.find("[data-testid=error-state]").exists()).toBe(true);
+      expect(wrapper!.find("article").exists()).toBe(false);
+    } finally {
+      HELP_PAGES.archive = original;
+    }
+    await wrapper!.find("[data-testid=error-state] button").trigger("click");
+    await settle();
+    expect(wrapper!.find("article").text()).toContain("Auto-archive");
   });
 
   it("says so for a topic that doesn't exist", async () => {

@@ -20,12 +20,20 @@ const debounced = refDebounced(question, 150);
 const search = shallowRef<ReturnType<typeof createHelpSearch> | null>(null);
 let loading: Promise<void> | null = null;
 
+const emit = defineEmits<{ samePage: [] }>();
+const failed = ref(false);
+
 function load() {
+  failed.value = false;
   loading ??= Promise.all(
     HELP_TOPICS.map(async (t) => passagesOf(t.slug, t.title, (await HELP_SOURCES[t.slug]()).default, { rolestable: roleSentences })),
-  ).then((pages) => {
-    search.value = createHelpSearch(pages.flat());
-  });
+  ).then(
+    (pages) => void (search.value = createHelpSearch(pages.flat())),
+    () => {
+      loading = null; // the next keystroke tries again
+      failed.value = true;
+    },
+  );
   return loading;
 }
 
@@ -42,9 +50,20 @@ watch(
 const linkTo = (p: HelpPassage) => ({ path: `/help/${p.topic}`, hash: p.anchor ? `#${p.anchor}` : "" });
 const where = (p: HelpPassage) => (p.heading ? `${p.topicTitle} › ${p.heading}` : p.topicTitle);
 
-function openFirst() {
-  const first = answers.value[0];
-  if (first) void router.push(linkTo(first.passage));
+/** An answer on the address already open: the router does nothing, so the page scrolls itself. */
+function onSamePage(p: HelpPassage): boolean {
+  if (router.resolve(linkTo(p)).fullPath !== route.fullPath) return false;
+  question.value = "";
+  emit("samePage");
+  return true;
+}
+
+/** Enter: the first answer to what is in the box now, not to the debounced text shown. */
+async function openFirst(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  await load();
+  const first = search.value?.ask(question.value.trim())[0];
+  if (first && !onSamePage(first.passage)) void router.push(linkTo(first.passage));
 }
 </script>
 
@@ -63,7 +82,7 @@ function openFirst() {
         class="h-10 pr-9 pl-9 [&::-webkit-search-cancel-button]:hidden"
         aria-describedby="help-ask-hint"
         data-testid="help-ask-input"
-        @keydown.enter.prevent="openFirst"
+        @keydown.enter.prevent="openFirst($event)"
         @keydown.esc="question = ''"
       />
       <button
@@ -78,30 +97,37 @@ function openFirst() {
     </div>
     <p id="help-ask-hint" class="mt-1.5 text-xs text-muted-foreground">Searches these help pages for the parts that answer it.</p>
 
-    <div v-if="asked && search" class="mt-3" aria-live="polite" data-testid="help-ask-results">
-      <ul v-if="answers.length" class="space-y-2">
-        <li v-for="a in answers" :key="a.passage.section + a.passage.text">
-          <RouterLink
-            :to="linkTo(a.passage)"
-            class="group block rounded-lg border p-3 transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-            data-testid="help-answer"
-          >
-            <span class="mb-1 block text-xs font-medium text-muted-foreground">{{ where(a.passage) }}</span>
-            <span class="block text-sm">
-              <template v-for="(part, i) in a.parts" :key="i">
-                <mark v-if="part.hit" class="rounded-sm bg-primary/15 px-0.5 text-foreground">{{ part.text }}</mark>
-                <template v-else>{{ part.text }}</template>
-              </template>
-            </span>
-            <span class="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary">
-              Read more <ArrowRight class="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-            </span>
-          </RouterLink>
-        </li>
-      </ul>
-      <p v-else class="rounded-lg border border-dashed p-3 text-sm text-muted-foreground" data-testid="help-ask-none">
-        Nothing in the help matches that. Try other words, or pick a topic.
+    <!-- Always in the page: screen readers announce changes inside a live region, not a new one. -->
+    <div aria-live="polite">
+      <p v-if="failed && asked" class="mt-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground" data-testid="help-ask-failed">
+        The help pages couldn't be loaded. Check the connection and type again.
       </p>
+      <div v-else-if="asked && search" class="mt-3" data-testid="help-ask-results">
+        <ul v-if="answers.length" class="space-y-2">
+          <li v-for="a in answers" :key="a.passage.section + a.passage.text">
+            <RouterLink
+              :to="linkTo(a.passage)"
+              class="group block rounded-lg border p-3 transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              data-testid="help-answer"
+              @click="onSamePage(a.passage)"
+            >
+              <span class="mb-1 block text-xs font-medium text-muted-foreground">{{ where(a.passage) }}</span>
+              <span class="block text-sm">
+                <template v-for="(part, i) in a.parts" :key="i">
+                  <mark v-if="part.hit" class="rounded-sm bg-primary/15 px-0.5 text-foreground">{{ part.text }}</mark>
+                  <template v-else>{{ part.text }}</template>
+                </template>
+              </span>
+              <span class="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary">
+                Read more <ArrowRight class="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+              </span>
+            </RouterLink>
+          </li>
+        </ul>
+        <p v-else class="rounded-lg border border-dashed p-3 text-sm text-muted-foreground" data-testid="help-ask-none">
+          Nothing in the help matches that. Try other words, or pick a topic.
+        </p>
+      </div>
     </div>
   </div>
 </template>
