@@ -1,0 +1,8 @@
+# Local builds, loaded automatically next to docker-compose.yml. Not copied to the server, which
+# only pulls the published images.
+services:
+  backend:
+    build: ./backend
+
+  frontend:
+    build: ./frontend

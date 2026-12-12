@@ -11,7 +11,15 @@ cp .env.example .env        # set POSTGRES_PASSWORD (and FRONTEND_PORT if 8091 i
 docker compose up -d --build
 ```
 
-The app is served on `http://127.0.0.1:${FRONTEND_PORT}`. Put the host's reverse proxy (nginx, Caddy) in front of that port for the public domain. On a server, use the published images instead of building: `docker compose pull && docker compose up -d`.
+The app is served on `http://127.0.0.1:${FRONTEND_PORT}`. Put the host's reverse proxy (nginx, Caddy) in front of that port for the public domain.
+
+On a server, copy only `docker-compose.yml` and a filled-in `.env`: the builds live in `docker-compose.override.yml`, which stays behind, and the server runs the published images. Every merge into `main` with green tests publishes a new `:latest`; update with:
+
+```bash
+docker compose pull && docker compose up -d   # database migrations run when the backend starts
+```
+
+The images are private (as is this repository): log the server in once with `docker login ghcr.io` and a token that only has `read:packages`.
 
 Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploaded files). Both survive restarts and image updates; back them up.
 
