@@ -5,6 +5,7 @@ import { storeToRefs } from "pinia";
 import { Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import PasswordInput from "@/components/auth/PasswordInput.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -77,10 +78,9 @@ const formError = computed(() =>
             Forgot password?
           </RouterLink>
         </div>
-        <Input
+        <PasswordInput
           id="password"
           v-model="password"
-          type="password"
           autocomplete="current-password"
           :aria-invalid="!!(passwordError || fieldError('password'))"
         />

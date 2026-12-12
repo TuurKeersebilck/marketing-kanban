@@ -5,6 +5,7 @@ import AuthCard from "@/components/auth/AuthCard.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
 import { inviteService } from "@/services/invites";
@@ -98,10 +99,9 @@ const formError = computed(() =>
 
       <div class="flex flex-col gap-1.5">
         <label for="password" class="text-sm font-medium">Password</label>
-        <Input
+        <PasswordInput
           id="password"
           v-model="password"
-          type="password"
           autocomplete="new-password"
           :aria-invalid="!!(passwordError || fieldError('password'))"
         />
@@ -113,10 +113,9 @@ const formError = computed(() =>
 
       <div class="flex flex-col gap-1.5">
         <label for="confirm" class="text-sm font-medium">Repeat password</label>
-        <Input
+        <PasswordInput
           id="confirm"
           v-model="confirm"
-          type="password"
           autocomplete="new-password"
           :aria-invalid="!!confirmError"
         />

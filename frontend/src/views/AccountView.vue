@@ -4,6 +4,7 @@ import { KeyRound, Loader2, UserRound } from "@lucide/vue";
 import SettingsTabs from "@/components/settings/SettingsTabs.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { Label } from "@/components/ui/label";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
@@ -139,18 +140,18 @@ async function changePassword() {
         <input type="email" :value="auth.user?.email" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" readonly />
         <div class="flex flex-col gap-1.5">
           <Label for="account-current">Current password</Label>
-          <Input id="account-current" v-model="current" type="password" autocomplete="current-password" :aria-invalid="!!currentError" data-testid="account-current" />
+          <PasswordInput id="account-current" v-model="current" autocomplete="current-password" :aria-invalid="!!currentError" data-testid="account-current" />
           <p v-if="currentError" class="text-xs text-destructive">{{ currentError }}</p>
         </div>
         <div class="flex flex-col gap-1.5">
           <Label for="account-new">New password</Label>
-          <Input id="account-new" v-model="next" type="password" autocomplete="new-password" :aria-invalid="!!nextError" data-testid="account-new" />
+          <PasswordInput id="account-new" v-model="next" autocomplete="new-password" :aria-invalid="!!nextError" data-testid="account-new" />
           <p v-if="nextError" class="text-xs text-destructive">{{ nextError }}</p>
           <p v-else class="text-xs text-muted-foreground">At least 10 characters. A few words in a row work well.</p>
         </div>
         <div class="flex flex-col gap-1.5">
           <Label for="account-confirm">Repeat new password</Label>
-          <Input id="account-confirm" v-model="confirm" type="password" autocomplete="new-password" :aria-invalid="!!confirmError" data-testid="account-confirm" />
+          <PasswordInput id="account-confirm" v-model="confirm" autocomplete="new-password" :aria-invalid="!!confirmError" data-testid="account-confirm" />
           <p v-if="confirmError" class="text-xs text-destructive">{{ confirmError }}</p>
         </div>
         <Button type="submit" class="self-start" :disabled="changing" data-testid="account-change-password">

@@ -5,6 +5,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ## Unreleased
 
 ### Added
+- Show password: an eye button in every password field (sign in, accept invite, reset password, Settings → Account) shows what you typed (#113)
 - MIT license, like TimeManagement; the repository is public since 2026-12-12
 
 ### Changed

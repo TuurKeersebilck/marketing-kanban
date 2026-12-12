@@ -29,12 +29,14 @@ until docker exec mk-verify-pg pg_isready -q; do sleep 1; done
 # Run the built dll directly (not `dotnet run`), so the background PID is the API itself.
 (cd backend/src/MarketingKanban.Api && ASPNETCORE_ENVIRONMENT=Development \
   CONNECTION_STRING="Host=127.0.0.1;Port=55432;Database=marketing_kanban;Username=postgres;Password=devpass" \
+  APP_URL=http://localhost:5191 \
   exec dotnet bin/Debug/net10.0/MarketingKanban.Api.dll --urls http://127.0.0.1:5199) &
 API_PID=$!
 until curl -sf http://127.0.0.1:5199/api/health; do sleep 1; done
 ```
 
 - `--environment` on `dotnet run` does not reach the app: set `ASPNETCORE_ENVIRONMENT` instead
+- `APP_URL` must be the Vite address: the live hub refuses any other `Origin` (`403 CSRF_CHECK_FAILED` on `/api/hubs/boards/negotiate`), and the Development default is port 5173
 - Inspect data: `docker exec mk-verify-pg psql -U postgres -d marketing_kanban -c "..."`
 - Stop: `kill $API_PID` (or `pgrep -f "MarketingKanban.Api.dll"` then kill that PID), `docker stop mk-verify-pg`
 

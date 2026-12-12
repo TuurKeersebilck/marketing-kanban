@@ -88,3 +88,17 @@ describe("LoginView", () => {
     await flushPromises();
   });
 });
+
+describe("LoginView password field (#113)", () => {
+  it("shows the typed password on request and still signs in with it", async () => {
+    vi.mocked(authService.login).mockResolvedValue(me);
+    const { wrapper } = await mountAt("/login");
+    await fill(wrapper, "ann@example.test", "my-long-password");
+    await wrapper.find("[data-testid=password-toggle]").trigger("click");
+    expect(wrapper.find("#password").attributes("type")).toBe("text");
+    expect((wrapper.find("#password").element as HTMLInputElement).value).toBe("my-long-password");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(authService.login).toHaveBeenCalledWith("ann@example.test", "my-long-password");
+  });
+});

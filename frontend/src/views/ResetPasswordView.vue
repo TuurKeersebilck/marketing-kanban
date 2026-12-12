@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { CheckCircle2, Loader2 } from "@lucide/vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
 import { authService } from "@/services/auth";
@@ -64,10 +64,9 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
       </div>
       <div class="flex flex-col gap-1.5">
         <label for="password" class="text-sm font-medium">New password</label>
-        <Input
+        <PasswordInput
           id="password"
           v-model="password"
-          type="password"
           autocomplete="new-password"
           autofocus
           :aria-invalid="!!(passwordError || fieldError)"
@@ -79,10 +78,9 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
       </div>
       <div class="flex flex-col gap-1.5">
         <label for="confirm" class="text-sm font-medium">Repeat password</label>
-        <Input
+        <PasswordInput
           id="confirm"
           v-model="confirm"
-          type="password"
           autocomplete="new-password"
           :aria-invalid="!!confirmError"
         />
