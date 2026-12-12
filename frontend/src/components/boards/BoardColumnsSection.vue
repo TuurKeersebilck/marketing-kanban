@@ -82,6 +82,7 @@ async function rename(column: Column) {
   const saved = board?.columns.find((c) => c.id === column.id);
   // Keep whatever was typed while the request was on its way.
   if (saved && drafts[column.id]?.trim() === sent) drafts[column.id] = saved.name;
+  if (saved) toast.success(`Column renamed to ${saved.name}`); // it saves on blur: say that it did (#90)
 }
 
 async function recategorise(column: Column, value: unknown) {

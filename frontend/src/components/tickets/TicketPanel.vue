@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { until } from "@vueuse/core";
-import { Archive, ArchiveRestore, Eye, EyeOff, Loader2, Repeat, Trash2 } from "@lucide/vue";
+import { Archive, ArchiveRestore, Check, CircleAlert, Eye, EyeOff, Loader2, Repeat, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -111,6 +111,29 @@ function fill(from: Ticket, keepDescription = false) {
 
 const saving = ref(false);
 let saveAgain = false;
+
+/**
+ * The header's save status (#90), for changes made in this panel (not someone else's live update):
+ * Saving while a field save, a status, assignee or label change runs or typed text waits for its second;
+ * then Saved, or Not saved after a failure, with Retry when the change is still in the fields.
+ */
+const outcome = ref<"idle" | "saved" | "failed">("idle");
+const retryable = ref(false);
+/** The description was typed and waits for its second before it is sent. */
+const typing = ref(false);
+/** A status, assignee or label change is running. */
+const fieldAction = ref(false);
+const saveStatus = computed(() => (saving.value || typing.value || fieldAction.value ? "saving" : outcome.value));
+/** Only for the ticket still shown: an answer for the one left behind doesn't speak for this one. */
+function settle(current: Ticket, ok: boolean, canRetry = false) {
+  if (ticket.value?.id !== current.id) return;
+  outcome.value = ok ? "saved" : "failed";
+  retryable.value = canRetry;
+}
+function retry() {
+  retryable.value = false;
+  void save();
+}
 /** Settles when the running save (and whatever it queued) is done. */
 let saveDone: Promise<void> = Promise.resolve();
 let mergeRetries = 0;
@@ -143,6 +166,8 @@ watch(
   ([boardId, number]) => {
     saveLeft();
     saveAgain = false;
+    outcome.value = "idle";
+    retryable.value = false;
     if (number === null) {
       latest++;
       ticket.value = null; // closed: nothing left for a later saveLeft to send again
@@ -221,6 +246,7 @@ async function saveOnce() {
       if (draft.priority === sent.priority) draft.priority = updated.priority;
       descriptionBase.value = sent.description;
     }
+    settle(current, true);
     emit("changed", updated);
   } catch (err) {
     const error = toApiError(err);
@@ -234,16 +260,26 @@ async function saveOnce() {
     if (error.code === "TICKET_CHANGED") {
       toast.error("Someone else changed this ticket at the same time. It's reloaded: make your change again.");
       await reload(current);
+      settle(current, false);
     } else if (error.status === 404) {
       toast.error("This ticket was deleted.");
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
+    } else if (transient(error.status)) {
+      // Offline or a server hiccup: the change stays in the fields for Retry (or the next save, or closing).
+      toast.error(error.message);
+      settle(current, false, true);
     } else {
+      // Refused (an invalid value): sending it again won't help, so show what is saved.
       toast.error(error.message);
       if (ticket.value?.id === current.id) fill(ticket.value, true);
+      settle(current, false);
     }
   }
 }
+
+/** No answer, a server error or too many requests: worth trying again. */
+const transient = (status: number | undefined) => status === undefined || status === 0 || status === 429 || status >= 500;
 
 /**
  * Someone else saved first. When they changed other fields than we did (a teammate dragged the card,
@@ -304,11 +340,13 @@ async function uploadImage(file: File): Promise<string | null> {
 function onDescription(html: string | null) {
   draft.description = html;
   clearTimeout(descriptionTimer);
+  typing.value = true;
   descriptionTimer = setTimeout(flushDescription, 1000);
 }
 function flushDescription() {
   clearTimeout(descriptionTimer);
   descriptionTimer = undefined;
+  typing.value = false;
   void save();
 }
 
@@ -320,6 +358,7 @@ function flushDescription() {
 function saveLeft() {
   clearTimeout(descriptionTimer);
   descriptionTimer = undefined;
+  typing.value = false;
   const left = ticket.value;
   if (!left || left.isArchived || !loadedWithEdit) return;
   const snapshot = fieldsToSave();
@@ -442,13 +481,16 @@ async function onStatus(value: unknown) {
   const current = ticket.value;
   if (columnId === current.columnId) return;
   busy.value = true;
+  fieldAction.value = true;
   try {
     const moved = await ticketService.move(current.boardId, current.id, columnId, null, null);
     if (ticket.value?.id === current.id) ticket.value = moved; // the fields haven't changed: keep the draft
     emit("changed", moved);
+    settle(current, true);
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
+    settle(current, false);
     if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
@@ -457,6 +499,7 @@ async function onStatus(value: unknown) {
     }
   } finally {
     busy.value = false;
+    fieldAction.value = false;
   }
   // A title committed while the move ran was skipped (busy): save it now, with the version the move returned.
   void save();
@@ -482,15 +525,18 @@ async function onToggleAssignee(userId: string, assign: boolean) {
   if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
   busy.value = true;
+  fieldAction.value = true;
   try {
     const updated = assign
       ? await ticketService.assign(current.boardId, current.id, userId)
       : await ticketService.unassign(current.boardId, current.id, userId);
     if (ticket.value?.id === current.id) ticket.value = updated; // the fields haven't changed: keep the draft
     emit("changed", updated);
+    settle(current, true);
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
+    settle(current, false);
     if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
@@ -499,6 +545,7 @@ async function onToggleAssignee(userId: string, assign: boolean) {
     }
   } finally {
     busy.value = false;
+    fieldAction.value = false;
   }
   void save(); // a title committed meanwhile was skipped
 }
@@ -508,15 +555,18 @@ async function onToggleLabel(labelId: string, add: boolean) {
   if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
   busy.value = true;
+  fieldAction.value = true;
   try {
     const updated = add
       ? await ticketService.addLabel(current.boardId, current.id, labelId)
       : await ticketService.removeLabel(current.boardId, current.id, labelId);
     if (ticket.value?.id === current.id) ticket.value = updated;
     emit("changed", updated);
+    settle(current, true);
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
+    settle(current, false);
     if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
@@ -528,6 +578,7 @@ async function onToggleLabel(labelId: string, add: boolean) {
     }
   } finally {
     busy.value = false;
+    fieldAction.value = false;
   }
   void save();
 }
@@ -652,7 +703,14 @@ const created = computed(() =>
           <div class="flex items-center gap-2">
             <Badge variant="outline" class="font-mono" data-testid="ticket-key">{{ ticket.key }}</Badge>
             <Badge v-if="ticket.isArchived" variant="secondary">Archived</Badge>
-            <Loader2 v-if="saving" class="size-4 animate-spin text-muted-foreground" aria-label="Saving" />
+            <span class="ml-1 flex items-center gap-1 text-xs text-muted-foreground" role="status" data-testid="save-status" :data-state="saveStatus">
+              <template v-if="saveStatus === 'saving'"><Loader2 class="size-3.5 animate-spin" aria-hidden="true" />Saving…</template>
+              <template v-else-if="saveStatus === 'saved'"><Check class="size-3.5" aria-hidden="true" />Saved</template>
+              <template v-else-if="saveStatus === 'failed'">
+                <span class="flex items-center gap-1 text-destructive"><CircleAlert class="size-3.5" aria-hidden="true" />Not saved</span>
+                <Button v-if="retryable" variant="link" size="sm" class="h-auto p-0 text-xs" data-testid="save-retry" @click="retry">Retry</Button>
+              </template>
+            </span>
           </div>
           <SheetTitle class="sr-only">{{ ticket.key }} {{ ticket.title }}</SheetTitle>
           <SheetDescription class="sr-only">Ticket details. Changes save by themselves.</SheetDescription>

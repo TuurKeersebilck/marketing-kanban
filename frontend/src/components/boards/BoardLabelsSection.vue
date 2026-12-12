@@ -94,6 +94,7 @@ function saveName(id: string) {
       const saved = await labelService.update(props.boardId, id, name, latest.color);
       apply(saved);
       drafts[id] = saved.name;
+      toast.success(`Label renamed to ${saved.name}`); // it saves on blur: say that it did (#90)
     } catch (err) {
       toast.error(toApiError(err).message);
       drafts[id] = latest.name;
