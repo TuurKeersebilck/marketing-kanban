@@ -27,6 +27,7 @@ public class RolePermissionsTests
         CommentDeleteAny         Y - - Y
         TicketWatch              Y - Y Y
         RecurringManage          Y - Y Y
+        LabelCreate              Y - Y Y
         """;
 
     private static readonly (string Name, WorkspaceRole Workspace, BoardRole? Board)[] Callers =

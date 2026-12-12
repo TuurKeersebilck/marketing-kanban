@@ -23,9 +23,10 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
             .Select(l => new LabelDto(l.Id, l.Name, l.Color)).ToListAsync(ct);
     }
 
+    /// <summary>Board settings, and the ticket's label picker for everyone on the board (#92).</summary>
     public async Task<LabelDto> CreateAsync(Guid boardId, string name, LabelColor color, CancellationToken ct)
     {
-        await access.RequireAsync(Permission.BoardManage, boardId, ct);
+        await access.RequireAsync(Permission.LabelCreate, boardId, ct);
         var valid = ValidName(name);
         EnsureDefined(color);
         await using var tx = await db.Database.BeginTransactionAsync(ct);

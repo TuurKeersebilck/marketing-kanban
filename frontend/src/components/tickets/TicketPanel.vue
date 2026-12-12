@@ -41,7 +41,7 @@ import LabelMenu from "@/components/tickets/LabelMenu.vue";
 import TicketAttachments from "@/components/tickets/TicketAttachments.vue";
 import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
-import type { Label as BoardLabel } from "@/services/labels";
+import { labelService, pickLabelColor, type Label as BoardLabel } from "@/services/labels";
 
 // Tiptap is most of the editor's weight: loaded when a panel first shows a description, not with the board.
 const DescriptionEditor = defineAsyncComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
@@ -610,6 +610,25 @@ async function onToggleLabel(labelId: string, add: boolean) {
   void save();
 }
 
+/**
+ * "Create label" in the picker (#92): make it on the board with an unused colour, then put it on the
+ * ticket. The board's list reloads, so the new label shows in every picker and filter.
+ */
+async function onCreateLabel(name: string) {
+  const current = ticket.value;
+  if (!current || !editable.value || busy.value) return;
+  let created: BoardLabel;
+  try {
+    created = await labelService.create(current.boardId, name, pickLabelColor(props.labels ?? []));
+  } catch (err) {
+    toast.error(toApiError(err).message); // LABEL_NAME_TAKEN: someone made it meanwhile, the list reloads
+    emit("labelsStale");
+    return;
+  }
+  emit("labelsStale");
+  await onToggleLabel(created.id, true);
+}
+
 const watchers = computed(() => ticket.value?.watchers ?? []);
 const watching = computed(() => watchers.value.some((w) => w.id === auth.user?.id));
 
@@ -811,7 +830,9 @@ async function copyLink() {
                 :selected="ticket.labels"
                 :options="labels ?? []"
                 :disabled="busy"
+                :can-create="can('LabelCreate')"
                 @toggle="onToggleLabel"
+                @create="onCreateLabel"
               >
                 <Button variant="outline" size="sm" class="h-auto min-h-8 max-w-full justify-start py-1" data-testid="ticket-labels-button">
                   <LabelChips v-if="ticket.labels.length" :labels="ticket.labels" />

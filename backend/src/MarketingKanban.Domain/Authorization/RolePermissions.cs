@@ -14,6 +14,7 @@ public static class RolePermissions
         Permission.TicketComment,
         Permission.TicketWatch,
         Permission.RecurringManage,
+        Permission.LabelCreate,
     };
 
     private static readonly IReadOnlySet<Permission> BoardAdmin = new HashSet<Permission>(BoardMember)

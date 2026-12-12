@@ -1,6 +1,6 @@
 <template>
   <h3>Labels</h3>
-  <p>Labels sort tickets by theme, channel or campaign. Each board has its own labels, with a name and a colour, managed in <strong>Board settings → Labels</strong>. Add them to a ticket in the side panel; they show as coloured chips on the card. Deleting a label removes it from every ticket.</p>
+  <p>Labels sort tickets by theme, channel or campaign. Each board has its own labels, with a name and a colour. Add them to a ticket in the side panel: type to find one, or type a new name and choose <strong>Create label</strong> (anyone on the board can; it gets a colour of its own). They show as coloured chips on the card. Board Admins rename, recolour and delete labels in <strong>Board settings → Labels</strong>. Deleting a label removes it from every ticket.</p>
 
   <h3>Filters</h3>
   <p>The bar above the board and the Backlog tab narrows what you see:</p>

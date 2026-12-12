@@ -103,19 +103,45 @@ public class LabelTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
-    public async Task Board_members_list_and_apply_labels_but_only_board_admins_manage_them()
+    public async Task Board_members_list_apply_and_create_labels_but_only_board_admins_change_or_delete_them()
     {
         await SetUpAsync();
-        var byMember = await CreateLabel("Video", by: _member);
-        var badColor = await CreateLabel("Video", "Neon");
+        var byMember = await CreateLabel("Video", by: _member); // from the ticket's label picker (#92)
+        var badColor = await CreateLabel("Photo", "Neon");
         var empty = await CreateLabel("   ");
         var tooLong = await CreateLabel(new string('x', Label.MaxNameLength + 1));
 
-        Assert.Equal(HttpStatusCode.Forbidden, byMember.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, byMember.StatusCode);
+        var id = (await Json(byMember)).GetProperty("id").GetGuid();
+        var rename = await As(_member).PutAsJsonAsync($"/api/boards/{_board.Id}/labels/{id}", new { name = "Film", color = "Red" });
+        var delete = await As(_member).DeleteAsync($"/api/boards/{_board.Id}/labels/{id}");
+        Assert.Equal(HttpStatusCode.Forbidden, rename.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, delete.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, badColor.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
-        await LabelId("Video");
+        Assert.Single((await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/labels"))).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Creating_a_label_needs_the_board_and_refuses_a_duplicate_name_from_a_member_too()
+    {
+        await SetUpAsync();
+        var outsider = await TestUsers.AddAsync(NewContext(), "outsider@example.test");
+        Assert.Equal(HttpStatusCode.Created, (await CreateLabel("Video", by: _member)).StatusCode);
+
+        var duplicate = await CreateLabel(" video ", "Red", by: _member);
+        var notOnBoard = await CreateLabel("Photo", by: outsider);
+        await using (var db = NewContext())
+        {
+            await db.Boards.Where(b => b.Id == _other.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, true));
+        }
+        var archived = await CreateLabel("Photo", board: _other, by: _member);
+
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("LABEL_NAME_TAKEN", await Code(duplicate));
+        Assert.Equal(HttpStatusCode.NotFound, notOnBoard.StatusCode); // a board they can't see doesn't exist for them
+        Assert.Equal(HttpStatusCode.Forbidden, archived.StatusCode); // read-only until restored
         Assert.Single((await Json(await As(_member).GetAsync($"/api/boards/{_board.Id}/labels"))).EnumerateArray());
     }
 
