@@ -34,3 +34,20 @@ export const HELP_PAGES: Record<HelpTopic, () => Promise<{ default: Component }>
 };
 
 export const helpTopic = (slug: unknown) => HELP_TOPICS.find((t) => t.slug === slug);
+
+/**
+ * Each topic's source, for the Ask box (#125): it searches the pages' own text, so an answer can't
+ * drift from what the page says. Loaded only when someone asks something.
+ */
+export const HELP_SOURCES: Record<HelpTopic, () => Promise<{ default: string }>> = {
+  boards: () => import("./topics/BoardsTopic.vue?raw"),
+  tickets: () => import("./topics/TicketsTopic.vue?raw"),
+  backlog: () => import("./topics/BacklogTopic.vue?raw"),
+  people: () => import("./topics/PeopleTopic.vue?raw"),
+  finding: () => import("./topics/FindingTopic.vue?raw"),
+  writing: () => import("./topics/WritingTopic.vue?raw"),
+  archive: () => import("./topics/ArchiveTopic.vue?raw"),
+  recurring: () => import("./topics/RecurringTopic.vue?raw"),
+  notifications: () => import("./topics/NotificationsTopic.vue?raw"),
+  roles: () => import("./topics/RolesTopic.vue?raw"),
+};

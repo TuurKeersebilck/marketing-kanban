@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, shallowRef, watch, type Component } from "vue";
+import { computed, markRaw, nextTick, ref, shallowRef, watch, type Component } from "vue";
 import { useRoute } from "vue-router";
 import { ArrowLeft, ArrowRight } from "@lucide/vue";
+import HelpAsk from "@/help/HelpAsk.vue";
 import { HELP_PAGES, HELP_TOPICS, helpTopic } from "@/help/topics";
+import { headingAnchor } from "@/help/search";
 import { usePageTitle } from "@/composables/usePageTitle";
 
 /** The in-app help (#65): `/help` lists the topics, `/help/<topic>` shows one. */
@@ -10,7 +12,35 @@ const route = useRoute();
 const topic = computed(() => (route.params.topic ? helpTopic(route.params.topic) : undefined));
 const unknown = computed(() => !!route.params.topic && !topic.value);
 const page = shallowRef<Component | null>(null);
-watch(topic, (t) => (page.value = t ? defineAsyncComponent(HELP_PAGES[t.slug]) : null), { immediate: true });
+const article = ref<HTMLElement | null>(null);
+watch(
+  topic,
+  async (t) => {
+    if (!t) return void (page.value = null);
+    const loaded = (await HELP_PAGES[t.slug]()).default;
+    if (topic.value !== t) return; // another topic was opened meanwhile
+    page.value = markRaw(loaded);
+    await nextTick();
+    // Headings get ids, so an answer of the Ask box (#125) can link to its section.
+    article.value?.querySelectorAll("h3").forEach((h) => (h.id = headingAnchor(h.textContent ?? "")));
+    showHash();
+  },
+  { immediate: true },
+);
+
+/** Scrolls to the section in the address (`/help/archive#auto-archive`) and marks it for a moment. */
+function showHash() {
+  const id = decodeURIComponent(route.hash.slice(1));
+  const heading = id ? article.value?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`) : null;
+  if (!heading) return;
+  heading.scrollIntoView({ block: "start" });
+  heading.classList.add("help-target");
+  setTimeout(() => heading.classList.remove("help-target"), 2000);
+}
+watch(
+  () => route.hash,
+  () => void nextTick(showHash),
+);
 
 // The layout's <main> scrolls, not the window, so the router's scroll handling doesn't reach it:
 // another topic starts at the top.
@@ -52,11 +82,12 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
       </template>
 
       <template v-else-if="topic">
+        <HelpAsk class="max-w-prose" />
         <RouterLink to="/help" class="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground xl:hidden">
           <ArrowLeft class="size-4" /> All help topics
         </RouterLink>
         <h2 class="mb-4 text-xl font-semibold" data-testid="help-title">{{ topic.title }}</h2>
-        <article class="rich-text help-page max-w-prose">
+        <article ref="article" class="rich-text help-page max-w-prose">
           <component :is="page" />
         </article>
         <RouterLink
@@ -71,7 +102,8 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
 
       <template v-else>
         <h2 class="text-xl font-semibold" data-testid="help-title">Help</h2>
-        <p class="mt-1 mb-5 text-sm text-muted-foreground">What the app can do and how to use it. Start at the top, or pick a topic.</p>
+        <p class="mt-1 mb-5 text-sm text-muted-foreground">What the app can do and how to use it. Ask a question, or pick a topic.</p>
+        <HelpAsk class="max-w-prose" />
         <ul class="grid gap-3 sm:grid-cols-2" data-testid="help-topics">
           <li v-for="t in HELP_TOPICS" :key="t.slug">
             <RouterLink :to="`/help/${t.slug}`" class="block h-full rounded-lg border p-4 transition-colors hover:bg-muted/50">

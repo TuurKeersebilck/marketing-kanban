@@ -112,6 +112,50 @@ describe("in-app help (#65)", () => {
     expect(top).toBe(0);
   });
 
+  describe("Ask a question (#125)", () => {
+    async function ask(question: string) {
+      await wrapper!.find("[data-testid=help-ask-input]").setValue(question);
+      await new Promise((r) => setTimeout(r, 200)); // the box waits for typing to pause
+      await settle(); // the pages' text loads on the first question
+      await settle();
+    }
+
+    it("answers from the help pages and opens the answer's section", async () => {
+      await open("/help");
+      await ask("who can create a board");
+
+      const answers = wrapper!.findAll("[data-testid=help-answer]");
+      expect(answers.length).toBeGreaterThan(0);
+      expect(answers[0]!.text()).toContain("Create boards: Workspace Admin.");
+      expect(answers[0]!.attributes("href")).toBe("/help/roles#who-can-do-what");
+      expect(answers[0]!.findAll("mark").map((m) => m.text())).toContain("Create");
+
+      await answers[0]!.trigger("click");
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#who-can-do-what");
+      expect(helpTitle()).toBe("Roles and permissions");
+      expect(document.getElementById("who-can-do-what")?.tagName).toBe("H3");
+      // The page shows, not the answers that led there.
+      expect((wrapper!.find("[data-testid=help-ask-input]").element as HTMLInputElement).value).toBe("");
+      expect(wrapper!.find("[data-testid=help-ask-results]").exists()).toBe(false);
+    });
+
+    it("Enter opens the first answer", async () => {
+      await open("/help/boards");
+      await ask("change my password");
+      await wrapper!.find("[data-testid=help-ask-input]").trigger("keydown", { key: "Enter" });
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+    });
+
+    it("says so when nothing matches", async () => {
+      await open("/help");
+      await ask("xyzzy");
+      expect(wrapper!.find("[data-testid=help-ask-none]").exists()).toBe(true);
+      expect(wrapper!.findAll("[data-testid=help-answer]")).toHaveLength(0);
+    });
+  });
+
   it("says so for a topic that doesn't exist", async () => {
     await open("/help/nothing-here");
     expect(helpTitle()).toBe("There is no help page here");
