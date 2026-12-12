@@ -386,6 +386,168 @@ describe("TicketPanel", () => {
     wrapper.unmount();
   });
 
+  describe("save status", () => {
+    const status = () => inBody("[data-testid=save-status]")!;
+    const offline = { isAxiosError: true, message: "Network Error" };
+    const invalid = { isAxiosError: true, response: { status: 400, data: { code: "VALIDATION_FAILED", message: "Check the title." } } };
+
+    it("goes Saving, then Saved", async () => {
+      let finish!: (t: Ticket) => void;
+      vi.mocked(ticketService.update).mockImplementation(() => new Promise((r) => (finish = r)));
+      const wrapper = await mountPanel();
+      expect(status().dataset.state).toBe("idle");
+
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      expect(status().dataset.state).toBe("saving");
+      expect(status().textContent).toContain("Saving");
+
+      finish(ticket({ title: "Renamed", version: 8 }));
+      await flushPromises();
+      expect(status().dataset.state).toBe("saved");
+      expect(status().textContent).toContain("Saved");
+      wrapper.unmount();
+    });
+
+    it("shows Saving while typed text waits for its second", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.mocked(ticketService.update).mockResolvedValue(ticket({ description: "<p>Hi</p>", version: 8 }));
+        const wrapper = await mountPanel();
+        (wrapper.vm as unknown as DescriptionVm).onDescription("<p>Hi</p>");
+        await flushPromises();
+        expect(status().dataset.state).toBe("saving");
+        expect(ticketService.update).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await flushPromises();
+        expect(ticketService.update).toHaveBeenCalledTimes(1);
+        expect(status().dataset.state).toBe("saved");
+        wrapper.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the change after a failed connection, and Retry saves it", async () => {
+      vi.mocked(ticketService.update)
+        .mockRejectedValueOnce(offline)
+        .mockResolvedValueOnce(ticket({ title: "Renamed", version: 8 }));
+      const wrapper = await mountPanel();
+
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      expect(status().dataset.state).toBe("failed");
+      expect(status().textContent).toContain("Not saved");
+      expect(error).toHaveBeenCalled();
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Renamed");
+
+      inBody("[data-testid=save-retry]")!.click();
+      await flushPromises();
+      expect(ticketService.update).toHaveBeenCalledTimes(2);
+      expect(ticketService.update).toHaveBeenLastCalledWith("b1", "t1", { title: "Renamed", description: null, dueDate: null, priority: null }, 7);
+      expect(status().dataset.state).toBe("saved");
+      wrapper.unmount();
+    });
+
+    it("offers no Retry for a refused value and shows what is saved", async () => {
+      vi.mocked(ticketService.update).mockRejectedValueOnce(invalid);
+      const wrapper = await mountPanel();
+
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+
+      expect(status().dataset.state).toBe("failed");
+      expect(inBody("[data-testid=save-retry]")).toBeNull();
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch post");
+      wrapper.unmount();
+    });
+
+    it("counts a label change, and its failure", async () => {
+      let finish!: (t: Ticket) => void;
+      vi.mocked(ticketService.addLabel)
+        .mockImplementationOnce(() => new Promise((r) => (finish = r)))
+        .mockRejectedValueOnce(offline);
+      const wrapper = await mountPanel();
+      const vm = wrapper.vm as unknown as { onToggleLabel: (id: string, add: boolean) => Promise<void> };
+
+      const first = vm.onToggleLabel("l1", true);
+      await flushPromises();
+      expect(status().dataset.state).toBe("saving");
+      finish(ticket({ version: 8 }));
+      await first;
+      await flushPromises();
+      expect(status().dataset.state).toBe("saved");
+
+      await vm.onToggleLabel("l1", true);
+      await flushPromises();
+      expect(status().dataset.state).toBe("failed");
+      expect(inBody("[data-testid=save-retry]")).toBeNull();
+      wrapper.unmount();
+    });
+
+    it("keeps Retry for an unsaved title through later label changes, and drops it when the title is put back", async () => {
+      vi.mocked(ticketService.update).mockRejectedValueOnce(offline);
+      vi.mocked(ticketService.addLabel)
+        .mockResolvedValueOnce(ticket({ version: 8 }))
+        .mockRejectedValueOnce(offline);
+      const wrapper = await mountPanel();
+      const vm = wrapper.vm as unknown as { onToggleLabel: (id: string, add: boolean) => Promise<void> };
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      vi.mocked(ticketService.update).mockRejectedValue(offline); // the save after each label change fails too
+
+      await vm.onToggleLabel("l1", true); // arrives
+      await flushPromises();
+      expect(status().dataset.state).toBe("failed");
+      expect(inBody("[data-testid=save-retry]")).not.toBeNull();
+
+      await vm.onToggleLabel("l2", true); // doesn't
+      await flushPromises();
+      expect(inBody("[data-testid=save-retry]")).not.toBeNull();
+
+      (await typeTitle("Launch post")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      expect(inBody("[data-testid=save-retry]")).toBeNull();
+      expect(status().dataset.state).toBe("idle");
+      wrapper.unmount();
+    });
+
+    it("offers no Retry for an error that isn't about the connection", async () => {
+      vi.mocked(ticketService.update).mockRejectedValueOnce(new TypeError("boom"));
+      const wrapper = await mountPanel();
+
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+
+      expect(status().dataset.state).toBe("failed");
+      expect(inBody("[data-testid=save-retry]")).toBeNull();
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch post");
+      wrapper.unmount();
+    });
+
+    it("finishes a running save after the panel closed, and starts the next ticket clean", async () => {
+      let finish!: (t: Ticket) => void;
+      vi.mocked(ticketService.update).mockImplementation(() => new Promise((r) => (finish = r)));
+      const wrapper = await mountPanel();
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+
+      await wrapper.setProps({ number: null });
+      await flushPromises();
+      finish(ticket({ title: "Renamed", version: 8 }));
+      await flushPromises();
+      expect(wrapper.emitted("changed")?.at(-1)?.[0]).toMatchObject({ title: "Renamed" });
+      expect(ticketService.update).toHaveBeenCalledTimes(1);
+
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ id: "t2", number: 13, key: "SOC-013", title: "Other" }));
+      await wrapper.setProps({ number: 13 });
+      await flushPromises();
+      expect(status().dataset.state).toBe("idle");
+      wrapper.unmount();
+    });
+  });
+
   it("archives after a running save instead of ignoring the click", async () => {
     let finishSave!: (t: Ticket) => void;
     vi.mocked(ticketService.update).mockImplementation(() => new Promise((r) => (finishSave = r)));
@@ -433,6 +595,9 @@ describe("TicketPanel", () => {
 
     expect(ticketService.update).toHaveBeenCalledTimes(1);
     expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", description: null, dueDate: null, priority: null }, 7);
+    (wrapper.vm as unknown as DescriptionVm).flushDescription();
+    await flushPromises();
+    expect(inBody("[data-testid=save-status]")!.dataset.state).toBe("failed"); // never "Saved" for text not sent
     wrapper.unmount();
   });
 
