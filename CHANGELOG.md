@@ -4,6 +4,20 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+## 0.2.0 (2026-12-12)
+
+### Added
+- Columns from the board itself: Board Admins get a menu on each column header (rename, category, move left or right, delete), "+ Add column" after the last column and drag on the header to reorder, with the same rules as Board settings (#91)
+- Copy link in the ticket panel header: copies the ticket's full address for Slack or Teams, and shows it to copy by hand where the browser won't (#93)
+- Create labels from the label picker: type to find a label, or type a new name and choose Create label; anyone on the board may (new `LabelCreate` permission), the colour is picked automatically, and Board Admins still rename, recolour and delete labels in Board settings (#92)
+- @mentions in comments: type @ and a name to mention someone on the board; they get a "mentioned you" email (a new setting, on by default) whether or not they watch the ticket, instead of the "commented" one. Editing a comment notifies only people newly mentioned (#94)
+- A bell at the top right with every notification about your tickets (changes, comments, mentions, assignments and reminders), live, with an unread count. Click one to open the ticket; "Mark all as read" clears them. Settings → Notifications now chooses what is also emailed; emails work as before. Notifications are kept for 30 days (#95)
+
+### Changed
+- `.env.example` (Docker) and `backend/src/MarketingKanban.Api/.env.template` (local) list every setting you can change, with its default and which ones must run in one instance only; new ones are `SMTP_SECURITY`, `BOOTSTRAP_ADMIN` and `INBOX_CLEANUP_WORKER_ENABLED`
+
+## 0.1.0 (2026-12-12)
+
 ### Added
 - Backend scaffold: clean architecture layers on .NET 10, EF Core 10 and PostgreSQL, one error shape `{ code, message, errors? }`, health endpoint (#1)
 - Frontend scaffold: Vue 3, TypeScript, Tailwind 4, shadcn-vue app shell with sidebar, theme switch and empty/loading/error states (#2)
@@ -51,11 +65,6 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Card badges: cards and backlog rows show whether a ticket has a description, its checklist progress (2/5), and its number of comments and files (#88)
 - Undo: the archive, restore and "Move to board" toasts have Undo for 15 seconds; Undo of an archive puts the ticket back exactly where it was. Toasts stay clickable over the ticket panel and sit above its footer while it is open (#89)
 - Save status in the ticket panel: Saving…, Saved or Not saved next to the key; after a dropped connection the change stays in the field with Retry. Column and label renames confirm with a toast (#90)
-- Columns from the board itself: Board Admins get a menu on each column header (rename, category, move left or right, delete), "+ Add column" after the last column and drag on the header to reorder, with the same rules as Board settings (#91)
-- Copy link in the ticket panel header: copies the ticket's full address for Slack or Teams, and shows it to copy by hand where the browser won't (#93)
-- Create labels from the label picker: type to find a label, or type a new name and choose Create label; anyone on the board may (new `LabelCreate` permission), the colour is picked automatically, and Board Admins still rename, recolour and delete labels in Board settings (#92)
-- @mentions in comments: type @ and a name to mention someone on the board; they get a "mentioned you" email (a new setting, on by default) whether or not they watch the ticket, instead of the "commented" one. Editing a comment notifies only people newly mentioned (#94)
-- A bell at the top right with every notification about your tickets (changes, comments, mentions, assignments and reminders), live, with an unread count. Click one to open the ticket; "Mark all as read" clears them. Settings → Notifications now chooses what is also emailed; emails work as before. Notifications are kept for 30 days (#95)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer
