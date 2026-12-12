@@ -4,6 +4,19 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+## 0.4.0 (2026-12-12)
+
+### Added
+- Ask a question at the top of Help: type a question and get the parts of the help pages that answer it, each linking to its section. It works in the browser, without AI or a server (#125)
+
+### Changed
+- Cards and backlog rows show the priority word (Low, Medium, High, Urgent) next to its icon, instead of only a hover hint (#118)
+- Search engines and AI crawlers are asked to stay out: `/robots.txt` disallows everything and pages carry a robots meta tag, next to the `X-Robots-Tag` header nginx already sent (#119)
+
+### Fixed
+- Dragging a card to another column works with the pointer anywhere over that column (its header, Add, padding or the empty space below the cards), not only over its cards (#117)
+- A long column scrolls inside itself instead of growing the whole page, so the column headers, filters and the board's sideways scrollbar stay in view (#123)
+
 ## 0.3.0 (2026-12-12)
 
 ### Added

@@ -6,6 +6,7 @@ import type { Ticket, UserRef } from "@/services/tickets";
 /**
  * One drop target on the board: a column, or a column within an assignee lane. The parent owns the
  * lists (optimistic during a drag) and reads `data-column-id` and `data-lane-id` from the drop event.
+ * `data-drop-list` lets the rest of its column hand drags to it (`useColumnDropZones`).
  */
 const tickets = defineModel<Ticket[]>({ required: true });
 defineProps<{
@@ -32,7 +33,7 @@ const emit = defineEmits<{
     v-model="tickets"
     tag="ol"
     group="tickets"
-    class="flex min-h-10 flex-col gap-2"
+    class="flex min-h-10 flex-col"
     :data-column-id="columnId"
     :data-lane-id="laneId"
     :disabled="!canMove"
@@ -43,10 +44,12 @@ const emit = defineEmits<{
     :delay="150"
     :delay-on-touch-only="true"
     data-testid="column-tickets"
+    :data-drop-list="canMove ? '' : undefined"
     @start="emit('start')"
     @end="(e: SortableEvent) => emit('end', e)"
   >
-    <li v-for="ticket in tickets" :key="ticket.id" :data-ticket-id="ticket.id">
+    <!-- Spacing as padding, not a gap: a card between two others must not have a dead strip around it. -->
+    <li v-for="ticket in tickets" :key="ticket.id" class="pb-2 last:pb-0" :data-ticket-id="ticket.id">
       <TicketCard
         :ticket="ticket"
         :done="done"

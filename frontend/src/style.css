@@ -153,6 +153,9 @@
 /* Help pages (#65): the rich-text look, with room between sections. */
 .help-page h3 { margin-top: 1.5rem; font-size: 1.0625rem; }
 .help-page kbd { border-radius: 0.25rem; border: 1px solid var(--border); padding: 0 0.3rem; font-size: 0.75rem; }
+/* A section opened from an answer of the Ask box (#125): marked for two seconds, a little room above it. */
+.help-page h3 { scroll-margin-top: 1rem; border-radius: 0.25rem; transition: background-color 0.6s; }
+.help-page h3.help-target { background: color-mix(in oklab, var(--color-primary) 15%, transparent); }
 
 /* Toasts sit bottom right, where the ticket panel has its footer (Archive, Restore, Delete). While the
    panel is open they sit above that footer instead of on it (#89). !important beats sonner's inline offsets. */
