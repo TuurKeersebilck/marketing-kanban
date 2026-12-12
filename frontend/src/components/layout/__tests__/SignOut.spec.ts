@@ -9,6 +9,11 @@ import { authService } from "@/services/auth";
 import { useAuthStore } from "@/stores/auth";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
+// The bell (#95) in the layout loads the inbox and opens the live connection: neither exists here.
+vi.mock("@/services/inbox", () => ({
+  inboxService: { get: vi.fn().mockResolvedValue({ items: [], unread: 0 }), read: vi.fn(), readAll: vi.fn() },
+}));
+vi.mock("@/services/live", async (orig) => ({ ...(await orig<typeof import("@/services/live")>()), watchInbox: () => () => {} }));
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
   boardService: { list: vi.fn(() => Promise.resolve([])) },
