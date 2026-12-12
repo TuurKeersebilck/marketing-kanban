@@ -19,7 +19,7 @@ On a server, copy only `docker-compose.yml` and a filled-in `.env`: the builds l
 docker compose pull && docker compose up -d   # database migrations run when the backend starts
 ```
 
-The images are private (as is this repository): log the server in once with `docker login ghcr.io` and a token that only has `read:packages`.
+The images are public on GHCR, so the server needs no registry login.
 
 Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploaded files). Both survive restarts and image updates; back them up.
 
