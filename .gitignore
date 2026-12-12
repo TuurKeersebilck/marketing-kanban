@@ -21,6 +21,14 @@ coverage/
 .DS_Store
 *.swp
 
+# Attachments of a local run (ATTACHMENTS_PATH defaults to data/attachments)
+backend/**/data/
+
 # Logs
 logs/
 *.log
+
+# Claude Code: only .claude/skills is shared; everything else under .claude/ (local settings,
+# memory hooks, personal hook scripts) stays on the machine
+.claude/*
+!.claude/skills/

@@ -1,0 +1,232 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { Archive, ArrowLeft, Loader2, Lock, SearchX } from "@lucide/vue";
+import EmptyState from "@/components/common/EmptyState.vue";
+import ErrorState from "@/components/common/ErrorState.vue";
+import LoadingState from "@/components/common/LoadingState.vue";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useBoard } from "@/composables/useBoard";
+import { usePageTitle } from "@/composables/usePageTitle";
+import { useApiCall } from "@/composables/useApiCall";
+import { useAppToast } from "@/composables/useAppToast";
+import BoardColumnsSection from "@/components/boards/BoardColumnsSection.vue";
+import BoardAutoArchiveSection from "@/components/boards/BoardAutoArchiveSection.vue";
+import BoardLabelsSection from "@/components/boards/BoardLabelsSection.vue";
+import BoardMembersSection from "@/components/boards/BoardMembersSection.vue";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { boardService, isValidPrefix } from "@/services/boards";
+
+const route = useRoute();
+const router = useRouter();
+const toast = useAppToast();
+const prefixParam = computed(() => String(route.params.prefix ?? ""));
+const { board, loading, notFound, error, load, apply, can } = useBoard(prefixParam);
+usePageTitle(computed(() => (board.value ? `${board.value.name} settings` : null)));
+
+const name = ref("");
+const prefix = ref("");
+const confirmArchive = ref(false);
+// Fill the fields when a board loads; after that only saveGeneral writes them.
+watch(() => board.value?.id, () => {
+  if (!board.value) return;
+  name.value = board.value.name;
+  prefix.value = board.value.prefix;
+}, { immediate: true });
+
+const { execute: save, loading: saving, error: saveError } = useApiCall(
+  (id: string, n: string, p: string) => boardService.update(id, n, p),
+);
+const { execute: archive, loading: archiving } = useApiCall((id: string) => boardService.archive(id), { errorToast: true });
+
+const nameError = computed(() => (!name.value.trim() ? "Enter a name." : (saveError.value?.fieldErrors.name?.[0] ?? null)));
+const prefixError = computed(() => {
+  if (!isValidPrefix(prefix.value)) return "Use 2 to 6 letters, A to Z.";
+  if (saveError.value && ["PREFIX_TAKEN", "PREFIX_LOCKED"].includes(saveError.value.code)) return saveError.value.message;
+  return saveError.value?.fieldErrors.prefix?.[0] ?? null;
+});
+
+function onPrefixInput(value: string | number) {
+  prefix.value = String(value).replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 6);
+}
+
+/**
+ * Saves on blur or Enter, one request at a time. The fields stay editable while saving: an answer
+ * only overwrites a field the user hasn't changed since the request went out, and a change made
+ * meanwhile is saved right after. A new prefix moves the page to its new address.
+ */
+let saveAgain = false;
+async function saveGeneral() {
+  const b = board.value;
+  if (!b || !name.value.trim() || !isValidPrefix(prefix.value)) return;
+  if (saving.value) {
+    saveAgain = true;
+    return;
+  }
+  const sent = { name: name.value.trim(), prefix: prefix.value };
+  if (sent.name === b.name && sent.prefix === b.prefix) {
+    saveError.value = null; // back to what is saved: an old "prefix taken" no longer applies
+    return;
+  }
+  const updated = await save(b.id, sent.name, sent.prefix);
+  if (!updated) {
+    saveAgain = false;
+    return;
+  }
+  apply(updated);
+  if (name.value.trim() === sent.name) name.value = updated.name;
+  if (prefix.value === sent.prefix) prefix.value = updated.prefix;
+  toast.success("Board saved");
+  if (updated.prefix !== prefixParam.value) await router.replace(`/b/${updated.prefix}/settings`);
+  if (saveAgain) {
+    saveAgain = false;
+    await saveGeneral();
+  }
+}
+
+const workspace = useWorkspaceStore();
+
+/** After stepping down or leaving: reload what this user may still do, or go home if the board is gone for them. */
+async function onSelfChanged() {
+  await workspace.loadBoards();
+  if (workspace.boardByPrefix(prefixParam.value)) await load();
+  else await router.push("/");
+}
+
+async function onArchive() {
+  const b = board.value;
+  confirmArchive.value = false;
+  if (!b) return;
+  const updated = await archive(b.id);
+  if (!updated) return;
+  apply(updated);
+  toast.success(`${updated.name} archived`);
+  await router.push(`/b/${updated.prefix}`);
+}
+</script>
+
+<template>
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+    <LoadingState v-if="loading && !board" :rows="3" label="Loading board" />
+    <EmptyState v-else-if="notFound" :icon="SearchX" title="Board not found" description="It doesn't exist, or you aren't a member of it." />
+    <ErrorState v-else-if="error" :message="error.message" @retry="load" />
+
+    <template v-else-if="board">
+      <RouterLink :to="`/b/${board.prefix}`" class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft class="size-4" /> Back to {{ board.name }}
+      </RouterLink>
+
+      <EmptyState
+        v-if="!can('BoardManage') && !can('BoardManageMembers') && !can('BoardArchive')"
+        :icon="Lock"
+        title="Read-only"
+        :description="board.isArchived ? 'This board is archived.' : 'Only board admins can change this board.'"
+      />
+
+      <section v-if="can('BoardManage')" class="rounded-xl border bg-card p-5" data-testid="board-general">
+        <h2 class="mb-4 font-medium">General</h2>
+        <div class="flex flex-col gap-5">
+          <div class="flex flex-col gap-1.5">
+            <Label for="board-name">Name</Label>
+            <Input
+              id="board-name"
+              v-model="name"
+              maxlength="100"
+              class="sm:w-72"
+              :aria-invalid="!!nameError"
+              data-testid="board-name-input"
+              @blur="saveGeneral"
+              @keydown.enter.prevent="saveGeneral"
+            />
+            <p v-if="nameError" class="text-xs text-destructive">{{ nameError }}</p>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <Label for="board-prefix">Prefix</Label>
+            <div class="flex items-center gap-2">
+              <Input
+                id="board-prefix"
+                :model-value="prefix"
+                maxlength="6"
+                class="w-32 font-mono uppercase"
+                :disabled="board.prefixLocked || !can('BoardChangePrefix')"
+                :aria-invalid="!!prefixError"
+                data-testid="board-prefix-input"
+                @update:model-value="onPrefixInput"
+                @blur="saveGeneral"
+                @keydown.enter.prevent="saveGeneral"
+              />
+              <Loader2 v-if="saving" class="size-4 animate-spin text-muted-foreground" />
+            </div>
+            <p v-if="prefixError" class="text-xs text-destructive" data-testid="board-prefix-error">{{ prefixError }}</p>
+            <p v-else-if="board.prefixLocked" class="flex items-center gap-1 text-xs text-muted-foreground" data-testid="prefix-locked">
+              <Lock class="size-3" /> Locked: tickets on this board already use {{ board.prefix }} in their keys.
+            </p>
+            <p v-else-if="!can('BoardChangePrefix')" class="text-xs text-muted-foreground" data-testid="prefix-admin-only">
+              Only Workspace Admins can change the prefix.
+            </p>
+            <p v-else class="text-xs text-muted-foreground">Can change until the first ticket is created.</p>
+          </div>
+        </div>
+      </section>
+
+      <BoardColumnsSection v-if="can('BoardManage')" :key="`columns-${board.id}`" :board="board" @changed="apply" />
+
+      <BoardLabelsSection v-if="can('BoardManage')" :key="`labels-${board.id}`" :board-id="board.id" />
+
+      <BoardAutoArchiveSection
+        v-if="can('BoardManage') && !board.isArchived"
+        :key="`auto-archive-${board.id}`"
+        :board-id="board.id"
+      />
+
+      <BoardMembersSection
+        v-if="can('BoardManageMembers')"
+        :key="board.id"
+        :board-id="board.id"
+        :board-name="board.name"
+        @self-changed="onSelfChanged"
+      />
+
+      <section
+        v-if="can('BoardArchive') && !board.isArchived"
+        class="flex flex-col gap-3 rounded-xl border border-destructive/30 p-5 sm:flex-row sm:items-center sm:justify-between"
+        data-testid="board-archive"
+      >
+        <div>
+          <h2 class="font-medium">Archive board</h2>
+          <p class="text-sm text-muted-foreground">Hidden from the sidebar and read-only for everyone. You can restore it later.</p>
+        </div>
+        <Button variant="outline" class="shrink-0" :disabled="archiving" data-testid="archive-board" @click="confirmArchive = true">
+          <Archive class="size-4" /> Archive
+        </Button>
+      </section>
+    </template>
+
+    <AlertDialog v-model:open="confirmArchive">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Archive {{ board?.name }}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Nobody can change anything on it until a Workspace Admin restores it. Its members can still look at it.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction data-testid="confirm-archive" @click="onArchive">Archive</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  </div>
+</template>

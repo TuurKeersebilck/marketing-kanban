@@ -1,0 +1,197 @@
+using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Authorization;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
+
+namespace MarketingKanban.Application.Boards;
+
+/// <summary>For the sidebar: every board the caller can see, archived ones flagged.</summary>
+public sealed record BoardSummaryDto(Guid Id, string Name, string Prefix, bool IsArchived);
+
+/// <summary>
+/// For Home (#86): one live board with what is on it. Open is the columns the board shows before Done
+/// (categories Unstarted and Started); Mine and Overdue count only those too, so they match the board
+/// filters Home links to (the board view leaves the Backlog out).
+/// </summary>
+public sealed record BoardOverviewDto(Guid Id, string Name, string Prefix, int Backlog, int Open, int Done, int Mine, int Overdue);
+
+public sealed record ColumnDto(Guid Id, string Name, ColumnCategory Category, string Position);
+
+/// <summary>One board with its columns (in order) and what the caller may do on it, for showing actions.</summary>
+public sealed record BoardDto(
+    Guid Id,
+    string Name,
+    string Prefix,
+    bool IsArchived,
+    bool PrefixLocked,
+    IReadOnlyList<ColumnDto> Columns,
+    IReadOnlyList<Permission> Permissions);
+
+public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
+    Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock)
+{
+    public async Task<IReadOnlyList<BoardSummaryDto>> ListAsync(CancellationToken ct)
+    {
+        var boards = await access.VisibleBoardsAsync(ct);
+        return await boards.AsNoTracking()
+            .OrderBy(b => b.Name).ThenBy(b => b.Prefix)
+            .Select(b => new BoardSummaryDto(b.Id, b.Name, b.Prefix, b.IsArchived))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Home: the caller's live boards with ticket counts, archived boards and tickets left out.</summary>
+    public async Task<IReadOnlyList<BoardOverviewDto>> OverviewAsync(CancellationToken ct)
+    {
+        var me = currentUser.UserId!.Value;
+        var today = await clock.TodayAsync(ct);
+        var boards = (await access.VisibleBoardsAsync(ct)).Where(b => !b.IsArchived);
+        var live = db.Tickets.Where(t => !t.IsArchived);
+        var open = live.Where(t => t.Column.Category == ColumnCategory.Unstarted || t.Column.Category == ColumnCategory.Started);
+        return await boards.AsNoTracking()
+            .OrderBy(b => b.Name).ThenBy(b => b.Prefix)
+            .Select(b => new BoardOverviewDto(b.Id, b.Name, b.Prefix,
+                live.Count(t => t.BoardId == b.Id && t.Column.Category == ColumnCategory.Backlog),
+                open.Count(t => t.BoardId == b.Id),
+                live.Count(t => t.BoardId == b.Id && t.Column.Category == ColumnCategory.Done),
+                open.Count(t => t.BoardId == b.Id && t.Assignees.Any(a => a.UserId == me)),
+                open.Count(t => t.BoardId == b.Id && t.DueDate < today)))
+            .ToListAsync(ct);
+    }
+
+    public async Task<BoardDto> GetAsync(Guid boardId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        return await ReadAsync(boardId, ct);
+    }
+
+    /// <summary>The board starts with the default columns, and its creator as Board Admin.</summary>
+    public async Task<BoardDto> CreateAsync(string name, string prefix, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardCreate, ct);
+        (name, prefix) = Validate(name, prefix);
+        await EnsurePrefixFreeAsync(prefix, null, ct);
+
+        var now = time.GetUtcNow();
+        var board = new Board { Id = Guid.NewGuid(), Name = name, Prefix = prefix, CreatedAt = now };
+        foreach (var (columnName, category, position) in Column.Defaults)
+            board.Columns.Add(new Column { Id = Guid.NewGuid(), Name = columnName, Category = category, Position = position });
+        // A member row even for Workspace Admins (who don't need one): the creator works on the board,
+        // shows up as a member, and keeps Board Admin rights if their workspace role changes later.
+        board.Members.Add(new BoardMember { UserId = currentUser.UserId!.Value, Role = BoardRole.Admin, AddedAt = now });
+        db.Boards.Add(board);
+
+        await PrefixRaceAsync(prefix, () => db.SaveChangesAsync(ct));
+        return await ReadAsync(board.Id, ct);
+    }
+
+    /// <summary>
+    /// Rename, and (Workspace Admins) change the prefix while no ticket key with it exists yet. Without
+    /// BoardChangePrefix the sent prefix is ignored and the stored one kept: such callers can't edit it in the
+    /// UI, so a different value is a stale page (a Workspace Admin changed it meanwhile), and their rename
+    /// must still save. It also means they never get an answer that depends on other boards' prefixes.
+    /// </summary>
+    public async Task<BoardDto> UpdateAsync(Guid boardId, string name, string prefix, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardManage, boardId, ct);
+        (name, prefix) = Validate(name, prefix);
+        var current = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
+            .Select(b => new { b.Prefix, b.TicketCounter }).SingleAsync(ct);
+
+        if (prefix != current.Prefix && !await access.HasAsync(Permission.BoardChangePrefix, boardId, ct))
+            prefix = current.Prefix;
+
+        if (prefix == current.Prefix)
+        {
+            await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, name), ct);
+        }
+        else
+        {
+            if (current.TicketCounter > 0)
+                throw PrefixLocked();
+            await EnsurePrefixFreeAsync(prefix, boardId, ct);
+            // The lock is re-checked in the statement itself: a ticket created since we read the board still wins.
+            var changed = await PrefixRaceAsync(prefix, () => db.Boards.Where(b => b.Id == boardId && b.TicketCounter == 0)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, name).SetProperty(b => b.Prefix, prefix), ct));
+            if (changed == 0)
+                throw PrefixLocked();
+        }
+
+        await events.BoardChangedAsync(boardId, ct); // a new name or prefix: every key changes
+        return await ReadAsync(boardId, ct);
+    }
+
+    /// <summary>Archived boards are hidden from the sidebar's main list and read-only until restored.</summary>
+    public async Task<BoardDto> SetArchivedAsync(Guid boardId, bool archived, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardArchive, boardId, ct);
+        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, archived), ct);
+        await events.BoardChangedAsync(boardId, ct); // read-only now (or again editable)
+        return await ReadAsync(boardId, ct);
+    }
+
+    /// <summary>The board as the API returns it; for services that changed it (columns). No permission check.</summary>
+    internal async Task<BoardDto> ReadAsync(Guid boardId, CancellationToken ct)
+    {
+        var board = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
+            .Select(b => new
+            {
+                b.Id, b.Name, b.Prefix, b.IsArchived, b.TicketCounter,
+                Columns = b.Columns.OrderBy(c => c.Position)
+                    .Select(c => new ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
+            })
+            .SingleAsync(ct);
+
+        var permissions = await access.BoardPermissionsAsync(boardId, ct);
+        return new BoardDto(board.Id, board.Name, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions);
+    }
+
+    private static (string Name, string Prefix) Validate(string name, string prefix)
+    {
+        name = name.Trim();
+        prefix = prefix.Trim();
+        // Checked before uppercasing: ToUpperInvariant maps some non-ASCII letters into A-Z ("ı" to "I").
+        var asciiLetters = prefix.All(char.IsAsciiLetter);
+        prefix = prefix.ToUpperInvariant();
+        var errors = new Dictionary<string, string[]>();
+        if (name.Length is 0 or > Board.MaxNameLength)
+            errors["name"] = [$"Use 1 to {Board.MaxNameLength} characters."];
+        if (!asciiLetters || !Board.IsValidPrefix(prefix))
+            errors["prefix"] = ["Use 2 to 6 letters, A to Z."];
+        if (errors.Count > 0)
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.", errors);
+        return (name, prefix);
+    }
+
+    private async Task EnsurePrefixFreeAsync(string prefix, Guid? exceptBoardId, CancellationToken ct)
+    {
+        if (await db.Boards.AnyAsync(b => b.Prefix == prefix && b.Id != exceptBoardId, ct))
+            throw PrefixTaken(prefix);
+    }
+
+    /// <summary>
+    /// The unique index decides between two boards taking the same prefix at the same moment. The
+    /// provider's exception type isn't visible here (no Npgsql in Application), so a failed write is
+    /// turned into PREFIX_TAKEN only when the prefix now really is taken.
+    /// </summary>
+    private async Task<int> PrefixRaceAsync(string prefix, Func<Task<int>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not DomainException)
+        {
+            if (await db.Boards.AsNoTracking().AnyAsync(b => b.Prefix == prefix))
+                throw PrefixTaken(prefix);
+            throw;
+        }
+    }
+
+    private static ConflictException PrefixLocked() =>
+        new("PREFIX_LOCKED", "The prefix can't change anymore: tickets on this board already have keys with it.");
+
+    private static ConflictException PrefixTaken(string prefix) =>
+        new("PREFIX_TAKEN", $"Another board already uses the prefix {prefix}.");
+}

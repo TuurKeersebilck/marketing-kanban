@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { Assignee, UserRef } from "@/services/tickets";
+
+const props = withDefaults(defineProps<{
+  assignees: Assignee[];
+  /** Who can be assigned (enabled members and Workspace Admins). */
+  options: UserRef[];
+  disabled?: boolean;
+  /** The same picker serves watchers: its heading and test ids. */
+  label?: string;
+  testid?: string;
+  emptyText?: string;
+}>(), { label: "Assignees", testid: "assignee", emptyText: "Nobody to assign" });
+const emit = defineEmits<{ toggle: [userId: string, assign: boolean] }>();
+
+/** Current assignees who can't be picked any more (disabled, left the board) stay listed so they can be removed. */
+const items = computed(() => {
+  const extra = props.assignees.filter((a) => !props.options.some((o) => o.id === a.id));
+  return [...props.options.map((o) => ({ ...o, isDisabled: false })), ...extra];
+});
+const assigned = (id: string) => props.assignees.some((a) => a.id === id);
+</script>
+
+<template>
+  <DropdownMenu>
+    <DropdownMenuTrigger as-child :disabled="disabled">
+      <slot />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" class="w-60" :data-testid="`${testid}-menu`">
+      <DropdownMenuLabel>{{ label }}</DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      <p v-if="!items.length" class="px-2 py-1.5 text-sm text-muted-foreground">{{ emptyText }}</p>
+      <DropdownMenuCheckboxItem
+        v-for="user in items"
+        :key="user.id"
+        :model-value="assigned(user.id)"
+        :data-testid="`${testid}-option-${user.id}`"
+        @select.prevent
+        @update:model-value="(on: boolean) => emit('toggle', user.id, on)"
+      >
+        <span class="truncate">{{ user.displayName }}</span>
+        <span v-if="user.isDisabled" class="ml-auto text-xs text-muted-foreground">disabled</span>
+      </DropdownMenuCheckboxItem>
+    </DropdownMenuContent>
+  </DropdownMenu>
+</template>

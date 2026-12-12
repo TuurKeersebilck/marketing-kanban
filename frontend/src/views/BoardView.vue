@@ -1,0 +1,963 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from "vue";
+import { useEventListener, useIntervalFn } from "@vueuse/core";
+import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
+import { useRoute, useRouter } from "vue-router";
+import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
+import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
+import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
+import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
+import BacklogRow from "@/components/tickets/BacklogRow.vue";
+import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
+import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
+import TicketPanel from "@/components/tickets/TicketPanel.vue";
+import RecurringDialog from "@/components/recurring/RecurringDialog.vue";
+import RecurringList from "@/components/recurring/RecurringList.vue";
+import type { RecurringTaskInput } from "@/services/recurring";
+import EmptyState from "@/components/common/EmptyState.vue";
+import ErrorState from "@/components/common/ErrorState.vue";
+import LoadingState from "@/components/common/LoadingState.vue";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { useBoard } from "@/composables/useBoard";
+import { usePageTitle } from "@/composables/usePageTitle";
+import { useApiCall } from "@/composables/useApiCall";
+import { useAppToast } from "@/composables/useAppToast";
+import { boardService } from "@/services/boards";
+import { useBoardSearch } from "@/composables/useBoardSearch";
+import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { ARCHIVED_PAGE, ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
+import { labelService, type Label } from "@/services/labels";
+import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
+import { neighbours } from "@/lib/neighbours";
+import { toApiError } from "@/lib/apiError";
+import { ME, NO_FILTERS, activeFilterCount, isSearchable, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
+import { todayIn } from "@/lib/dueDates";
+import { useAuthStore } from "@/stores/auth";
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+const toast = useAppToast();
+const prefix = computed(() => String(route.params.prefix ?? ""));
+const { board, loading, notFound, error, load, apply, can, title } = useBoard(prefix);
+usePageTitle(title);
+
+/**
+ * Three tabs on one view: the board shows every column except the Backlog, the Backlog tab only that
+ * one, Archived the archived tickets (business-rules#Tickets).
+ */
+const tab = computed(() =>
+  route.name === "board-backlog" ? "backlog" : route.name === "board-archived" ? "archived" : route.name === "board-recurring" ? "recurring" : "board",
+);
+const boardColumns = computed(() => board.value?.columns.filter((c) => c.category !== "Backlog") ?? []);
+const backlogColumn = computed(() => board.value?.columns.find((c) => c.category === "Backlog") ?? null);
+/** "Repeat" in the side panel: a new template filled in from the ticket. */
+const repeatOpen = ref(false);
+const repeatFrom = ref<Partial<RecurringTaskInput> | null>(null);
+const recurringList = ref<InstanceType<typeof RecurringList> | null>(null);
+function onRepeat(ticket: Ticket) {
+  repeatFrom.value = {
+    title: ticket.title,
+    description: ticket.description,
+    columnId: ticket.columnId,
+    priority: ticket.priority,
+    assigneeIds: ticket.assignees.filter((a) => !a.isDisabled).map((a) => a.id),
+    labelIds: ticket.labels.map((l) => l.id),
+    startDate: ticket.dueDate && ticket.dueDate >= today.value ? ticket.dueDate : today.value,
+  };
+  repeatOpen.value = true;
+}
+function onRepeated() {
+  void recurringList.value?.load();
+}
+
+const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers"));
+
+/** The board's active tickets in board order (column, then position), as the server confirmed them. */
+const tickets = ref<Ticket[]>([]);
+const ticketsError = ref<string | null>(null);
+let latestTickets = 0;
+async function loadTickets() {
+  const b = board.value;
+  const request = ++latestTickets;
+  if (!b) {
+    tickets.value = [];
+    return;
+  }
+  try {
+    const loaded = await ticketService.list(b.id);
+    if (request === latestTickets) {
+      tickets.value = loaded;
+      ticketsError.value = null;
+      rebuild();
+    }
+  } catch (err) {
+    if (request === latestTickets) ticketsError.value = toApiError(err).message;
+  }
+}
+watch(() => board.value?.id, () => {
+  tickets.value = [];
+  void loadTickets();
+}, { immediate: true });
+
+/**
+ * What each column shows. `tickets` is what the server confirmed; these lists are the view, which
+ * SortableJS changes during a drag (optimistic). They are rebuilt from `tickets` once no move is
+ * running: after a success that is the server's order, after a failure it is the rollback.
+ */
+const lists = ref<Record<string, Ticket[]>>({});
+const dragging = ref(false);
+const movesInFlight = ref(0);
+
+/** Lists are keyed by lane and column (lib/lanes). */
+const listKey = (laneId: string, columnId: string) => `${laneId}:${columnId}`;
+
+/**
+ * Group by status or by assignee (business-rules#Swimlanes), remembered per user per board in this
+ * browser. By assignee: a lane per person with tickets on the board (by name), then Unassigned.
+ */
+type GroupBy = "status" | "assignee";
+const groupBy = ref<GroupBy>("status");
+const groupByKey = computed(() => (board.value && auth.user ? `mk.groupBy.${auth.user.id}.${board.value.id}` : null));
+function setGroupBy(value: GroupBy) {
+  groupBy.value = value;
+  if (groupByKey.value) localStorage.setItem(groupByKey.value, value);
+  rebuild();
+}
+
+/** The board's labels for the panel's picker; tickets carry their own labels for the chips. */
+const labels = ref<Label[]>([]);
+/** Whether `labels` is the board's list (not empty because it is loading or failed): filters prune by it. */
+const labelsLoaded = ref(false);
+async function loadLabels() {
+  const id = board.value?.id;
+  if (!id) return;
+  try {
+    const loaded = await labelService.list(id);
+    if (board.value?.id === id) {
+      labels.value = loaded;
+      labelsLoaded.value = true;
+    }
+  } catch {
+    // Not fatal: the picker then offers none.
+  }
+}
+watch(() => board.value?.id, () => {
+  labels.value = [];
+  labelsLoaded.value = false;
+  void loadLabels();
+}, { immediate: true });
+
+/** For the pickers. A failure leaves them empty; assigning then says why. */
+const assignable = ref<UserRef[]>([]);
+const assignableLoaded = ref(false);
+watch(() => board.value?.id, async (id) => {
+  assignable.value = [];
+  assignableLoaded.value = false;
+  if (!id) return;
+  try {
+    const users = await ticketService.assignable(id);
+    if (board.value?.id === id) {
+      assignable.value = users;
+      assignableLoaded.value = true;
+    }
+  } catch {
+    // Not fatal: the board works without the pickers.
+  }
+}, { immediate: true });
+
+/**
+ * Filters (business-rules#Filters) live in the address, so a filtered board can be shared and Back
+ * undoes a change. Everything below works on the tickets they let through.
+ */
+/** Who the assignee filter offers: everyone assignable, plus people still assigned here who no longer are. */
+const people = computed<UserRef[]>(() => {
+  const byId = new Map(assignable.value.map((u) => [u.id, u] as const));
+  for (const t of tickets.value) for (const a of t.assignees) if (!byId.has(a.id)) byId.set(a.id, { id: a.id, displayName: a.displayName });
+  return [...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
+});
+
+/**
+ * A change not yet in the address (`router.replace` is asynchronous): a second tick in an open menu
+ * builds on the first instead of on the address that doesn't have it yet.
+ */
+const requested = ref<Filters | null>(null);
+/** The same object while the choices are the same, so opening a ticket doesn't rebuild every list. */
+const filters = computed<Filters>((previous) => {
+  const next = pruneFilters(requested.value ?? parseFilters(route.query), {
+    labelIds: labelsLoaded.value ? new Set(labels.value.map((l) => l.id)) : null,
+    personIds: assignableLoaded.value ? new Set(people.value.map((p) => p.id)) : null,
+    userId: auth.user?.id,
+  });
+  return previous && sameFilters(previous, next) ? previous : next;
+});
+const filterCount = computed(() => activeFilterCount(filters.value));
+function setFilters(next: Filters) {
+  requested.value = next;
+  void router.replace({ query: filtersToQuery(next, route.query) }).finally(() => {
+    if (requested.value === next) requested.value = null;
+  });
+}
+
+/** Today in the workspace timezone, moved on when the date changes so a board left open overnight follows. */
+const today = ref(todayIn(auth.user?.workspaceTimeZone));
+function refreshToday() {
+  const now = todayIn(auth.user?.workspaceTimeZone);
+  if (now !== today.value) today.value = now;
+}
+useIntervalFn(refreshToday, 60_000);
+
+/** Description matches from the server; until it answers, title and key match on the client. */
+const searchIds = useBoardSearch(
+  computed(() => board.value?.id),
+  computed(() => (isSearchable(filters.value.q) ? filters.value.q : "")),
+  // Only while searching: an edited description, a new or restored ticket can change the answer.
+  computed(() => (filters.value.q ? tickets.value.map((t) => `${t.id}:${t.version}`).join() : "")),
+);
+
+const matches = computed(() =>
+  ticketMatcher(filters.value, {
+    searchIds: searchIds.value,
+    userId: auth.user?.id,
+    timeZone: auth.user?.workspaceTimeZone,
+    today: today.value,
+    isDone: (columnId) => board.value?.columns.find((c) => c.id === columnId)?.category === "Done",
+  }),
+);
+const visible = computed(() => (filterCount.value ? tickets.value.filter(matches.value) : tickets.value));
+/** Hidden by the filters on this tab, while the tab has tickets: say so instead of "empty". */
+const tabTickets = (list: Ticket[]) =>
+  list.filter((t) => (tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId)));
+const filtersHideAll = computed(
+  () => (tab.value === "board" || tab.value === "backlog") && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
+);
+
+const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
+/** With an assignee filter on, only the chosen people's lanes: a shared ticket doesn't bring the others'. */
+const lanes = computed<Lane[]>(() => {
+  if (groupBy.value !== "assignee") return [{ id: ALL, name: "", isDisabled: false }];
+  const all = buildLanes(visible.value, onBoard);
+  if (!filters.value.assignee.length) return all;
+  const chosen = new Set(filters.value.assignee.map((a) => (a === ME ? auth.user?.id : a))); // NONE is UNASSIGNED
+  return all.filter((l) => chosen.has(l.id));
+});
+
+function rebuild() {
+  if (dragging.value || movesInFlight.value > 0) return; // done when the last move settles
+  const next: Record<string, Ticket[]> = {};
+  for (const c of board.value?.columns ?? []) {
+    next[listKey(ALL, c.id)] = [];
+    for (const lane of lanes.value) next[listKey(lane.id, c.id)] = [];
+  }
+  for (const t of visible.value)
+    for (const lane of lanesOf(t, groupBy.value === "assignee", onBoard)) next[listKey(lane, t.columnId)]?.push(t);
+  lists.value = next;
+}
+watch(() => board.value?.columns, rebuild);
+watch(matches, rebuild);
+// After `lanes` and `rebuild` exist: an immediate watcher runs at once.
+watch(groupByKey, (key) => {
+  groupBy.value = key && localStorage.getItem(key) === "assignee" ? "assignee" : "status";
+  rebuild();
+}, { immediate: true });
+
+/** Column header counts: tickets, not cards (a shared ticket shows in several lanes); only those the filters show. */
+const columnCount = (columnId: string) => visible.value.filter((t) => t.columnId === columnId).length;
+
+/** A ticket created while filters hide it would just vanish: say where it went. */
+function onCreated(ticket: Ticket) {
+  upsert(ticket);
+  if (filterCount.value && !matches.value(ticket)) toast.success(`${ticket.key} created. Your filters hide it.`);
+}
+
+
+/**
+ * The card's picker stays open, so ticks can follow each other fast: per ticket they run one after
+ * another, so answers arrive in order and the last one shown is the server's latest state.
+ */
+const assignQueues = new Map<string, Promise<void>>();
+function toggleAssignee(ticket: Ticket, userId: string, assign: boolean) {
+  const run = (assignQueues.get(ticket.id) ?? Promise.resolve()).then(() => sendAssignee(ticket, userId, assign));
+  assignQueues.set(ticket.id, run);
+  void run.finally(() => {
+    if (assignQueues.get(ticket.id) === run) assignQueues.delete(ticket.id);
+  });
+}
+async function sendAssignee(ticket: Ticket, userId: string, assign: boolean) {
+  const b = board.value;
+  if (!b) return;
+  try {
+    const updated = assign ? await ticketService.assign(b.id, ticket.id, userId) : await ticketService.unassign(b.id, ticket.id, userId);
+    if (board.value?.id === b.id) upsert(updated);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 409 || error.status === 404) void loadTickets();
+  }
+}
+
+/** Board order: column position, then ticket position, both compared by code unit like the server's collation C. */
+function boardOrder(a: Ticket, b: Ticket) {
+  const columns = board.value?.columns ?? [];
+  const ca = columns.findIndex((c) => c.id === a.columnId);
+  const cb = columns.findIndex((c) => c.id === b.columnId);
+  if (ca !== cb) return ca - cb;
+  return a.position < b.position ? -1 : a.position > b.position ? 1 : a.number - b.number;
+}
+
+/** A server answer for one ticket: archived ones leave the board, others take their place in order. */
+function upsert(ticket: Ticket) {
+  const others = tickets.value.filter((t) => t.id !== ticket.id);
+  tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
+  latestArchived++; // a list request already running is from before this change
+  if (archived.value) {
+    const rest = archived.value.filter((t) => t.id !== ticket.id);
+    archived.value = ticket.isArchived ? [ticket, ...rest].sort(archivedOrder) : rest;
+  }
+  rebuild();
+}
+function removeTicket(id: string) {
+  tickets.value = tickets.value.filter((t) => t.id !== id);
+  latestArchived++;
+  if (archived.value) archived.value = archived.value.filter((t) => t.id !== id);
+  rebuild();
+}
+
+/**
+ * The Archived tab: loaded when it is first shown and again when the tab comes back into view; kept in
+ * step with archive, restore and delete from the panel meanwhile. Most recently archived first, as the
+ * server sends it.
+ */
+const archived = ref<Ticket[] | null>(null);
+/** Shown above the list: a failed reload keeps the rows already there. */
+const archivedError = ref<string | null>(null);
+const archivedTime = (t: Ticket) => (t.archivedAt ? Date.parse(t.archivedAt) : 0);
+const archivedOrder = (a: Ticket, b: Ticket) => archivedTime(b) - archivedTime(a) || b.number - a.number;
+/** Moved by every request and every local change: an answer from before either is dropped. */
+let latestArchived = 0;
+/** The last page came back full: there may be older ones (#37: the list grows for ever, so it comes in pages). */
+const archivedMore = ref(false);
+const loadingMoreArchived = ref(false);
+/** Loads the list again, as many rows as are shown (at least a page), so a reload doesn't fold it back. */
+async function loadArchived() {
+  const b = board.value;
+  if (!b) return;
+  const request = ++latestArchived;
+  try {
+    const { tickets: loaded, more } = await ticketService.listArchivedUpTo(b.id, archived.value?.length ?? 0);
+    if (request === latestArchived && board.value?.id === b.id) {
+      archived.value = loaded;
+      archivedMore.value = more;
+      archivedError.value = null;
+    }
+  } catch (err) {
+    if (request === latestArchived && board.value?.id === b.id) archivedError.value = toApiError(err).message;
+  }
+}
+/** The next page after the last row shown. */
+async function loadMoreArchived() {
+  const b = board.value;
+  const last = archived.value?.at(-1);
+  if (!b || !last || loadingMoreArchived.value) return;
+  const request = ++latestArchived;
+  loadingMoreArchived.value = true;
+  try {
+    const page = await ticketService.listArchived(b.id, { after: last });
+    if (request === latestArchived && board.value?.id === b.id && archived.value) {
+      const known = new Set(archived.value.map((t) => t.id));
+      archived.value = [...archived.value, ...page.filter((t) => !known.has(t.id))];
+      archivedMore.value = page.length === ARCHIVED_PAGE;
+      archivedError.value = null;
+    }
+  } catch (err) {
+    if (request === latestArchived && board.value?.id === b.id) archivedError.value = toApiError(err).message;
+  } finally {
+    loadingMoreArchived.value = false;
+  }
+}
+watch(() => board.value?.id, () => {
+  archived.value = null;
+  archivedMore.value = false;
+  archivedError.value = null;
+}); // a board switch drops the old list; the watcher below loads the new one
+watch([tab, () => board.value?.id], () => {
+  if (tab.value === "archived" && board.value) void loadArchived();
+}, { immediate: true });
+const columnName = (columnId: string) => board.value?.columns.find((c) => c.id === columnId)?.name ?? "";
+
+/** Ids with a restore or delete running, for the row's spinner. */
+const archivedBusy = ref(new Set<string>());
+async function restoreArchived(ticket: Ticket) {
+  const b = board.value;
+  if (!b || archivedBusy.value.has(ticket.id)) return;
+  archivedBusy.value.add(ticket.id);
+  try {
+    const restored = await ticketService.restore(b.id, ticket.id);
+    if (board.value?.id !== b.id) return;
+    upsert(restored);
+    toast.successWithUndo(`${restored.key} restored to ${columnName(restored.columnId) || "the board"}`, () => void undoRestore(b.id, restored));
+  } catch (err) {
+    toast.error(toApiError(err).message);
+    void loadArchived(); // restored or deleted by someone else meanwhile
+  } finally {
+    archivedBusy.value.delete(ticket.id);
+  }
+}
+/** Undo on the restore toast: archive it again. Already archived again meanwhile is a no-op on the server. */
+async function undoRestore(boardId: string, ticket: Ticket) {
+  try {
+    const again = await ticketService.archive(boardId, ticket.id);
+    if (board.value?.id === boardId) upsert(again);
+    toast.success(`Restore undone: ${again.key} is archived again`);
+  } catch (err) {
+    toast.error(toApiError(err).message);
+  }
+}
+/** Kept apart from the dialog's open flag: AlertDialogAction closes the dialog before its click runs. */
+const deleting = ref<Ticket | null>(null);
+const confirmDeleteOpen = ref(false);
+function askDelete(ticket: Ticket) {
+  deleting.value = ticket;
+  confirmDeleteOpen.value = true;
+}
+async function deleteArchived() {
+  const b = board.value, ticket = deleting.value;
+  if (!b || !ticket || archivedBusy.value.has(ticket.id)) return;
+  archivedBusy.value.add(ticket.id);
+  try {
+    await ticketService.remove(b.id, ticket.id);
+    removeTicket(ticket.id);
+    toast.success(`${ticket.key} deleted`);
+  } catch (err) {
+    toast.error(toApiError(err).message);
+    void loadArchived();
+  } finally {
+    archivedBusy.value.delete(ticket.id);
+  }
+}
+
+const canMove = computed(() => can("TicketEdit"));
+
+/** A drop: the lists already show it; tell the server its new neighbours there. */
+async function onDragEnd(event: SortableEvent) {
+  // Counted before `dragging` drops, so no reload can rebuild the lists (undoing the drop) before
+  // the neighbours are read below.
+  movesInFlight.value++;
+  dragging.value = false;
+  try {
+    const b = board.value;
+    const to = event.to as HTMLElement;
+    const columnId = to.dataset.columnId;
+    const toLane = to.dataset.laneId ?? ALL;
+    const fromLane = (event.from as HTMLElement).dataset.laneId ?? ALL;
+    const ticketId = (event.item as HTMLElement).dataset.ticketId;
+    if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex)) return;
+
+    const dropped = tickets.value.find((t) => t.id === ticketId);
+    const change = dropped ? laneChange(dropped, fromLane, toLane) : null;
+    if (change === "refused") {
+      toast.error("A ticket with several assignees can't change lane by drag. Change its assignees in the ticket.");
+      return; // the finally below puts it back
+    }
+    // A lane can belong to someone who can't be assigned any more (disabled, left): say so here,
+    // instead of a server refusal that would also undo the status change in the same drop.
+    if (change?.to && assignable.value.length && !assignable.value.some((u) => u.id === change.to)) {
+      const name = lanes.value.find((l) => l.id === change.to)?.name ?? "This person";
+      toast.error(`${name} can't be assigned on this board any more.`);
+      return;
+    }
+    const lane = change ?? undefined;
+
+    await nextTick(); // v-model has the drop now
+    const list = lists.value[listKey(toLane, columnId)] ?? [];
+    const index = list.findIndex((t) => t.id === ticketId);
+    if (index < 0) return;
+    const beforeId = list[index - 1]?.id ?? null;
+    const afterId = list[index + 1]?.id ?? null;
+    try {
+      const moved = await ticketService.move(b.id, ticketId, columnId, beforeId, afterId, lane);
+      if (board.value?.id === b.id) upsert(moved);
+    } catch (err) {
+      const error = toApiError(err);
+      toast.error(error.message);
+      if (error.code === "ASSIGNEES_CHANGED" || error.code === "TICKET_MULTI_ASSIGNEE") void loadTickets();
+    }
+  } finally {
+    movesInFlight.value--;
+    rebuild();
+  }
+}
+
+/**
+ * Live updates (#35). A whole-board reload waits until no drag or move is under way (it would undo
+ * the drop); single cards merge at once (the lists rebuild when the move settles).
+ */
+const panel = ref<InstanceType<typeof TicketPanel> | null>(null);
+const workspace = useWorkspaceStore();
+let reloadWhenSettled = false;
+function reloadBoard() {
+  if (dragging.value || movesInFlight.value > 0) {
+    reloadWhenSettled = true;
+    return;
+  }
+  reloadWhenSettled = false;
+  void refreshBoard();
+  void loadTickets();
+  void loadLabels();
+  if (tab.value === "archived") void loadArchived();
+}
+watch([dragging, movesInFlight], () => {
+  if (reloadWhenSettled) reloadBoard();
+});
+/** Name, prefix, columns or archived state may have changed: the board itself, and the address if its prefix did. */
+async function refreshBoard() {
+  const current = board.value;
+  if (!current) return;
+  try {
+    const fresh = await boardService.get(current.id);
+    if (board.value?.id !== fresh.id) return;
+    apply(fresh);
+    if (fresh.prefix !== current.prefix) {
+      const key = route.params.ticketKey;
+      const number = typeof key === "string" ? ticketNumberFromKey(key, current.prefix) : null;
+      const ticketKey = number ? `${fresh.prefix}-${String(number).padStart(3, "0")}` : undefined;
+      void router.replace({ name: routeName.value, params: { prefix: fresh.prefix, ticketKey }, query: route.query });
+    }
+  } catch (err) {
+    const status = toApiError(err).status;
+    if (status === 403 || status === 404) lostAccess();
+  }
+}
+function lostAccess() {
+  const name = board.value?.name ?? "this board";
+  toast.error(`You no longer have access to ${name}.`);
+  void workspace.loadBoards();
+  void router.push("/");
+}
+useLiveBoard(computed(() => board.value?.id), {
+  ticketChanged(card) {
+    const shown = tickets.value.find((t) => t.id === card.id) ?? archived.value?.find((t) => t.id === card.id);
+    if (!isNotOlder(card, shown)) return;
+    upsert(card);
+    void panel.value?.remoteChanged(card);
+  },
+  ticketDeleted(ticketId, deletedBy) {
+    const open = tickets.value.find((t) => t.id === ticketId) ?? archived.value?.find((t) => t.id === ticketId);
+    removeTicket(ticketId);
+    if (open && openNumber.value === open.number) {
+      // Your own delete (this tab or another) needs no notice: the panel's delete closes it too.
+      if (deletedBy !== auth.user?.id) toast.info(`${open.key} was deleted.`);
+      closeTicket(true);
+    }
+  },
+  boardChanged: reloadBoard,
+  reconnected: reloadBoard,
+  accessLost: lostAccess,
+});
+
+// Coming back to the tab also catches up (a dropped connection, a laptop that slept).
+useEventListener(document, "visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  refreshToday();
+  if (tab.value === "archived") void loadArchived();
+  void loadLabels(); // labels may have changed in Board settings meanwhile
+  if (!dragging.value && movesInFlight.value === 0) void loadTickets();
+});
+
+const openNumber = computed(() => {
+  const key = route.params.ticketKey;
+  return board.value && typeof key === "string" && key ? ticketNumberFromKey(key, board.value.prefix) : null;
+});
+const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : tab.value === "archived" ? "board-archived" : "board"));
+function openTicket(ticket: Ticket) {
+  void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
+}
+/** `replace` after a bad link (missing ticket): Back must not land on it again and bounce. */
+function closeTicket(replace = false) {
+  if (!route.params.ticketKey) return;
+  const to = { name: routeName.value, params: { prefix: board.value!.prefix }, query: route.query };
+  void (replace ? router.replace(to) : router.push(to));
+}
+
+/** Ids on their way to the board, for the row's spinner. */
+const movingToBoard = ref(new Set<string>());
+async function moveToBoard(ticket: Ticket) {
+  const b = board.value;
+  if (!b || movingToBoard.value.has(ticket.id)) return;
+  movingToBoard.value.add(ticket.id);
+  // Its neighbours in the backlog now, for Undo: the server anchors on whichever is still there.
+  const { above, below } = neighbours(tickets.value.filter((t) => t.columnId === ticket.columnId), ticket.id);
+  try {
+    const moved = await ticketService.moveToBoard(b.id, ticket.id);
+    if (board.value?.id !== b.id) return;
+    upsert(moved);
+    const column = b.columns.find((c) => c.id === moved.columnId);
+    toast.successWithUndo(`${moved.key} moved to ${column?.name ?? "the board"}`,
+      () => void undoMoveToBoard(b.id, moved, ticket.columnId, above, below));
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    // Moved on, archived or deleted by someone else: this page was stale.
+    if (error.status === 409 || error.status === 404) void loadTickets();
+  } finally {
+    movingToBoard.value.delete(ticket.id);
+  }
+}
+
+/** Undo on the "moved to" toast: back to its spot in the backlog, wherever it is now. */
+async function undoMoveToBoard(boardId: string, ticket: Ticket, backlogId: string, above: string | null, below: string | null) {
+  try {
+    const back = await ticketService.move(boardId, ticket.id, backlogId, above, below);
+    if (board.value?.id === boardId) upsert(back);
+    toast.success(`${back.key} moved back to the backlog`);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (board.value?.id === boardId && (error.status === 409 || error.status === 404)) void loadTickets();
+  }
+}
+
+const { execute: restore, loading: restoring } = useApiCall((id: string) => boardService.restore(id), { errorToast: true });
+async function onRestore() {
+  if (!board.value) return;
+  const updated = await restore(board.value.id);
+  if (updated) {
+    apply(updated);
+    toast.success(`${updated.name} restored`);
+  }
+}
+</script>
+
+<template>
+  <div class="flex h-full flex-col">
+    <LoadingState v-if="loading && !board" :rows="3" label="Loading board" />
+    <EmptyState
+      v-else-if="notFound"
+      :icon="SearchX"
+      title="Board not found"
+      description="It doesn't exist, or you aren't a member of it."
+    />
+    <ErrorState v-else-if="error" :message="error.message" @retry="load" />
+
+    <template v-else-if="board">
+      <div
+        v-if="board.isArchived"
+        class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/60 px-4 py-2 text-sm"
+        data-testid="archived-banner"
+      >
+        <span class="flex items-center gap-2"><Archive class="size-4" /> This board is archived and read-only.</span>
+        <Button v-if="can('BoardArchive')" size="sm" variant="outline" :disabled="restoring" data-testid="restore-board" @click="onRestore">
+          <Loader2 v-if="restoring" class="size-4 animate-spin" />
+          Restore
+        </Button>
+      </div>
+
+      <div class="flex items-center justify-between gap-3 px-4 pt-4 sm:px-6">
+        <div class="flex min-w-0 items-center gap-2">
+          <h2 class="truncate text-lg font-semibold">{{ board.name }}</h2>
+          <Badge variant="outline" class="font-mono">{{ board.prefix }}</Badge>
+        </div>
+        <Button v-if="showSettings" variant="ghost" size="sm" as-child data-testid="board-settings-link">
+          <RouterLink :to="`/b/${board.prefix}/settings`"><Settings class="size-4" /> Settings</RouterLink>
+        </Button>
+      </div>
+
+      <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
+      <nav
+        class="scrollbar-hidden flex items-end gap-1 overflow-x-auto overflow-y-hidden px-4 pt-3 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
+        aria-label="Board views"
+        @focusin="(e: FocusEvent) => (e.target as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })"
+      >
+        <RouterLink
+          v-for="t in [
+            { id: 'board', label: 'Board', to: `/b/${board.prefix}` },
+            { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` },
+            { id: 'archived', label: 'Archived', to: `/b/${board.prefix}/archived` },
+            { id: 'recurring', label: 'Recurring', to: `/b/${board.prefix}/recurring` },
+          ]"
+          :key="t.id"
+          :to="{ path: t.to, query: filtersToQuery(filters) }"
+          :class="[
+            'flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 text-sm font-medium transition-colors',
+            tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+          ]"
+          :aria-current="tab === t.id ? 'page' : undefined"
+          :data-testid="`tab-${t.id}`"
+        >
+          {{ t.label }}
+          <span v-if="t.id === 'backlog' && backlogColumn" class="text-xs font-normal text-muted-foreground">
+            {{ lists[listKey(ALL, backlogColumn.id)]?.length ?? 0 }}
+          </span>
+        </RouterLink>
+        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-1 pb-1.5 text-sm" role="group" aria-label="Group by">
+          <span class="hidden pr-1 text-muted-foreground sm:inline">Group by</span>
+          <Button
+            v-for="g in (['status', 'assignee'] as const)"
+            :key="g"
+            size="sm"
+            :variant="groupBy === g ? 'secondary' : 'ghost'"
+            :aria-pressed="groupBy === g"
+            :data-testid="`group-by-${g}`"
+            @click="setGroupBy(g)"
+          >
+            {{ g === "status" ? "Status" : "Assignee" }}
+          </Button>
+        </div>
+      </nav>
+
+      <BoardFilterBar v-if="tab === 'board' || tab === 'backlog'" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
+        No tickets match these filters.
+        <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
+      </p>
+      <p v-if="ticketsError" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
+        {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
+      </p>
+
+      <div v-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
+        <div class="mx-auto max-w-4xl">
+          <RecurringList
+            ref="recurringList"
+            :board-id="board.id"
+            :columns="board.columns"
+            :labels="labels"
+            :people="assignable"
+            :today="today"
+            :can-manage="can('RecurringManage')"
+          />
+        </div>
+      </div>
+
+      <div v-else-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
+        <div class="mx-auto flex max-w-3xl flex-col gap-2">
+          <p v-if="filterCount" class="text-sm text-muted-foreground" data-testid="archived-filters-note">
+            Filters don't apply to archived tickets; they stay on for the board.
+            <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
+          </p>
+          <p v-if="archivedError" class="text-sm text-destructive" data-testid="archived-error">
+            {{ archivedError }} <button class="underline" @click="loadArchived">Try again</button>
+          </p>
+          <LoadingState v-if="!archived && !archivedError" />
+          <template v-else-if="archived">
+            <ul v-if="archived.length" class="flex flex-col gap-2">
+              <li v-for="ticket in archived" :key="ticket.id">
+                <ArchivedRow
+                  :ticket="ticket"
+                  :column-name="columnName(ticket.columnId)"
+                  :can-restore="can('TicketEdit')"
+                  :can-delete="can('TicketDelete')"
+                  :busy="archivedBusy.has(ticket.id)"
+                  @open="openTicket(ticket)"
+                  @restore="restoreArchived(ticket)"
+                  @delete="askDelete(ticket)"
+                />
+              </li>
+            </ul>
+            <p v-else class="py-6 text-center text-sm text-muted-foreground" data-testid="archived-empty">
+              No archived tickets. Archiving a ticket hides it from the board; it shows here and can be restored.
+            </p>
+            <Button
+              v-if="archived.length && archivedMore"
+              variant="outline"
+              class="self-center"
+              :disabled="loadingMoreArchived"
+              data-testid="archived-more"
+              @click="loadMoreArchived"
+            >
+              <Loader2 v-if="loadingMoreArchived" class="size-4 animate-spin" />
+              Show older
+            </Button>
+          </template>
+        </div>
+        <AlertDialog v-model:open="confirmDeleteOpen">
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {{ deleting?.key }}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                The ticket, its history and its attachments are removed for good. Restore it instead to bring it back.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                class="bg-destructive text-white hover:bg-destructive/90"
+                data-testid="confirm-delete-archived"
+                @click="deleteArchived"
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+
+      <div v-else-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
+        <div v-if="backlogColumn" class="mx-auto flex max-w-3xl flex-col gap-2">
+          <VueDraggable
+            v-if="lists[listKey(ALL, backlogColumn.id)]"
+            v-model="lists[listKey(ALL, backlogColumn.id)]!"
+            tag="ol"
+            group="backlog"
+            handle=".backlog-handle"
+            class="flex flex-col gap-2"
+            :data-column-id="backlogColumn.id"
+            :disabled="!canMove"
+            :animation="150"
+            ghost-class="opacity-40"
+            data-testid="column-tickets"
+            @start="dragging = true"
+            @end="onDragEnd"
+          >
+            <li v-for="ticket in lists[listKey(ALL, backlogColumn.id)]" :key="ticket.id" :data-ticket-id="ticket.id">
+              <BacklogRow
+                :ticket="ticket"
+                :time-zone="auth.user?.workspaceTimeZone"
+                :can-move="canMove"
+                :moving="movingToBoard.has(ticket.id)"
+                @open="openTicket(ticket)"
+                @move-to-board="moveToBoard(ticket)"
+              />
+            </li>
+          </VueDraggable>
+          <p v-if="!lists[listKey(ALL, backlogColumn.id)]?.length && !filtersHideAll" class="py-6 text-center text-sm text-muted-foreground" data-testid="backlog-empty">
+            The backlog is empty. Ideas that aren't planned yet go here.
+          </p>
+          <ColumnAddTicket
+            v-if="can('TicketCreate')"
+            :board-id="board.id"
+            :column-id="backlogColumn.id"
+            :column-name="backlogColumn.name"
+            @created="onCreated"
+          />
+        </div>
+      </div>
+
+      <!-- Phones snap one column at a time, but not during a drag: a snap would undo the drag's autoscroll. -->
+      <div
+        v-else-if="groupBy === 'status'"
+        :class="['flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 max-sm:scroll-px-4 sm:px-6', !dragging && 'max-sm:snap-x max-sm:snap-mandatory']"
+        data-testid="board-columns"
+      >
+        <section
+          v-for="column in boardColumns"
+          :key="column.id"
+          class="flex max-h-full w-72 shrink-0 snap-start flex-col rounded-xl bg-muted/50 p-3 max-sm:w-[calc(100vw-4rem)]"
+          :data-testid="`column-${column.name}`"
+        >
+          <h3 class="mb-2 flex items-center justify-between text-sm font-medium">
+            <span data-testid="column-title">{{ column.name }}</span>
+            <span class="text-xs font-normal text-muted-foreground">{{ columnCount(column.id) }}</span>
+          </h3>
+          <div class="min-h-0 overflow-y-auto">
+            <TicketColumnList
+              v-if="lists[listKey(ALL, column.id)]"
+              v-model="lists[listKey(ALL, column.id)]!"
+              :column-id="column.id"
+              :lane-id="ALL"
+              :done="column.category === 'Done'"
+              :can-move="canMove"
+              :can-assign="canMove"
+              :assignable="assignable"
+              :time-zone="auth.user?.workspaceTimeZone"
+              @start="dragging = true"
+              @end="onDragEnd"
+              @open="openTicket"
+              @toggle-assignee="toggleAssignee"
+            />
+          </div>
+          <ColumnAddTicket
+            v-if="can('TicketCreate')"
+            :board-id="board.id"
+            :column-id="column.id"
+            :column-name="column.name"
+            @created="onCreated"
+          />
+          <p v-else-if="!columnCount(column.id)" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
+        </section>
+      </div>
+
+      <!-- Grouped by assignee: one row of columns per lane; new tickets are added in the status view. -->
+      <div v-else class="min-h-0 flex-1 overflow-auto p-4 sm:px-6" data-testid="board-lanes">
+        <div class="flex w-max flex-col gap-3">
+          <div class="sticky top-0 z-10 flex gap-3 bg-background pb-1">
+            <h3
+              v-for="column in boardColumns"
+              :key="column.id"
+              class="flex w-72 items-center justify-between px-3 text-sm font-medium"
+              :data-testid="`column-${column.name}`"
+            >
+              <span data-testid="column-title">{{ column.name }}</span>
+              <span class="text-xs font-normal text-muted-foreground">{{ columnCount(column.id) }}</span>
+            </h3>
+          </div>
+          <section v-for="lane in lanes" :key="lane.id" class="flex flex-col gap-2" :data-testid="`lane-${lane.name}`">
+            <h4 class="sticky left-0 flex w-fit items-center gap-2 px-1 text-sm font-medium">
+              <AssigneeAvatars
+                v-if="lane.id !== UNASSIGNED"
+                :assignees="[{ id: lane.id, displayName: lane.name, isDisabled: lane.isDisabled }]"
+              />
+              <span :class="lane.isDisabled && 'text-muted-foreground line-through'">{{ lane.name }}</span>
+              <span v-if="lane.isDisabled" class="text-xs text-muted-foreground">(disabled)</span>
+            </h4>
+            <div class="flex gap-3">
+              <div v-for="column in boardColumns" :key="column.id" class="w-72 shrink-0 rounded-xl bg-muted/50 p-2">
+                <TicketColumnList
+                  v-if="lists[listKey(lane.id, column.id)]"
+                  v-model="lists[listKey(lane.id, column.id)]!"
+                  :column-id="column.id"
+                  :lane-id="lane.id"
+                  :done="column.category === 'Done'"
+                  :can-move="canMove"
+                  :can-assign="canMove"
+                  :assignable="assignable"
+                  :time-zone="auth.user?.workspaceTimeZone"
+                  by-assignee
+                  @start="dragging = true"
+                  @end="onDragEnd"
+                  @open="openTicket"
+                  @toggle-assignee="toggleAssignee"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <TicketPanel
+        ref="panel"
+        :board="board"
+        :number="openNumber"
+        :assignable="assignable"
+        :labels="labels"
+        @labels-stale="loadLabels"
+        @changed="upsert"
+        @removed="removeTicket"
+        @close="closeTicket"
+        @repeat="onRepeat"
+      />
+      <RecurringDialog
+        v-model:open="repeatOpen"
+        :board-id="board.id"
+        :columns="board.columns"
+        :labels="labels"
+        :people="assignable"
+        :today="today"
+        :task="null"
+        :prefill="repeatFrom"
+        @saved="onRepeated"
+      />
+    </template>
+  </div>
+</template>

@@ -1,0 +1,24 @@
+namespace MarketingKanban.Domain.Entities;
+
+/// <summary>
+/// A comment on a ticket (business-rules#Comments). The body is rich text (a smaller subset than the
+/// description), sanitized on the server before it is stored. Kept when the ticket is archived, removed
+/// with the ticket. Its author edits and deletes it; Board Admins can delete any.
+/// </summary>
+public class Comment
+{
+    /// <summary>Characters of sanitized HTML.</summary>
+    public const int MaxBodyLength = 10_000;
+
+    public Guid Id { get; set; }
+    public Guid TicketId { get; set; }
+    public Guid AuthorId { get; set; }
+    public string Body { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>The last time the author changed the text; null when it never was.</summary>
+    public DateTimeOffset? EditedAt { get; set; }
+
+    public Ticket Ticket { get; set; } = null!;
+    public User Author { get; set; } = null!;
+}

@@ -1,0 +1,73 @@
+# Production and local: `docker compose up -d --build` builds locally; on the server
+# `docker compose pull && docker compose up -d` uses the GHCR images.
+# Settings come from .env next to this file (see .env.example).
+name: marketing-kanban
+
+x-defaults: &defaults
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  db:
+    <<: *defaults
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-marketing_kanban}
+      POSTGRES_USER: ${POSTGRES_USER:-marketing_kanban}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      # Postgres 18 keeps its data in a versioned subdirectory of /var/lib/postgresql.
+      - db_data:/var/lib/postgresql
+    networks:
+      - backend-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    <<: *defaults
+    image: ghcr.io/tuurkeersebilck/marketing-kanban-backend:latest
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      CONNECTION_STRING: Host=db;Port=5432;Database=${POSTGRES_DB:-marketing_kanban};Username=${POSTGRES_USER:-marketing_kanban};Password=${POSTGRES_PASSWORD}
+    volumes:
+      - attachments:/data/attachments
+    # No published port: only the frontend nginx reaches the API.
+    networks:
+      - frontend-backend
+      - backend-db
+
+  frontend:
+    <<: *defaults
+    image: ghcr.io/tuurkeersebilck/marketing-kanban-frontend:latest
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      # Bound to localhost: the host's nginx (behind Cloudflare) proxies the public domain here.
+      - "127.0.0.1:${FRONTEND_PORT:-8091}:80"
+    networks:
+      - frontend-backend
+
+volumes:
+  db_data:
+  attachments:
+
+networks:
+  frontend-backend:
+  backend-db:

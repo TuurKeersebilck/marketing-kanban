@@ -1,0 +1,146 @@
+using System.ComponentModel.DataAnnotations;
+using MarketingKanban.Api.Authorization;
+using MarketingKanban.Application.Tickets;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using Microsoft.AspNetCore.Mvc;
+
+namespace MarketingKanban.Api.Controllers;
+
+/// <summary>The length only stops oversized bodies; the real rule runs after trimming in TicketService.</summary>
+public sealed record CreateTicketRequest(
+    [Required] Guid? ColumnId,
+    [Required, MaxLength(Ticket.MaxTitleLength * 2)] string? Title,
+    DateOnly? DueDate,
+    TicketPriority? Priority);
+
+/// <summary>The whole editable state plus the version it was based on (409 TICKET_CHANGED when stale).</summary>
+public sealed record UpdateTicketRequest(
+    [Required, MaxLength(Ticket.MaxTitleLength * 2)] string? Title,
+    /// <summary>
+    /// Tiptap HTML, sanitized by the server; "" for none. The whole description each time. Required, so a
+    /// client that doesn't know the field (an app tab from before #21) is refused instead of erasing it.
+    /// </summary>
+    [Required(AllowEmptyStrings = true), MaxLength(Ticket.MaxDescriptionLength * 2)] string? Description,
+    DateOnly? DueDate,
+    TicketPriority? Priority,
+    [Required] uint? Version);
+
+/// <summary>
+/// BeforeId: the ticket that ends up directly above; AfterId: directly below. Both null: an empty column.
+/// Lane: only on the board grouped by assignee, the lane left and the lane dropped in (null = Unassigned).
+/// </summary>
+public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId, Guid? AfterId, LaneChange? Lane = null);
+
+public sealed record AssignRequest([Required] Guid? UserId);
+
+public sealed record AddLabelRequest([Required] Guid? LabelId);
+
+public sealed record WatcherRequest([Required] Guid? UserId);
+
+[Route("api/boards/{boardId:guid}/tickets")]
+public sealed class TicketsController(TicketService tickets) : ApiControllerBase
+{
+    /// <summary>
+    /// Active tickets in board order, or with <c>?archived=true</c> a page of archived ones (newest first;
+    /// <c>beforeArchivedAt</c> + <c>beforeNumber</c> from the last row for the next page, <c>limit</c> up to 500).
+    /// </summary>
+    [HttpGet]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<IReadOnlyList<TicketDto>> List(Guid boardId, CancellationToken ct, [FromQuery] bool archived = false,
+        [FromQuery] DateTimeOffset? beforeArchivedAt = null, [FromQuery] int? beforeNumber = null, [FromQuery] int? limit = null) =>
+        tickets.ListAsync(boardId, archived, ct, beforeArchivedAt, beforeNumber, limit);
+
+    [HttpGet("{ticketId:guid}")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<TicketDto> Get(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.GetAsync(boardId, ticketId, ct);
+
+    [HttpGet("number/{number:int}")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<TicketDto> GetByNumber(Guid boardId, int number, CancellationToken ct) =>
+        tickets.GetByNumberAsync(boardId, number, ct);
+
+    [HttpGet("{ticketId:guid}/activity")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<IReadOnlyList<TicketActivityDto>> Activity(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.ActivityAsync(boardId, ticketId, ct);
+
+    [HttpPost]
+    [RequiresPermission(Permission.TicketCreate)]
+    public async Task<ActionResult<TicketDto>> Create(Guid boardId, CreateTicketRequest request, CancellationToken ct)
+    {
+        var ticket = await tickets.CreateAsync(boardId, request.ColumnId!.Value, request.Title!, request.DueDate, request.Priority, ct);
+        return CreatedAtAction(nameof(Get), new { boardId, ticketId = ticket.Id }, ticket);
+    }
+
+    [HttpPut("{ticketId:guid}")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Update(Guid boardId, Guid ticketId, UpdateTicketRequest request, CancellationToken ct) =>
+        tickets.UpdateAsync(boardId, ticketId, request.Title!, request.Description, request.DueDate, request.Priority, request.Version!.Value, ct);
+
+    [HttpPost("{ticketId:guid}/move")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Move(Guid boardId, Guid ticketId, MoveTicketRequest request, CancellationToken ct) =>
+        tickets.MoveAsync(boardId, ticketId, request.ColumnId!.Value, request.BeforeId, request.AfterId, ct, request.Lane);
+
+    /// <summary>Board members and Workspace Admins, enabled ones only: who the pickers offer.</summary>
+    [HttpGet("~/api/boards/{boardId:guid}/assignable-users")]
+    [RequiresPermission(Permission.BoardView)]
+    public Task<IReadOnlyList<UserRefDto>> Assignable(Guid boardId, CancellationToken ct) =>
+        tickets.AssignableAsync(boardId, ct);
+
+    [HttpPost("{ticketId:guid}/assignees")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Assign(Guid boardId, Guid ticketId, AssignRequest request, CancellationToken ct) =>
+        tickets.AssignAsync(boardId, ticketId, request.UserId!.Value, ct);
+
+    [HttpPost("{ticketId:guid}/labels")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> AddLabel(Guid boardId, Guid ticketId, AddLabelRequest request, CancellationToken ct) =>
+        tickets.AddLabelAsync(boardId, ticketId, request.LabelId!.Value, ct);
+
+    [HttpDelete("{ticketId:guid}/labels/{labelId:guid}")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> RemoveLabel(Guid boardId, Guid ticketId, Guid labelId, CancellationToken ct) =>
+        tickets.RemoveLabelAsync(boardId, ticketId, labelId, ct);
+
+    [HttpDelete("{ticketId:guid}/assignees/{userId:guid}")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Unassign(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        tickets.UnassignAsync(boardId, ticketId, userId, ct);
+
+    /// <summary>Anyone on the board adds watchers, themselves included (who can be assigned can watch).</summary>
+    [HttpPost("{ticketId:guid}/watchers")]
+    [RequiresPermission(Permission.TicketWatch)]
+    public Task<TicketDto> AddWatcher(Guid boardId, Guid ticketId, WatcherRequest request, CancellationToken ct) =>
+        tickets.AddWatcherAsync(boardId, ticketId, request.UserId!.Value, ct);
+
+    [HttpDelete("{ticketId:guid}/watchers/{userId:guid}")]
+    [RequiresPermission(Permission.TicketWatch)]
+    public Task<TicketDto> RemoveWatcher(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct) =>
+        tickets.RemoveWatcherAsync(boardId, ticketId, userId, ct);
+
+    [HttpPost("{ticketId:guid}/move-to-board")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> MoveToBoard(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.MoveToBoardAsync(boardId, ticketId, ct);
+
+    [HttpPost("{ticketId:guid}/archive")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Archive(Guid boardId, Guid ticketId, CancellationToken ct) =>
+        tickets.SetArchivedAsync(boardId, ticketId, true, ct);
+
+    [HttpPost("{ticketId:guid}/restore")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> Restore(Guid boardId, Guid ticketId, CancellationToken ct, [FromQuery] bool inPlace = false) =>
+        tickets.SetArchivedAsync(boardId, ticketId, false, ct, inPlace);
+
+    [HttpDelete("{ticketId:guid}")]
+    [RequiresPermission(Permission.TicketDelete)]
+    public async Task<IActionResult> Delete(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await tickets.DeleteAsync(boardId, ticketId, ct);
+        return NoContent();
+    }
+}

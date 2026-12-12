@@ -1,0 +1,21 @@
+<template>
+  <h3>Labels</h3>
+  <p>Labels sort tickets by theme, channel or campaign. Each board has its own labels, with a name and a colour, managed in <strong>Board settings → Labels</strong>. Add them to a ticket in the side panel; they show as coloured chips on the card. Deleting a label removes it from every ticket.</p>
+
+  <h3>Filters</h3>
+  <p>The bar above the board and the Backlog tab narrows what you see:</p>
+  <ul>
+    <li><strong>Assigned to me</strong>, <strong>Assignee</strong> (or Unassigned), <strong>Label</strong>, <strong>Priority</strong> (or none) and <strong>Due</strong> (Overdue, This week, No due date).</li>
+    <li>Choices within one filter add up (Ann <em>or</em> Bob); different filters narrow down (Ann's tickets <em>and</em> High priority).</li>
+    <li>"This week" is today through Sunday.</li>
+    <li><strong>Clear</strong> removes every filter.</li>
+  </ul>
+  <p>Filters are part of the page address: copy it to share a filtered board. "Assigned to me" in a shared link shows each person their own tickets. The Archived tab ignores filters.</p>
+
+  <h3>Searching</h3>
+  <p><strong>Search this board</strong>, in the filter bar, finds tickets on the board by key, title or description.</p>
+  <p>To search every board you can see, press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>Cmd</kbd> + <kbd>K</kbd> on a Mac) or click <strong>Search tickets</strong> at the top. Type a key (<code>SOC-12</code>, <code>soc12</code> or just <code>12</code>) or at least two characters of a title or description, then press <kbd>Enter</kbd> or click a result. Archived tickets are found too, marked as archived. Comments aren't searched.</p>
+
+  <h3>My tasks</h3>
+  <p><RouterLink to="/my-tasks">My tasks</RouterLink>, at the top of the sidebar, lists every open ticket assigned to you on all your boards, grouped by due date: Overdue, Today, This week, Later and No due date. Change a ticket's status right there; moving it to Done takes it off the list.</p>
+</template>
