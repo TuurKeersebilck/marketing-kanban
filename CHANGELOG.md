@@ -55,6 +55,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Copy link in the ticket panel header: copies the ticket's full address for Slack or Teams, and shows it to copy by hand where the browser won't (#93)
 - Create labels from the label picker: type to find a label, or type a new name and choose Create label; anyone on the board may (new `LabelCreate` permission), the colour is picked automatically, and Board Admins still rename, recolour and delete labels in Board settings (#92)
 - @mentions in comments: type @ and a name to mention someone on the board; they get a "mentioned you" email (a new setting, on by default) whether or not they watch the ticket, instead of the "commented" one. Editing a comment notifies only people newly mentioned (#94)
+- A bell at the top right with every notification about your tickets (changes, comments, mentions, assignments and reminders), live, with an unread count. Click one to open the ticket; "Mark all as read" clears them. Settings → Notifications now chooses what is also emailed; emails work as before. Notifications are kept for 30 days (#95)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

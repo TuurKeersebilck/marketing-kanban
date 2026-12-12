@@ -50,6 +50,9 @@ public static class DependencyInjection
         // Off in tests (they run passes themselves). Safe with more instances: each archive re-checks in its UPDATE.
         if (configuration.GetValue("AUTO_ARCHIVE_WORKER_ENABLED", true))
             services.AddHostedService<Recurring.AutoArchiveWorker>();
+        // Off in tests (they run passes themselves). Safe with more instances: a delete by age.
+        if (configuration.GetValue("INBOX_CLEANUP_WORKER_ENABLED", true))
+            services.AddHostedService<InboxCleanupWorker>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AppDbContext>("database");

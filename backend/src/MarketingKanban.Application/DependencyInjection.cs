@@ -51,6 +51,8 @@ public static class DependencyInjection
         services.AddScoped<CommentService>();
         services.AddScoped<NotificationPreferenceService>();
         services.AddScoped<TicketNotifier>();
+        services.AddScoped<Realtime.InboxSignals>();
+        services.AddScoped<Notifications.InboxService>();
         services.AddScoped<WorkspaceClock>();
         services.AddScoped<RecurringTaskService>();
         services.AddScoped<RecurringTicketGenerator>();

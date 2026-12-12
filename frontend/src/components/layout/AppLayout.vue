@@ -6,6 +6,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import { Separator } from "@/components/ui/separator";
 import AppSidebar from "./AppSidebar.vue";
 import QuickJump from "./QuickJump.vue";
+import NotificationBell from "./NotificationBell.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { pageTitleOverride } from "@/composables/usePageTitle";
 
@@ -38,6 +39,7 @@ const title = computed(() => pageTitleOverride.value ?? (route.meta.title as str
             {{ isMac ? "⌘" : "Ctrl" }} K
           </kbd>
         </button>
+        <NotificationBell />
       </header>
       <QuickJump v-model:open="searching" />
       <main class="min-h-0 flex-1 overflow-auto">

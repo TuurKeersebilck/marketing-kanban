@@ -45,6 +45,7 @@ try
     builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddSingleton<MarketingKanban.Api.Realtime.BoardConnections>();
     builder.Services.AddSingleton<MarketingKanban.Application.Realtime.IBoardEvents, MarketingKanban.Api.Realtime.BoardEvents>();
+    builder.Services.AddSingleton<MarketingKanban.Application.Realtime.IInboxEvents, MarketingKanban.Api.Realtime.InboxEvents>();
 
     // Same settings for everything written outside MVC (middleware, minimal endpoints).
     builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -134,6 +135,7 @@ try
     app.UseAuthentication();
     app.UseAuthorization();
     app.UseRateLimiter();
+    app.UseMiddleware<MarketingKanban.Api.Realtime.InboxSignalMiddleware>();
 
     if (app.Environment.IsDevelopment())
         app.MapOpenApi();
