@@ -148,6 +148,16 @@ describe("in-app help (#65)", () => {
       expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
     });
 
+    it("ignores a malformed section in the address", async () => {
+      const errors: unknown[] = [];
+      const onError = (e: ErrorEvent) => errors.push(e.error);
+      window.addEventListener("error", onError);
+      await open("/help/archive#%E0");
+      window.removeEventListener("error", onError);
+      expect(helpTitle()).toBe("Archive or delete");
+      expect(errors).toEqual([]);
+    });
+
     it("says so when nothing matches", async () => {
       await open("/help");
       await ask("xyzzy");

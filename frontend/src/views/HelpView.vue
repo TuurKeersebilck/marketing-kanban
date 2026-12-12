@@ -30,7 +30,12 @@ watch(
 
 /** Scrolls to the section in the address (`/help/archive#auto-archive`) and marks it for a moment. */
 function showHash() {
-  const id = decodeURIComponent(route.hash.slice(1));
+  let id = "";
+  try {
+    id = decodeURIComponent(route.hash.slice(1));
+  } catch {
+    return; // a malformed address (#%E0): nothing to scroll to
+  }
   const heading = id ? article.value?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`) : null;
   if (!heading) return;
   heading.scrollIntoView({ block: "start" });
