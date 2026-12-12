@@ -486,6 +486,46 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
 
+    it("keeps Retry for an unsaved title through later label changes, and drops it when the title is put back", async () => {
+      vi.mocked(ticketService.update).mockRejectedValueOnce(offline);
+      vi.mocked(ticketService.addLabel)
+        .mockResolvedValueOnce(ticket({ version: 8 }))
+        .mockRejectedValueOnce(offline);
+      const wrapper = await mountPanel();
+      const vm = wrapper.vm as unknown as { onToggleLabel: (id: string, add: boolean) => Promise<void> };
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      vi.mocked(ticketService.update).mockRejectedValue(offline); // the save after each label change fails too
+
+      await vm.onToggleLabel("l1", true); // arrives
+      await flushPromises();
+      expect(status().dataset.state).toBe("failed");
+      expect(inBody("[data-testid=save-retry]")).not.toBeNull();
+
+      await vm.onToggleLabel("l2", true); // doesn't
+      await flushPromises();
+      expect(inBody("[data-testid=save-retry]")).not.toBeNull();
+
+      (await typeTitle("Launch post")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      expect(inBody("[data-testid=save-retry]")).toBeNull();
+      expect(status().dataset.state).toBe("idle");
+      wrapper.unmount();
+    });
+
+    it("offers no Retry for an error that isn't about the connection", async () => {
+      vi.mocked(ticketService.update).mockRejectedValueOnce(new TypeError("boom"));
+      const wrapper = await mountPanel();
+
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+
+      expect(status().dataset.state).toBe("failed");
+      expect(inBody("[data-testid=save-retry]")).toBeNull();
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch post");
+      wrapper.unmount();
+    });
+
     it("finishes a running save after the panel closed, and starts the next ticket clean", async () => {
       let finish!: (t: Ticket) => void;
       vi.mocked(ticketService.update).mockImplementation(() => new Promise((r) => (finish = r)));
@@ -555,6 +595,9 @@ describe("TicketPanel", () => {
 
     expect(ticketService.update).toHaveBeenCalledTimes(1);
     expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", description: null, dueDate: null, priority: null }, 7);
+    (wrapper.vm as unknown as DescriptionVm).flushDescription();
+    await flushPromises();
+    expect(inBody("[data-testid=save-status]")!.dataset.state).toBe("failed"); // never "Saved" for text not sent
     wrapper.unmount();
   });
 

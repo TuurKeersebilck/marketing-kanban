@@ -21,7 +21,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
 import { useAuthStore } from "@/stores/auth";
-import { toApiError } from "@/lib/apiError";
+import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
   TICKET_MAX_DESCRIPTION,
@@ -112,26 +112,51 @@ function fill(from: Ticket, keepDescription = false) {
 const saving = ref(false);
 let saveAgain = false;
 
+// Up here: the save status below reads it while the panel sets up.
+const descriptionTooLong = computed(() => (draft.description?.length ?? 0) > TICKET_MAX_DESCRIPTION);
+
 /**
  * The header's save status (#90), for changes made in this panel (not someone else's live update):
  * Saving while a field save, a status, assignee or label change runs or typed text waits for its second;
- * then Saved, or Not saved after a failure, with Retry when the change is still in the fields.
+ * Not saved while a field change that failed to arrive is still in the fields (with Retry) or the
+ * description is too long to send; otherwise the last outcome, Saved or Not saved.
  */
 const outcome = ref<"idle" | "saved" | "failed">("idle");
-const retryable = ref(false);
+/** A field save didn't arrive (offline, server error): Retry shows while its change is still unsaved. */
+const fieldRetry = ref(false);
 /** The description was typed and waits for its second before it is sent. */
 const typing = ref(false);
 /** A status, assignee or label change is running. */
 const fieldAction = ref(false);
-const saveStatus = computed(() => (saving.value || typing.value || fieldAction.value ? "saving" : outcome.value));
+/** Fields with a committed change the server doesn't have yet (a title still being typed doesn't count). */
+const unsaved = computed(() => {
+  const current = ticket.value;
+  return !!current && Object.values(changes(current, descriptionBase.value, fieldsToSave())).some(Boolean);
+});
+const retryable = computed(() => fieldRetry.value && unsaved.value);
+const saveStatus = computed(() => {
+  if (saving.value || typing.value || fieldAction.value) return "saving";
+  if (retryable.value || (descriptionTooLong.value && editable.value)) return "failed";
+  return outcome.value;
+});
+// The failed change was put back by hand: nothing is lost any more.
+watch(unsaved, (now) => {
+  if (!now && fieldRetry.value) {
+    fieldRetry.value = false;
+    outcome.value = "idle";
+  }
+});
 /** Only for the ticket still shown: an answer for the one left behind doesn't speak for this one. */
-function settle(current: Ticket, ok: boolean, canRetry = false) {
+function settle(current: Ticket, ok: boolean) {
+  if (ticket.value?.id === current.id) outcome.value = ok ? "saved" : "failed";
+}
+/** A field save's outcome: like settle, and it decides whether Retry is offered. */
+function settleFields(current: Ticket, ok: boolean, canRetry = false) {
   if (ticket.value?.id !== current.id) return;
-  outcome.value = ok ? "saved" : "failed";
-  retryable.value = canRetry;
+  settle(current, ok);
+  fieldRetry.value = canRetry;
 }
 function retry() {
-  retryable.value = false;
   void save();
 }
 /** Settles when the running save (and whatever it queued) is done. */
@@ -167,7 +192,7 @@ watch(
     saveLeft();
     saveAgain = false;
     outcome.value = "idle";
-    retryable.value = false;
+    fieldRetry.value = false;
     if (number === null) {
       latest++;
       ticket.value = null; // closed: nothing left for a later saveLeft to send again
@@ -205,7 +230,6 @@ async function save() {
   }
 }
 
-const descriptionTooLong = computed(() => (draft.description?.length ?? 0) > TICKET_MAX_DESCRIPTION);
 
 /** A description over the limit isn't sent (the server would refuse the whole save): the panel says so instead. */
 function fieldsToSave(): TicketFields {
@@ -246,7 +270,7 @@ async function saveOnce() {
       if (draft.priority === sent.priority) draft.priority = updated.priority;
       descriptionBase.value = sent.description;
     }
-    settle(current, true);
+    settleFields(current, true);
     emit("changed", updated);
   } catch (err) {
     const error = toApiError(err);
@@ -260,26 +284,28 @@ async function saveOnce() {
     if (error.code === "TICKET_CHANGED") {
       toast.error("Someone else changed this ticket at the same time. It's reloaded: make your change again.");
       await reload(current);
-      settle(current, false);
+      settleFields(current, false);
     } else if (error.status === 404) {
       toast.error("This ticket was deleted.");
+      settleFields(current, false);
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
-    } else if (transient(error.status)) {
+    } else if (transient(error)) {
       // Offline or a server hiccup: the change stays in the fields for Retry (or the next save, or closing).
       toast.error(error.message);
-      settle(current, false, true);
+      settleFields(current, false, true);
     } else {
       // Refused (an invalid value): sending it again won't help, so show what is saved.
       toast.error(error.message);
       if (ticket.value?.id === current.id) fill(ticket.value, true);
-      settle(current, false);
+      settleFields(current, false);
     }
   }
 }
 
-/** No answer, a server error or too many requests: worth trying again. */
-const transient = (status: number | undefined) => status === undefined || status === 0 || status === 429 || status >= 500;
+/** No answer, a timeout, a server error or too many requests: worth trying again. Anything else isn't. */
+const transient = (error: ApiError) =>
+  error.code === NETWORK_ERROR || error.status === 408 || error.status === 429 || (error.status ?? 0) >= 500;
 
 /**
  * Someone else saved first. When they changed other fields than we did (a teammate dragged the card,
