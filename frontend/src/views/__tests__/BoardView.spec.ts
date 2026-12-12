@@ -184,4 +184,68 @@ describe("BoardView: managing columns from the board (#91)", () => {
     expect(wrapper.findAll("[data-testid=column-title]").map((t) => t.text())).toEqual(["Ready", "Done"]);
     wrapper.unmount();
   });
+
+  it("keeps the rename field open with a message for an empty name", async () => {
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-rename]")!.click();
+    await flushPromises();
+    const input = wrapper.get("[data-testid=column-rename-input]");
+    await input.setValue("  ");
+    await input.trigger("keydown", { key: "Enter" });
+
+    expect(wrapper.find("[data-testid=column-rename-error]").text()).toBe("Enter a name.");
+    expect(columnService.update).not.toHaveBeenCalled();
+    await input.trigger("blur"); // leaving it empty puts the saved name back
+    expect(wrapper.findAll("[data-testid=column-title]").map((t) => t.text())).toEqual(["To Do", "Done"]);
+    wrapper.unmount();
+  });
+
+  it("still asks the server about a column deleted meanwhile, and shows its answer instead of a success", async () => {
+    const withoutTodo = { ...makeBoard(admin), columns: makeBoard(admin).columns.filter((c) => c.id !== "todo") };
+    let releaseMove!: () => void;
+    // The queued move's answer is the board after someone else deleted To Do.
+    vi.mocked(columnService.move).mockReturnValueOnce(new Promise((r) => (releaseMove = () => r(withoutTodo))));
+    vi.mocked(columnService.update).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 404, data: { code: "COLUMN_NOT_FOUND", message: "Column not found." } },
+    });
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "Done");
+    inBody("[data-testid=column-menu-left]")!.click(); // queued first
+    await flushPromises();
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-category]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await flushPromises();
+    inBody("[data-testid=column-category-Done]")!.click();
+    releaseMove();
+    await flushPromises();
+
+    expect(columnService.update).toHaveBeenCalledWith("b1", "todo", "To Do", "Done");
+    expect(error).toHaveBeenCalledWith("Column not found.");
+    expect(success).not.toHaveBeenCalledWith(expect.stringContaining("is now"));
+    wrapper.unmount();
+  });
+
+  it("drops a queued column action when the board changed before it could run", async () => {
+    let releaseMove!: () => void;
+    vi.mocked(columnService.move).mockReturnValueOnce(new Promise((r) => (releaseMove = () => r(makeBoard(admin)))));
+    const wrapper = await mountView(admin);
+
+    await openMenu(wrapper, "Done");
+    inBody("[data-testid=column-menu-left]")!.click();
+    await flushPromises();
+    await openMenu(wrapper, "To Do");
+    inBody("[data-testid=column-menu-delete]")!.click();
+    await flushPromises();
+    inBody("[data-testid=confirm-delete-column]")!.click();
+    current.value = { ...makeBoard(admin), id: "b2", prefix: "MKT" }; // another board now
+    releaseMove();
+    await flushPromises();
+
+    expect(columnService.remove).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
 });

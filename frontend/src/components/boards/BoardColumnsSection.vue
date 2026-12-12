@@ -51,7 +51,7 @@ async function rename(column: Column) {
     return;
   }
   if (sent === column.name) return;
-  const board = await actions.rename(column.id, sent);
+  const board = await actions.rename(column, sent);
   const saved = board?.columns.find((c) => c.id === column.id);
   // Keep whatever was typed while the request was on its way.
   if (saved && drafts[column.id]?.trim() === sent) drafts[column.id] = saved.name;
@@ -61,7 +61,7 @@ async function rename(column: Column) {
 async function recategorise(column: Column, value: unknown) {
   const category = value as ColumnCategory;
   if (category === column.category) return;
-  const board = await actions.recategorise(column.id, category);
+  const board = await actions.recategorise(column, category);
   if (board) toast.success(`${column.name} is now ${COLUMN_CATEGORY_LABELS[category as keyof typeof COLUMN_CATEGORY_LABELS]}`);
 }
 

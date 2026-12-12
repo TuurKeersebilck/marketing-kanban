@@ -93,14 +93,14 @@ const showSettings = computed(() => can("BoardManage") || can("BoardManageMember
  * for people with BoardManage only. Each answer is the whole board.
  */
 const canManageColumns = computed(() => can("BoardManage"));
-const columnActions = useColumnActions(() => board.value!, apply);
+const columnActions = useColumnActions(() => board.value, apply);
 async function renameColumn(column: Column, name: string) {
-  if (await columnActions.rename(column.id, name)) toast.success(`Column renamed to ${name}`);
+  if (await columnActions.rename(column, name)) toast.success(`Column renamed to ${name}`);
 }
 async function recategoriseColumn(column: Column, category: ColumnCategory) {
   const label = COLUMN_CATEGORY_LABELS[category as keyof typeof COLUMN_CATEGORY_LABELS];
   // A column that becomes Done completes its tickets on the server: reload them.
-  if (await columnActions.recategorise(column.id, category)) {
+  if (await columnActions.recategorise(column, category)) {
     toast.success(`${column.name} is now ${label}`);
     void loadTickets();
   }
@@ -121,19 +121,26 @@ async function addColumn(name: string, category: ColumnCategory) {
  */
 const columnOrder = ref<Column[]>([]);
 const draggingColumn = ref(false);
+/** From the drop until the server answers: a live update meanwhile would snap the columns back for a moment. */
+const movingColumn = ref(false);
 function syncColumnOrder() {
-  if (!draggingColumn.value) columnOrder.value = [...boardColumns.value];
+  if (!draggingColumn.value && !movingColumn.value) columnOrder.value = [...boardColumns.value];
 }
 watch(boardColumns, syncColumnOrder, { immediate: true });
 async function onColumnDragEnd(event: SortableEvent) {
   draggingColumn.value = false;
   const id = (event.item as HTMLElement).dataset.columnId;
   if (!id || event.oldIndex === event.newIndex) return syncColumnOrder();
-  await nextTick(); // v-model has the drop now
-  const index = columnOrder.value.findIndex((c) => c.id === id);
-  const afterId = index > 0 ? columnOrder.value[index - 1]!.id : null;
-  await columnActions.moveAfter(id, afterId);
-  syncColumnOrder(); // the server's order, also after a refusal
+  movingColumn.value = true;
+  try {
+    await nextTick(); // v-model has the drop now
+    const index = columnOrder.value.findIndex((c) => c.id === id);
+    const afterId = index > 0 ? columnOrder.value[index - 1]!.id : null;
+    await columnActions.moveAfter(id, afterId);
+  } finally {
+    movingColumn.value = false;
+    syncColumnOrder(); // the server's order, also after a refusal
+  }
 }
 
 /** The board's active tickets in board order (column, then position), as the server confirmed them. */

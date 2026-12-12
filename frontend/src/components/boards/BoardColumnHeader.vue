@@ -66,15 +66,25 @@ async function onMenuClosed(event: Event) {
   el?.focus();
   el?.select();
 }
-/** Enter or leaving the field saves; an empty name or the same name changes nothing. Esc keeps the old name. */
-function finishRename() {
+/**
+ * Enter or leaving the field saves, like the other fields that save themselves. Enter on an empty
+ * name keeps the field open and says why; leaving it empty puts the saved name back (as in Board
+ * settings). Esc keeps the old name.
+ */
+const emptyError = ref(false);
+function finishRename(event?: KeyboardEvent) {
   if (!renaming.value) return;
-  renaming.value = false;
   const name = draft.value.trim();
+  if (!name && event) {
+    emptyError.value = true;
+    return;
+  }
+  cancelRename();
   if (name && name !== props.column.name) emit("rename", name);
 }
 function cancelRename() {
   renaming.value = false;
+  emptyError.value = false;
 }
 
 function onCategory(value: unknown) {
@@ -86,19 +96,23 @@ const confirmOpen = ref(false);
 
 <template>
   <div class="flex min-h-8 items-center justify-between gap-1 text-sm font-medium">
-    <Input
-      v-if="renaming"
+    <div v-if="renaming" class="flex min-w-0 flex-1 flex-col gap-1">
+      <Input
       ref="input"
       v-model="draft"
       :maxlength="COLUMN_MAX_NAME"
       class="h-7 bg-background"
       :aria-label="`Name of ${column.name}`"
+      :aria-invalid="emptyError"
       data-testid="column-rename-input"
+      @input="emptyError = false"
       @keydown.enter.prevent="finishRename"
       @keydown.esc.prevent="cancelRename"
-      @blur="finishRename"
+      @blur="finishRename()"
     />
-    <span v-else class="min-w-0 truncate" data-testid="column-title">{{ column.name }}</span>
+    <p v-if="emptyError" class="text-xs font-normal text-destructive" data-testid="column-rename-error">Enter a name.</p>
+    </div>
+    <h3 v-else class="min-w-0 truncate" data-testid="column-title">{{ column.name }}</h3>
     <span class="flex shrink-0 items-center gap-0.5">
       <span class="px-1 text-xs font-normal text-muted-foreground">{{ count }}</span>
       <DropdownMenu v-if="canManage">
