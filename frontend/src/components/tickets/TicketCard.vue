@@ -3,6 +3,7 @@ import { UserPlus, Users } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
+import TicketBadges from "@/components/tickets/TicketBadges.vue";
 import TicketDueDate from "@/components/tickets/TicketDueDate.vue";
 import TicketPriorityIcon from "@/components/tickets/TicketPriorityIcon.vue";
 import type { Ticket, UserRef } from "@/services/tickets";
@@ -42,8 +43,9 @@ const emit = defineEmits<{ open: []; toggleAssignee: [userId: string, assign: bo
       </span>
       <span class="line-clamp-3 break-words pr-1">{{ ticket.title }}</span>
       <LabelChips :labels="ticket.labels" />
-      <span class="flex min-h-6 items-center pr-16">
+      <span class="flex min-h-6 flex-wrap items-center gap-x-2.5 gap-y-1 pr-16">
         <TicketDueDate :due-date="ticket.dueDate" :done="done" :time-zone="timeZone" />
+        <TicketBadges :badges="ticket.badges" />
       </span>
     </button>
     <!-- Outside the card's button: a button can't hold another one. -->

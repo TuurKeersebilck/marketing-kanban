@@ -1,5 +1,6 @@
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Authorization;
+using MarketingKanban.Application.Tickets;
 using MarketingKanban.Application.Workspaces;
 using MarketingKanban.Domain;
 using MarketingKanban.Domain.Entities;
@@ -123,10 +124,11 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
         var ticket = new Ticket
         {
             Id = Guid.NewGuid(), BoardId = task.BoardId, ColumnId = task.ColumnId, Number = number, Title = task.Title,
-            Description = task.Description, DescriptionText = sanitizer.PlainText(task.Description), DueDate = date, Priority = task.Priority, Position = FractionalIndex.Between(last, null),
+            DueDate = date, Priority = task.Priority, Position = FractionalIndex.Between(last, null),
             CompletedAt = category == ColumnCategory.Done ? now : null,
             CreatedById = task.CreatedById, CreatedAt = now, UpdatedAt = now,
         };
+        ticket.SetDescription(task.Description, sanitizer);
         db.Tickets.Add(ticket);
 
         // People who can't see the board (left, disabled, demoted) are skipped, not assigned.

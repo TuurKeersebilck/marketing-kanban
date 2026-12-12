@@ -166,4 +166,13 @@ public class DescriptionSanitizerTests
     {
         Assert.Null(CleanComment(html));
     }
+
+    [Theory]
+    [InlineData(null, 0, 0)]
+    [InlineData("<p>No list</p><ul><li>plain item</li></ul>", 0, 0)]
+    [InlineData("<ul data-type=\"taskList\"><li data-type=\"taskItem\" data-checked=\"true\"><p>a</p></li><li data-type=\"taskItem\" data-checked=\"false\"><p>b</p></li></ul>", 2, 1)]
+    // Attribute order as Tiptap writes it, and a nested checklist counts its items too.
+    [InlineData("<ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><p>a</p><ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><p>a1</p></li></ul></li></ul>", 2, 2)]
+    public void Counts_checklist_items_and_ticked_ones(string? html, int total, int done) =>
+        Assert.Equal((total, done), new DescriptionSanitizer().Checklist(html));
 }

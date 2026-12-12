@@ -20,4 +20,7 @@ public interface IDescriptionSanitizer
 
     /// <summary>The words of a sanitized description, blocks separated by a space, for search. Null for none.</summary>
     string? PlainText(string? html);
+
+    /// <summary>Checklist items of a sanitized description, and how many are ticked.</summary>
+    (int Total, int Done) Checklist(string? html);
 }

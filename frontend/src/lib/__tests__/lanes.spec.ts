@@ -7,7 +7,7 @@ const bob: Assignee = { id: "bob", displayName: "Bob", isDisabled: true };
 const ticket = (id: string, assignees: Assignee[], columnId = "todo"): Ticket => ({
   id, boardId: "b1", columnId, number: 1, key: "SOC-001", title: id, description: null, dueDate: null, priority: null, position: "a0",
   isArchived: false, archivedAt: null, completedAt: null, createdBy: { id: "ann", displayName: "Ann" }, createdAt: "", updatedAt: "",
-  version: 1, assignees, labels: [],
+  version: 1, assignees, labels: [], badges: { hasDescription: false, checklistDone: 0, checklistTotal: 0, comments: 0, attachments: 0 },
 });
 const onBoard = (columnId: string) => columnId !== "backlog";
 

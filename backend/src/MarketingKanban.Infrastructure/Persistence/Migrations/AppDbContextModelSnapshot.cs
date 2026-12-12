@@ -607,6 +607,12 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("BoardId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ChecklistDone")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ChecklistTotal")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ColumnId")
                         .HasColumnType("uuid");
 

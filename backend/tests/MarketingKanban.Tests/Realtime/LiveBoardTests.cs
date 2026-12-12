@@ -143,6 +143,25 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Comments_send_the_card_again_with_its_count()
+    {
+        await SetUpAsync();
+        var id = (await CreateAsync("Launch")).GetProperty("id").GetGuid();
+        var ann = await ConnectAsync(_ann);
+        Assert.True(await ann.Connection.InvokeAsync<bool>("JoinBoard", _board.Id));
+
+        var comment = await Json(await As(_admin).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{id}/comments", new { body = "<p>Hi</p>" }));
+        var (added, card) = await ann.NextAsync();
+        Assert.Equal("ticketChanged", added);
+        Assert.Equal(1, card.GetProperty("badges").GetProperty("comments").GetInt32());
+
+        await As(_admin).DeleteAsync($"/api/boards/{_board.Id}/comments/{comment.GetProperty("id").GetGuid()}");
+        var (removed, after) = await ann.NextAsync();
+        Assert.Equal("ticketChanged", removed);
+        Assert.Equal(0, after.GetProperty("badges").GetProperty("comments").GetInt32());
+    }
+
+    [Fact]
     public async Task Non_members_cant_join_and_hear_nothing()
     {
         await SetUpAsync();

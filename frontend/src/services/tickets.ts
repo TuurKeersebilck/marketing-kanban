@@ -38,8 +38,19 @@ export interface Ticket {
   assignees: Assignee[];
   /** By name. */
   labels: Label[];
+  /** What the card shows without opening the ticket. */
+  badges: TicketBadges;
   /** Who gets its notifications, by name. Only when one ticket is read; null in board and backlog lists. */
   watchers?: Assignee[] | null;
+}
+
+/** Counts for the card (#88). Attachments: files in the list, not images in the description. */
+export interface TicketBadges {
+  hasDescription: boolean;
+  checklistDone: number;
+  checklistTotal: number;
+  comments: number;
+  attachments: number;
 }
 
 /** A disabled assignee stays on the ticket, marked. */

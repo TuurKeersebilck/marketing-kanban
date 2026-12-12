@@ -43,8 +43,13 @@ public sealed record TicketDto(
     IReadOnlyList<AssigneeDto> Assignees,
     /// <summary>By name.</summary>
     IReadOnlyList<TicketLabelDto> Labels,
+    /// <summary>What the card shows without opening the ticket (#88): a description, checklist progress, counts.</summary>
+    TicketBadgesDto Badges,
     /// <summary>By name. Null in board and backlog lists: read the ticket.</summary>
     IReadOnlyList<AssigneeDto>? Watchers = null);
+
+/// <param name="Attachments">Files in the list; inline images of the description don't count.</param>
+public sealed record TicketBadgesDto(bool HasDescription, int ChecklistDone, int ChecklistTotal, int Comments, int Attachments);
 
 public sealed record TicketActivityDto(
     Guid Id,
@@ -240,8 +245,7 @@ public sealed class TicketService(
             Log(ticket.Id, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
         if (ticket.Description != description)
         {
-            ticket.Description = description;
-            ticket.DescriptionText = sanitizer.PlainText(description);
+            ticket.SetDescription(description, sanitizer);
             await LogDescriptionChangeAsync(ticket.Id, now, ct);
         }
         if (ticket.DueDate != dueDate)
@@ -647,10 +651,24 @@ public sealed class TicketService(
                 .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled)).ToList(),
             t.Labels.OrderBy(l => l.Label.NormalizedName)
                 .Select(l => new TicketLabelDto(l.LabelId, l.Label.Name, l.Label.Color)).ToList(),
+            new TicketBadgesDto(t.Description != null, t.ChecklistDone, t.ChecklistTotal,
+                t.Comments.Count, t.Attachments.Count(a => !a.IsInline)),
             withDescription
                 ? t.Watchers.OrderBy(w => w.User.DisplayName).ThenBy(w => w.UserId)
                     .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled)).ToList()
                 : null));
+
+    /// <summary>
+    /// A comment or file added or removed (#88): the card's counts changed, so everyone watching the board
+    /// gets it again. Best effort: the change is saved, and a reload shows it anyway.
+    /// </summary>
+    public async Task CardChangedAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        var card = await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId), withDescription: false)
+            .SingleOrDefaultAsync(ct);
+        if (card is not null)
+            await events.TicketChangedAsync(card, ct);
+    }
 
     /// <summary>After a saved change: the ticket for the caller, and its card for everyone watching the board live (#35).</summary>
     private async Task<TicketDto> ChangedAsync(Guid boardId, Guid ticketId, CancellationToken ct)

@@ -32,7 +32,7 @@ public sealed record CommentDto(
 /// </summary>
 public sealed class CommentService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    TicketNotifier notifier)
+    TicketNotifier notifier, TicketService tickets)
 {
     /// <summary>The ticket's comments, newest first. Archived tickets too: they keep their comments.</summary>
     public async Task<IReadOnlyList<CommentDto>> ListAsync(Guid boardId, Guid ticketId, CancellationToken ct)
@@ -65,6 +65,7 @@ public sealed class CommentService(
         Log(ticketId, TicketActivityType.CommentAdded, null, now);
         await notifier.QueueAsync(ticketId, NotificationEvent.Commented, $"commented: “{TicketNotifier.Excerpt(body)}”", ct);
         await SaveOrTicketNotFoundAsync(ticketId, ct);
+        await tickets.CardChangedAsync(boardId, ticketId, CancellationToken.None); // the comment count
         return await ReadAsync(comment.Id, ct);
     }
 
@@ -115,6 +116,7 @@ public sealed class CommentService(
         Log(comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, time.GetUtcNow());
         await SaveOrTicketNotFoundAsync(comment.TicketId, ct);
         await tx.CommitAsync(ct);
+        await tickets.CardChangedAsync(boardId, comment.TicketId, CancellationToken.None); // the comment count
     }
 
     private sealed record Rights(Guid UserId, bool DeleteAny, bool Comment);
