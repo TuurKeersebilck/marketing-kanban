@@ -975,9 +975,10 @@ async function onRestore() {
       </div>
 
       <!-- Grouped by assignee: one row of columns per lane; new tickets are added in the status view. -->
-      <div v-else class="min-h-0 flex-1 overflow-auto p-4 sm:px-6" data-testid="board-lanes">
+      <div v-else class="min-h-0 flex-1 overflow-auto px-4 pb-4 sm:px-6" data-testid="board-lanes">
+        <!-- The top padding is on the sticky header row, so no strip of cards shows above it while scrolling. -->
         <div class="flex w-max flex-col gap-3">
-          <div class="sticky top-0 z-10 flex gap-3 bg-background pb-1">
+          <div class="sticky top-0 z-10 flex gap-3 bg-background pt-4 pb-1">
             <BoardColumnHeader
               v-for="(column, index) in boardColumns"
               :key="column.id"
