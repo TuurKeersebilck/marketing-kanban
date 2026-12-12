@@ -54,6 +54,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Columns from the board itself: Board Admins get a menu on each column header (rename, category, move left or right, delete), "+ Add column" after the last column and drag on the header to reorder, with the same rules as Board settings (#91)
 - Copy link in the ticket panel header: copies the ticket's full address for Slack or Teams, and shows it to copy by hand where the browser won't (#93)
 - Create labels from the label picker: type to find a label, or type a new name and choose Create label; anyone on the board may (new `LabelCreate` permission), the colour is picked automatically, and Board Admins still rename, recolour and delete labels in Board settings (#92)
+- @mentions in comments: type @ and a name to mention someone on the board; they get a "mentioned you" email (a new setting, on by default) whether or not they watch the ticket, instead of the "commented" one. Editing a comment notifies only people newly mentioned (#94)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

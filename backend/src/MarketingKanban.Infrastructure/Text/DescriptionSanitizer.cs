@@ -30,7 +30,8 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         ["type"] = ["input"],
         ["checked"] = ["input"],
         ["start"] = ["ol"],
-        ["data-type"] = ["ul", "li"],
+        ["data-type"] = ["ul", "li", "span"],
+        ["data-id"] = ["span"],
         ["data-checked"] = ["li"],
     };
 
@@ -52,13 +53,51 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
     private static readonly HashSet<string> CommentTags =
     [
         "p", "br", "strong", "b", "em", "i", "u", "s", "code", "pre", "blockquote", "ul", "ol", "li", "a",
+        // Mentions (#94): <span data-type="mention" data-id="{user id}">@Name</span>, nothing else.
+        "span",
     ];
 
-    private static readonly string[] CommentAttributes = ["href", "start"];
+    private static readonly string[] CommentAttributes = ["href", "start", "data-type", "data-id"];
 
     public string? Sanitize(string? html, Guid boardId) => Clean(html, Tags, Attributes, boardId);
 
     public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null);
+
+    public IReadOnlyList<Guid> MentionIds(string html)
+    {
+        if (!html.Contains("mention", StringComparison.Ordinal))
+            return [];
+        return Mentions(new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html))
+            .Select(m => Guid.Parse(m.GetAttribute("data-id")!)).Distinct().ToList();
+    }
+
+    public string ResolveMentions(string html, IReadOnlyDictionary<Guid, string> names)
+    {
+        if (!html.Contains("mention", StringComparison.Ordinal))
+            return html;
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+        foreach (var mention in Mentions(document).ToList())
+        {
+            if (names.TryGetValue(Guid.Parse(mention.GetAttribute("data-id")!), out var name))
+                mention.TextContent = "@" + name;
+            else
+                Unwrap(mention);
+        }
+        return document.Body!.InnerHtml;
+    }
+
+    /// <summary>Spans the sanitizer kept as mentions: data-type="mention" and a user id, nothing inside but text.</summary>
+    private static IEnumerable<IElement> Mentions(IDocument document) =>
+        document.QuerySelectorAll("span[data-type='mention'][data-id]")
+            .Where(s => Guid.TryParse(s.GetAttribute("data-id"), out _));
+
+    /// <summary>The element's children take its place.</summary>
+    private static void Unwrap(IElement element)
+    {
+        while (element.FirstChild is { } child)
+            element.Parent!.InsertBefore(child, element);
+        element.Remove();
+    }
 
     public string? PlainText(string? html)
     {
@@ -122,6 +161,24 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
                     img.Remove();
                 else // one spelling, so the attachment sweep finds it with a plain match
                     img.SetAttribute("src", img.GetAttribute("src")!.ToLowerInvariant());
+            }
+            // Comments (no images allowed) keep spans only as mentions: data-type="mention", a user id
+            // and plain text inside. Anything else is unwrapped, its text kept.
+            if (boardId is null)
+            {
+                // data-type is only for mentions here: comments have no checklists.
+                foreach (var element in e.Document.QuerySelectorAll("[data-type]:not(span)").ToList())
+                    element.RemoveAttribute("data-type");
+                foreach (var span in e.Document.QuerySelectorAll("span").ToList())
+                {
+                    if (span.GetAttribute("data-type") == "mention" && Guid.TryParse(span.GetAttribute("data-id"), out var id))
+                    {
+                        span.SetAttribute("data-id", id.ToString());
+                        span.TextContent = span.TextContent; // no markup inside a mention
+                    }
+                    else
+                        Unwrap(span);
+                }
             }
             foreach (var input in e.Document.QuerySelectorAll("input").ToList())
                 if (!string.Equals(input.GetAttribute("type"), "checkbox", StringComparison.OrdinalIgnoreCase))

@@ -18,23 +18,44 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
 {
     /// <param name="text">What happened, after the actor's name ("moved it from To Do to In Progress").</param>
     /// <param name="onlyTo">For "assigned to you": that person instead of every watcher.</param>
+    /// <param name="except">People who already get something about the same change (a mention), so they don't get it twice.</param>
     public async Task QueueAsync(Guid ticketId, NotificationEvent notificationEvent, string text, CancellationToken ct,
-        Guid? onlyTo = null)
+        Guid? onlyTo = null, IReadOnlyCollection<Guid>? except = null)
     {
-        var actorId = currentUser.UserId!.Value;
         var candidates = onlyTo is { } one
             ? db.Users.Where(u => u.Id == one)
             : db.Users.Where(u => db.TicketWatchers.Any(w => w.TicketId == ticketId && w.UserId == u.Id));
+        if (except is { Count: > 0 })
+            candidates = candidates.Where(u => !except.Contains(u.Id));
+        await AddAsync(ticketId, notificationEvent, text, candidates, ct);
+    }
+
+    /// <summary>
+    /// To these people whether or not they watch (mentions, #94), minus the actor and disabled accounts, and
+    /// only those whose preferences want it. Returns who got a row.
+    /// </summary>
+    public Task<IReadOnlyList<Guid>> QueueToAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
+        IReadOnlyCollection<Guid> recipients, CancellationToken ct) =>
+        recipients.Count == 0
+            ? Task.FromResult<IReadOnlyList<Guid>>([])
+            : AddAsync(ticketId, notificationEvent, text, db.Users.Where(u => recipients.Contains(u.Id)), ct);
+
+    private async Task<IReadOnlyList<Guid>> AddAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
+        IQueryable<User> candidates, CancellationToken ct)
+    {
+        var actorId = currentUser.UserId!.Value;
         var recipients = await candidates.Where(u => u.Id != actorId && !u.IsDisabled).Select(u => u.Id).ToListAsync(ct);
         var wanted = await preferences.WhoWantsAsync(recipients, notificationEvent, ct);
         text = Cut(text, PendingNotification.MaxTextLength);
         var now = time.GetUtcNow();
-        foreach (var recipient in recipients.Where(wanted.Contains))
+        var queued = recipients.Where(wanted.Contains).ToList();
+        foreach (var recipient in queued)
             db.PendingNotifications.Add(new PendingNotification
             {
                 Id = Guid.NewGuid(), TicketId = ticketId, RecipientId = recipient, ActorId = actorId,
                 Event = notificationEvent, Text = text, CreatedAt = now,
             });
+        return queued;
     }
 
     /// <summary>"12 Dec 2026", the same in every mail whatever the server's culture.</summary>

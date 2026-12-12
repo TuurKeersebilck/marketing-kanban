@@ -19,6 +19,12 @@ public class Comment
     /// <summary>The last time the author changed the text; null when it never was.</summary>
     public DateTimeOffset? EditedAt { get; set; }
 
+    /// <summary>
+    /// Everyone this comment has notified of a mention (#94), so an edit notifies only people newly
+    /// mentioned and nobody twice, also after a mention is taken out and put back.
+    /// </summary>
+    public List<Guid> NotifiedMentions { get; set; } = [];
+
     public Ticket Ticket { get; set; } = null!;
     public User Author { get; set; } = null!;
 }
