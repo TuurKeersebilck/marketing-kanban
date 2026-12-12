@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { until } from "@vueuse/core";
 import { Archive, ArchiveRestore, Eye, EyeOff, Loader2, Repeat, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
@@ -584,15 +585,17 @@ async function setArchived(archived: boolean, undo = false) {
     const updated = await sendArchived(current, archived, undo);
     if (ticket.value?.id === current.id) fill(updated);
     emit("changed", updated);
-    const message = archived ? `${updated.key} archived` : `${updated.key} restored`;
-    if (undo) toast.success(message);
-    else toast.successWithUndo(message, () => void undoArchived(updated, !archived));
+    if (undo) toast.success(undoneMessage(updated, archived));
+    else toast.successWithUndo(archived ? `${updated.key} archived` : `${updated.key} restored`, () => void undoArchived(updated, !archived));
   } catch (err) {
     toast.error(toApiError(err).message);
   } finally {
     busy.value = false;
   }
 }
+/** Says it was undone, so it doesn't read like someone else's archive or restore. */
+const undoneMessage = (t: Ticket, archived: boolean) =>
+  archived ? `Restore undone: ${t.key} is archived again` : `Archive undone: ${t.key} is back where it was`;
 const sendArchived = (t: Ticket, archived: boolean, inPlace: boolean) => archived
   ? ticketService.archive(t.boardId, t.id)
   : ticketService.restore(t.boardId, t.id, inPlace);
@@ -602,11 +605,15 @@ const sendArchived = (t: Ticket, archived: boolean, inPlace: boolean) => archive
  * to the server. Done already (someone else restored it meanwhile) is a no-op there, not an error.
  */
 async function undoArchived(target: Ticket, archived: boolean) {
-  if (ticket.value?.id === target.id) return setArchived(archived, true);
+  if (ticket.value?.id === target.id) {
+    await until(busy).toBe(false); // another action on it still running: after it, not skipped
+    if (ticket.value?.id === target.id) return setArchived(archived, true);
+  }
   try {
     const updated = await sendArchived(target, archived, true);
-    emit("changed", updated);
-    toast.success(archived ? `${updated.key} archived` : `${updated.key} restored`);
+    // The panel may show another board by now: its list mustn't get this board's ticket (live updates bring it there).
+    if (props.board.id === updated.boardId) emit("changed", updated);
+    toast.success(undoneMessage(updated, archived));
   } catch (err) {
     toast.error(toApiError(err).message);
   }

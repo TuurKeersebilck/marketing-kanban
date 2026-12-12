@@ -40,6 +40,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { ARCHIVED_PAGE, ticketNumberFromKey, ticketService, type Ticket, type UserRef } from "@/services/tickets";
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
+import { neighbours } from "@/lib/neighbours";
 import { toApiError } from "@/lib/apiError";
 import { ME, NO_FILTERS, activeFilterCount, isSearchable, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
 import { todayIn } from "@/lib/dueDates";
@@ -419,7 +420,7 @@ async function undoRestore(boardId: string, ticket: Ticket) {
   try {
     const again = await ticketService.archive(boardId, ticket.id);
     if (board.value?.id === boardId) upsert(again);
-    toast.success(`${again.key} archived`);
+    toast.success(`Restore undone: ${again.key} is archived again`);
   } catch (err) {
     toast.error(toApiError(err).message);
   }
@@ -597,10 +598,7 @@ async function moveToBoard(ticket: Ticket) {
   if (!b || movingToBoard.value.has(ticket.id)) return;
   movingToBoard.value.add(ticket.id);
   // Its neighbours in the backlog now, for Undo: the server anchors on whichever is still there.
-  const backlog = tickets.value.filter((t) => t.columnId === ticket.columnId);
-  const at = backlog.findIndex((t) => t.id === ticket.id);
-  const above = at > 0 ? backlog[at - 1]!.id : null;
-  const below = at >= 0 ? (backlog[at + 1]?.id ?? null) : null;
+  const { above, below } = neighbours(tickets.value.filter((t) => t.columnId === ticket.columnId), ticket.id);
   try {
     const moved = await ticketService.moveToBoard(b.id, ticket.id);
     if (board.value?.id !== b.id) return;

@@ -487,7 +487,7 @@ describe("TicketPanel", () => {
 
     expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1", true);
     expect(wrapper.emitted("changed")?.at(-1)?.[0]).toMatchObject({ isArchived: false, version: 9 });
-    expect(success).toHaveBeenCalledWith("SOC-012 restored");
+    expect(success).toHaveBeenCalledWith("Archive undone: SOC-012 is back where it was");
     expect(successWithUndo).toHaveBeenCalledTimes(1); // no Undo of the Undo
     expect(inBody("[data-testid=ticket-archive]")).not.toBeNull();
     wrapper.unmount();
@@ -513,6 +513,25 @@ describe("TicketPanel", () => {
     undo(); // deleted by someone else meanwhile
     await flushPromises();
     expect(error).toHaveBeenCalledWith("Ticket not found.");
+    wrapper.unmount();
+  });
+
+  it("doesn't hand another board's ticket to the board now shown", async () => {
+    vi.mocked(ticketService.archive).mockResolvedValue(ticket({ isArchived: true, version: 8 }));
+    vi.mocked(ticketService.restore).mockResolvedValue(ticket({ isArchived: false, version: 9 }));
+    const wrapper = await mountPanel();
+    inBody("[data-testid=ticket-archive]")!.click();
+    await flushPromises();
+    const changes = wrapper.emitted("changed")!.length;
+    await wrapper.setProps({ number: null, board: { ...board(), id: "b2", prefix: "WEB" } });
+    await flushPromises();
+
+    successWithUndo.mock.calls[0]![1]();
+    await flushPromises();
+
+    expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1", true);
+    expect(wrapper.emitted("changed")).toHaveLength(changes);
+    expect(success).toHaveBeenCalledWith("Archive undone: SOC-012 is back where it was");
     wrapper.unmount();
   });
 
