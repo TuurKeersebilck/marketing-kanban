@@ -24,4 +24,7 @@ import RolesTable from "../RolesTable.vue";
     <li>A board always keeps at least one Board Admin, and the workspace at least one Workspace Admin.</li>
     <li>A disabled user can't sign in and gets no email, but stays visible on their old tickets. Enabling them restores everything.</li>
   </ul>
+
+  <h3>Your account</h3>
+  <p>In <RouterLink to="/settings/account">Settings → Account</RouterLink> you change your name and your password. A new password needs your current one, and signs you out on every other device. Forgot it? Sign out and use "Forgot password" on the sign-in page. Your email address is how you sign in and can't be changed in the app.</p>
 </template>

@@ -2,7 +2,7 @@
 import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import { Archive, Bell, CircleHelp, KanbanSquare, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun } from "@lucide/vue";
+import { Archive, Bell, CircleHelp, KanbanSquare, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun, UserRound } from "@lucide/vue";
 import {
   Sidebar,
   SidebarContent,
@@ -149,7 +149,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
         </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton as-child tooltip="Settings" :is-active="route.path.startsWith('/settings')">
-            <RouterLink :to="auth.can('WorkspaceManageSettings') ? '/settings' : '/settings/notifications'">
+            <RouterLink :to="auth.can('WorkspaceManageSettings') ? '/settings' : '/settings/account'">
               <Settings />
               <span>Settings</span>
             </RouterLink>
@@ -176,6 +176,9 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
                 <DropdownMenuRadioItem value="system"><Laptop class="size-4" /> System</DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
+              <DropdownMenuItem as-child>
+                <RouterLink to="/settings/account" data-testid="profile-account"><UserRound class="size-4" /> Account</RouterLink>
+              </DropdownMenuItem>
               <DropdownMenuItem as-child>
                 <RouterLink to="/settings/notifications" data-testid="profile-notifications"><Bell class="size-4" /> Notifications</RouterLink>
               </DropdownMenuItem>

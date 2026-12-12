@@ -45,9 +45,10 @@ export const routes: RouteRecordRaw[] = [
         name: "settings",
         component: () => import("@/views/SettingsView.vue"),
         meta: { title: "Settings" },
-        // General is the admins' page; everyone else has their notification settings.
-        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || { name: "settings-notifications" },
+        // General is the admins' page; everyone else starts on their own account.
+        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || { name: "settings-account" },
       },
+      { path: "settings/account", name: "settings-account", component: () => import("@/views/AccountView.vue"), meta: { title: "Account" } },
       { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
       {
         path: "settings/notifications",

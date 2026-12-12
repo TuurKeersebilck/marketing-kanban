@@ -14,7 +14,7 @@ export const HELP_TOPICS = [
   { slug: "archive", title: "Archive or delete", summary: "Archiving, restoring, deleting, auto-archive and archived boards." },
   { slug: "recurring", title: "Recurring tickets", summary: "Tickets that create themselves on a schedule." },
   { slug: "notifications", title: "Notifications and reminders", summary: "Which emails you get and how to change them." },
-  { slug: "roles", title: "Roles and permissions", summary: "Who can do what, and inviting people." },
+  { slug: "roles", title: "Roles and permissions", summary: "Who can do what, inviting people, and your own account." },
 ] as const;
 
 export type HelpTopic = (typeof HELP_TOPICS)[number]["slug"];

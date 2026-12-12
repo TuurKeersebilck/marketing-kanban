@@ -31,6 +31,7 @@ public static class DependencyInjection
         services.AddSingleton<LoginThrottle>();
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddScoped<AuthService>();
+        services.AddScoped<AccountService>();
         services.AddScoped<AdminBootstrapper>();
         services.AddScoped<EmailOutbox>();
         services.AddScoped<EmailOutboxProcessor>();
