@@ -52,7 +52,7 @@ public static class DependencyInjection
             services.AddHostedService<Recurring.AutoArchiveWorker>();
         // Off in tests (they run passes themselves). Safe with more instances: a delete by age.
         if (configuration.GetValue("INBOX_CLEANUP_WORKER_ENABLED", true))
-            services.AddHostedService<InboxCleanupWorker>();
+            services.AddHostedService<Notifications.InboxCleanupWorker>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AppDbContext>("database");

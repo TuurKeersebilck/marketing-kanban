@@ -103,9 +103,10 @@ describe("NotificationBell (#95)", () => {
     svc.readAll.mockRejectedValueOnce(new Error("offline"));
     (document.querySelector("[data-testid=bell-read-all]") as HTMLElement).click();
     await flushPromises();
-    expect(wrapper.get("[data-testid=bell-count]").text()).toBe("2");
+    expect(wrapper.get("[data-testid=bell-count]").text()).toBe("2"); // read again from the server
     expect(toast.error).toHaveBeenCalled();
 
+    svc.get.mockResolvedValue(inbox([item("a", "1", { read: true }), item("b", "2", { read: true })]));
     (document.querySelector("[data-testid=bell-read-all]") as HTMLElement).click();
     await flushPromises();
     expect(wrapper.find("[data-testid=bell-count]").exists()).toBe(false);

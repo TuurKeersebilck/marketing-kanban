@@ -60,17 +60,15 @@ async function openItem(item: InboxItem) {
 }
 
 async function readAll() {
-  const before = items.value.map((i) => i.read);
-  const count = unread.value;
   for (const i of items.value) i.read = true;
   unread.value = 0;
   try {
     await inboxService.readAll();
   } catch {
-    items.value.forEach((i, n) => (i.read = before[n] ?? i.read));
-    unread.value = count;
     toast.error("Couldn't mark them as read. Try again.");
   }
+  // The server's state, not a guess: the list may have changed meanwhile.
+  await load();
 }
 
 function onOpenChange(value: boolean) {

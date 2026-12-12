@@ -195,6 +195,19 @@ public class InboxTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_watcher_who_lost_the_board_gets_nothing_so_nothing_from_that_time_shows_up_on_return()
+    {
+        await SetUpAsync();
+        await using (var db = NewContext()) // the watch stays (as for a demoted admin), the membership goes
+            await db.BoardMembers.Where(m => m.UserId == _watcher.Id && m.BoardId == _board.Id).ExecuteDeleteAsync();
+
+        await Comment("<p>While you were away</p>");
+
+        Assert.Empty(NewContext().InboxItems.Where(i => i.RecipientId == _watcher.Id));
+        Assert.Empty(NewContext().PendingNotifications.Where(p => p.RecipientId == _watcher.Id));
+    }
+
+    [Fact]
     public async Task The_cleanup_removes_notifications_older_than_thirty_days_read_or_not()
     {
         await SetUpAsync();

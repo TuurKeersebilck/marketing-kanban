@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Realtime;
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -47,7 +48,12 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
         IQueryable<User> candidates, Delivered already, CancellationToken ct)
     {
         var actorId = currentUser.UserId!.Value;
-        var recipients = await candidates.Where(u => u.Id != actorId && !u.IsDisabled).Select(u => u.Id).ToListAsync(ct);
+        // Only people who can see the board now (enabled members, Workspace Admins): a watcher who left it
+        // gets nothing, so nothing from that time shows up if they come back.
+        var boardId = await db.Tickets.Where(t => t.Id == ticketId).Select(t => t.BoardId).SingleAsync(ct);
+        var canSee = Assignees.Assignable(db, boardId);
+        var recipients = await candidates.Where(u => u.Id != actorId && canSee.Any(s => s.Id == u.Id))
+            .Select(u => u.Id).ToListAsync(ct);
         var wanted = await preferences.WhoWantsAsync(recipients, notificationEvent, ct);
         text = Cut(text, PendingNotification.MaxTextLength);
         var now = time.GetUtcNow();

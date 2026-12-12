@@ -26,7 +26,8 @@ public sealed class InboxEvents(IHubContext<BoardHub> hub, ILogger<InboxEvents> 
 
 /// <summary>
 /// Rings the bells collected in <see cref="InboxSignals"/> once the request succeeded: by then the service has
-/// committed. A failed request rolled its rows back, so nothing is sent.
+/// committed. A failed request rolled its rows back, so nothing is sent. Not awaited: the response doesn't
+/// wait on the hub (<see cref="InboxEvents"/> is a singleton that logs its own failures).
 /// </summary>
 public sealed class InboxSignalMiddleware(RequestDelegate next)
 {
@@ -35,6 +36,6 @@ public sealed class InboxSignalMiddleware(RequestDelegate next)
         await next(context);
         var users = signals.TakeAll();
         if (users.Count > 0 && context.Response.StatusCode is >= 200 and < 300)
-            await events.ChangedAsync(users);
+            _ = events.ChangedAsync(users, CancellationToken.None);
     }
 }

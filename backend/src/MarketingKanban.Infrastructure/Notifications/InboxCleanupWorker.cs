@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace MarketingKanban.Infrastructure.Email;
+namespace MarketingKanban.Infrastructure.Notifications;
 
 /// <summary>Removes old notifications under the bell (#95) every hour. A failing pass is logged and the loop goes on.</summary>
 public sealed class InboxCleanupWorker(IServiceScopeFactory scopes, ILogger<InboxCleanupWorker> logger) : BackgroundService
