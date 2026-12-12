@@ -106,6 +106,9 @@ public class AuthorizationContractTests
         ["PUT /api/settings/notifications/{notificationEvent}"] = Requires(Permission.WorkspaceManageSettings),
         // Everyone's own notification choices.
         ["GET /api/me/notifications"] = EndpointInventory.Authenticated,
+        ["GET /api/me/inbox"] = EndpointInventory.Authenticated,
+        ["POST /api/me/inbox/{id:guid}/read"] = EndpointInventory.Authenticated,
+        ["POST /api/me/inbox/read-all"] = EndpointInventory.Authenticated,
         ["GET /api/search"] = EndpointInventory.Authenticated,
         ["GET /api/me/tasks"] = EndpointInventory.Authenticated,
         ["GET /api/boards/overview"] = EndpointInventory.Authenticated,

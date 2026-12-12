@@ -32,6 +32,7 @@ public interface IAppDbContext
     DbSet<NotificationDefault> NotificationDefaults { get; }
     DbSet<UserNotificationPreference> UserNotificationPreferences { get; }
     DbSet<PendingNotification> PendingNotifications { get; }
+    DbSet<InboxItem> InboxItems { get; }
     DbSet<RecurringTask> RecurringTasks { get; }
     DbSet<RecurringTaskAssignee> RecurringTaskAssignees { get; }
     DbSet<RecurringTaskLabel> RecurringTaskLabels { get; }

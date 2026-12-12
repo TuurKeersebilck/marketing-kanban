@@ -21,6 +21,10 @@ export interface BoardListener {
 export const HUB_PATH = "/api/hubs/boards";
 
 const listeners = new Map<string, Set<BoardListener>>();
+/** The bell (#95): told to read the inbox again when it changed, or after a break (it may have). */
+const inboxListeners = new Set<() => void>();
+const wanted = () => listeners.size > 0 || inboxListeners.size > 0;
+const inboxChanged = () => inboxListeners.forEach((l) => l());
 let connection: HubConnection | null = null;
 let starting: Promise<void> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -47,7 +51,9 @@ function build(): HubConnection {
     each(e.boardId, (l) => l.ticketDeleted(e.ticketId, e.deletedBy)));
   c.on("boardChanged", (e: { boardId: string }) => each(e.boardId, (l) => l.boardChanged()));
   c.on("boardAccessLost", (e: { boardId: string }) => each(e.boardId, (l) => l.accessLost()));
+  c.on("inboxChanged", inboxChanged);
   c.onreconnected(async () => {
+    inboxChanged();
     for (const boardId of listeners.keys()) {
       await join(boardId);
       each(boardId, (l) => l.reconnected());
@@ -74,7 +80,7 @@ async function join(boardId: string) {
 
 function scheduleStart(attempt: number) {
   clearTimeout(retryTimer);
-  if (!listeners.size) return;
+  if (!wanted()) return;
   retryTimer = setTimeout(() => void start(attempt), nextDelay(attempt));
 }
 
@@ -87,6 +93,7 @@ async function start(attempt = 0): Promise<void> {
     .then(async () => {
       const missed = lost;
       lost = false;
+      if (missed) inboxChanged();
       for (const boardId of listeners.keys()) {
         await join(boardId);
         if (missed) each(boardId, (l) => l.reconnected());
@@ -121,6 +128,13 @@ export function watchBoard(boardId: string, listener: BoardListener): () => void
   };
 }
 
+/** Hear when the signed-in user's bell changed (#95). Returns the function that stops it. */
+export function watchInbox(changed: () => void): () => void {
+  inboxListeners.add(changed);
+  if (connection?.state !== HubConnectionState.Connected) void start();
+  return () => inboxListeners.delete(changed);
+}
+
 /**
  * Someone else signed in: a connection keeps the identity it was opened with, so open a new one
  * (boards still followed join again under the new user).
@@ -130,13 +144,14 @@ export async function restartLive() {
   connection = null;
   await c?.stop();
   lost = true; // events for the new user from before this connection weren't received
-  if (listeners.size) await start(1);
+  if (wanted()) await start(1);
 }
 
 /** For tests: forget the connection. */
 export async function resetLive() {
   clearTimeout(retryTimer);
   listeners.clear();
+  inboxListeners.clear();
   lost = false;
   const c = connection;
   connection = null;

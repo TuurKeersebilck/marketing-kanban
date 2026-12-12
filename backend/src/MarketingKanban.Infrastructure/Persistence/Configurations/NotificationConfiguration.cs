@@ -41,6 +41,23 @@ public sealed class PendingNotificationConfiguration : IEntityTypeConfiguration<
     }
 }
 
+public sealed class InboxItemConfiguration : IEntityTypeConfiguration<InboxItem>
+{
+    public void Configure(EntityTypeBuilder<InboxItem> builder)
+    {
+        builder.Property(n => n.Event).HasConversion<string>().HasMaxLength(40);
+        builder.Property(n => n.Text).HasMaxLength(PendingNotification.MaxTextLength).IsRequired();
+        // The bell reads a person's newest first and counts their unread ones; the cleanup goes by age.
+        builder.HasIndex(n => new { n.RecipientId, n.CreatedAt });
+        builder.HasIndex(n => new { n.RecipientId, n.TicketId }).HasFilter("\"ReadAt\" IS NULL");
+        builder.HasIndex(n => n.CreatedAt);
+        builder.HasOne(n => n.Ticket).WithMany().HasForeignKey(n => n.TicketId).OnDelete(DeleteBehavior.Cascade);
+        // Users are disabled, never deleted.
+        builder.HasOne(n => n.Recipient).WithMany().HasForeignKey(n => n.RecipientId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(n => n.Actor).WithMany().HasForeignKey(n => n.ActorId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public sealed class SentReminderConfiguration : IEntityTypeConfiguration<SentReminder>
 {
     public void Configure(EntityTypeBuilder<SentReminder> builder)

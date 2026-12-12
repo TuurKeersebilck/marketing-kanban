@@ -110,7 +110,8 @@ async function setDefault(event: NotificationEvent, value: unknown) {
           <div>
             <h2 class="font-medium">Your email notifications</h2>
             <p class="text-sm text-muted-foreground">
-              Choose per email: the workspace default, on or off.
+              Everything also shows under the bell at the top, whatever you choose here. Choose per kind whether it's
+              emailed too: the workspace default, on or off.
             </p>
           </div>
         </div>

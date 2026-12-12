@@ -66,7 +66,7 @@ public sealed class CommentService(
         // Someone mentioned gets "mentioned you" instead of "commented", watching or not (#94).
         var mentioned = await NotifyMentionsAsync(comment, ct);
         await notifier.QueueAsync(ticketId, NotificationEvent.Commented, $"commented: “{TicketNotifier.Excerpt(body)}”", ct,
-            except: mentioned);
+            already: mentioned);
         await SaveOrTicketNotFoundAsync(ticketId, ct);
         await tickets.CardChangedAsync(boardId, ticketId, CancellationToken.None); // the comment count
         return await ReadAsync(comment.Id, ct);
@@ -142,14 +142,15 @@ public sealed class CommentService(
     }
 
     /// <summary>
-    /// "mentioned you" for everyone mentioned whom this comment hasn't notified yet. Returns who got it: they
-    /// don't also get "commented". Someone who switched mentions off isn't in it, so a watcher still gets that.
+    /// "mentioned you" for everyone mentioned whom this comment hasn't notified yet. Returns who got it, per
+    /// channel: there they don't also get "commented". Someone who switched mention emails off still gets the
+    /// "commented" email as a watcher, but only the mention under the bell.
     /// </summary>
-    private async Task<IReadOnlyList<Guid>> NotifyMentionsAsync(Comment comment, CancellationToken ct)
+    private async Task<TicketNotifier.Delivered> NotifyMentionsAsync(Comment comment, CancellationToken ct)
     {
         var fresh = sanitizer.MentionIds(comment.Body).Except(comment.NotifiedMentions).ToList();
         if (fresh.Count == 0)
-            return [];
+            return TicketNotifier.Delivered.None;
         var queued = await notifier.QueueToAsync(comment.TicketId, NotificationEvent.Mentioned,
             $"mentioned you: “{TicketNotifier.Excerpt(comment.Body)}”", fresh, ct);
         // Everyone mentioned counts as notified, also those who switched it off: turning it on later

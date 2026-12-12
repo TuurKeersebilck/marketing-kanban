@@ -2,60 +2,77 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Authorization;
+using MarketingKanban.Application.Realtime;
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace MarketingKanban.Application.Notifications;
 
 /// <summary>
-/// Queues a ticket change for its watchers (business-rules#Notifications): recipients are the watchers,
-/// never the person who made the change, only enabled users, and only those whose preferences want this
-/// event. Adds rows to the caller's unit of work: they commit with the change or not at all. Sending is
-/// the digest's job (<see cref="NotificationDigestProcessor"/>), never the request's.
+/// Notifies about a ticket change (business-rules#Notifications): recipients are the watchers, never the
+/// person who made the change, only enabled users. Everyone gets it under the bell (#95); only those whose
+/// preferences want this event also get it by email. Adds rows to the caller's unit of work: they commit
+/// with the change or not at all. Sending mail is the digest's job (<see cref="NotificationDigestProcessor"/>);
+/// the bell rings once the request succeeded (<see cref="InboxSignals"/>).
 /// </summary>
 public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser currentUser, TimeProvider time,
-    NotificationPreferenceService preferences)
+    NotificationPreferenceService preferences, InboxSignals signals)
 {
+    /// <summary>Who got something, per channel.</summary>
+    public sealed record Delivered(IReadOnlyList<Guid> InApp, IReadOnlyList<Guid> Email)
+    {
+        public static readonly Delivered None = new([], []);
+    }
+
     /// <param name="text">What happened, after the actor's name ("moved it from To Do to In Progress").</param>
     /// <param name="onlyTo">For "assigned to you": that person instead of every watcher.</param>
-    /// <param name="except">People who already get something about the same change (a mention), so they don't get it twice.</param>
+    /// <param name="already">Who already got something about the same change (a mention), per channel, so nobody gets it twice there.</param>
     public async Task QueueAsync(Guid ticketId, NotificationEvent notificationEvent, string text, CancellationToken ct,
-        Guid? onlyTo = null, IReadOnlyCollection<Guid>? except = null)
+        Guid? onlyTo = null, Delivered? already = null)
     {
         var candidates = onlyTo is { } one
             ? db.Users.Where(u => u.Id == one)
             : db.Users.Where(u => db.TicketWatchers.Any(w => w.TicketId == ticketId && w.UserId == u.Id));
-        if (except is { Count: > 0 })
-            candidates = candidates.Where(u => !except.Contains(u.Id));
-        await AddAsync(ticketId, notificationEvent, text, candidates, ct);
+        await AddAsync(ticketId, notificationEvent, text, candidates, already ?? Delivered.None, ct);
     }
 
-    /// <summary>
-    /// To these people whether or not they watch (mentions, #94), minus the actor and disabled accounts, and
-    /// only those whose preferences want it. Returns who got a row.
-    /// </summary>
-    public Task<IReadOnlyList<Guid>> QueueToAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
+    /// <summary>To these people whether or not they watch (mentions, #94), minus the actor and disabled accounts.</summary>
+    public Task<Delivered> QueueToAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
         IReadOnlyCollection<Guid> recipients, CancellationToken ct) =>
         recipients.Count == 0
-            ? Task.FromResult<IReadOnlyList<Guid>>([])
-            : AddAsync(ticketId, notificationEvent, text, db.Users.Where(u => recipients.Contains(u.Id)), ct);
+            ? Task.FromResult(Delivered.None)
+            : AddAsync(ticketId, notificationEvent, text, db.Users.Where(u => recipients.Contains(u.Id)), Delivered.None, ct);
 
-    private async Task<IReadOnlyList<Guid>> AddAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
-        IQueryable<User> candidates, CancellationToken ct)
+    private async Task<Delivered> AddAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
+        IQueryable<User> candidates, Delivered already, CancellationToken ct)
     {
         var actorId = currentUser.UserId!.Value;
-        var recipients = await candidates.Where(u => u.Id != actorId && !u.IsDisabled).Select(u => u.Id).ToListAsync(ct);
+        // Only people who can see the board now (enabled members, Workspace Admins): a watcher who left it
+        // gets nothing, so nothing from that time shows up if they come back.
+        var boardId = await db.Tickets.Where(t => t.Id == ticketId).Select(t => t.BoardId).SingleAsync(ct);
+        var canSee = Assignees.Assignable(db, boardId);
+        var recipients = await candidates.Where(u => u.Id != actorId && canSee.Any(s => s.Id == u.Id))
+            .Select(u => u.Id).ToListAsync(ct);
         var wanted = await preferences.WhoWantsAsync(recipients, notificationEvent, ct);
         text = Cut(text, PendingNotification.MaxTextLength);
         var now = time.GetUtcNow();
-        var queued = recipients.Where(wanted.Contains).ToList();
-        foreach (var recipient in queued)
+        var inApp = recipients.Except(already.InApp).ToList();
+        foreach (var recipient in inApp)
+            db.InboxItems.Add(new InboxItem
+            {
+                Id = Guid.NewGuid(), TicketId = ticketId, RecipientId = recipient, ActorId = actorId,
+                Event = notificationEvent, Text = text, CreatedAt = now,
+            });
+        signals.Add(inApp);
+        var email = recipients.Where(wanted.Contains).Except(already.Email).ToList();
+        foreach (var recipient in email)
             db.PendingNotifications.Add(new PendingNotification
             {
                 Id = Guid.NewGuid(), TicketId = ticketId, RecipientId = recipient, ActorId = actorId,
                 Event = notificationEvent, Text = text, CreatedAt = now,
             });
-        return queued;
+        return new Delivered(inApp, email);
     }
 
     /// <summary>"12 Dec 2026", the same in every mail whatever the server's culture.</summary>

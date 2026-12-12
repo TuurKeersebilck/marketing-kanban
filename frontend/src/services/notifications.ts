@@ -24,7 +24,7 @@ export const NOTIFICATION_EVENTS: { event: NotificationEvent; label: string; des
   {
     event: "RemindersForWatched",
     label: "Also for tickets I only watch",
-    description: "The reminders above for tickets you watch without being assigned.",
+    description: "The reminders above for tickets you watch without being assigned, under the bell and by email.",
   },
 ];
 
