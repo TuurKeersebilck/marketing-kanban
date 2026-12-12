@@ -4,7 +4,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App.vue";
 import { routes } from "@/router";
-import { HELP_TOPICS } from "@/help/topics";
+import { HELP_PAGES, HELP_SOURCES, HELP_TOPICS } from "@/help/topics";
 import roles from "@/help/roles.json";
 
 // The bell (#95) in the layout loads the inbox and opens the live connection: neither exists here.
@@ -110,6 +110,111 @@ describe("in-app help (#65)", () => {
 
     expect(helpTitle()).toBe(HELP_TOPICS[1].title);
     expect(top).toBe(0);
+  });
+
+  describe("Ask a question (#125)", () => {
+    async function ask(question: string) {
+      await wrapper!.find("[data-testid=help-ask-input]").setValue(question);
+      await new Promise((r) => setTimeout(r, 200)); // the box waits for typing to pause
+      await settle(); // the pages' text loads on the first question
+      await settle();
+    }
+
+    it("answers from the help pages and opens the answer's section", async () => {
+      await open("/help");
+      await ask("who can create a board");
+
+      const answers = wrapper!.findAll("[data-testid=help-answer]");
+      expect(answers.length).toBeGreaterThan(0);
+      expect(answers[0]!.text()).toContain("Create boards: Workspace Admin.");
+      expect(answers[0]!.attributes("href")).toBe("/help/roles#who-can-do-what");
+      expect(answers[0]!.findAll("mark").map((m) => m.text())).toContain("Create");
+
+      await answers[0]!.trigger("click");
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#who-can-do-what");
+      expect(helpTitle()).toBe("Roles and permissions");
+      expect(document.getElementById("who-can-do-what")?.tagName).toBe("H3");
+      // The page shows, not the answers that led there.
+      expect((wrapper!.find("[data-testid=help-ask-input]").element as HTMLInputElement).value).toBe("");
+      expect(wrapper!.find("[data-testid=help-ask-results]").exists()).toBe(false);
+    });
+
+    it("Enter opens the first answer", async () => {
+      await open("/help/boards");
+      await ask("change my password");
+      await wrapper!.find("[data-testid=help-ask-input]").trigger("keydown", { key: "Enter" });
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+    });
+
+    it("ignores a malformed section in the address", async () => {
+      const errors: unknown[] = [];
+      const onError = (e: ErrorEvent) => errors.push(e.error);
+      window.addEventListener("error", onError);
+      await open("/help/archive#%E0");
+      window.removeEventListener("error", onError);
+      expect(helpTitle()).toBe("Archive or delete");
+      expect(errors).toEqual([]);
+    });
+
+    it("Enter right after typing opens the answer to what was typed, not to the text before", async () => {
+      await open("/help");
+      await ask("archive");
+      await wrapper!.find("[data-testid=help-ask-input]").setValue("change my password");
+      await wrapper!.find("[data-testid=help-ask-input]").trigger("keydown", { key: "Enter" });
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+    });
+
+    it("an answer on the address already open clears the box, so the page shows", async () => {
+      await open("/help/roles#your-account");
+      await ask("change my password");
+      await wrapper!.find("[data-testid=help-answer]").trigger("click");
+      await settle();
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+      expect(wrapper!.find("[data-testid=help-ask-results]").exists()).toBe(false);
+    });
+
+    it("says so when the help pages can't be loaded, and tries again on the next question", async () => {
+      const original = HELP_SOURCES.boards;
+      HELP_SOURCES.boards = () => Promise.reject(new Error("offline"));
+      try {
+        await open("/help");
+        await ask("archive");
+        expect(wrapper!.find("[data-testid=help-ask-failed]").exists()).toBe(true);
+      } finally {
+        HELP_SOURCES.boards = original;
+      }
+      await ask("archive a ticket");
+      expect(wrapper!.find("[data-testid=help-ask-failed]").exists()).toBe(false);
+      expect(wrapper!.findAll("[data-testid=help-answer]").length).toBeGreaterThan(0);
+    });
+
+    it("says so when nothing matches", async () => {
+      await open("/help");
+      await ask("xyzzy");
+      expect(wrapper!.find("[data-testid=help-ask-none]").exists()).toBe(true);
+      expect(wrapper!.findAll("[data-testid=help-answer]")).toHaveLength(0);
+    });
+  });
+
+  it("shows an error with Try again when a page can't be loaded, not the last page's text", async () => {
+    const original = HELP_PAGES.archive;
+    HELP_PAGES.archive = () => Promise.reject(new Error("offline"));
+    try {
+      await open("/help/boards");
+      await router.push("/help/archive");
+      await settle();
+      expect(helpTitle()).toBe("Archive or delete");
+      expect(wrapper!.find("[data-testid=error-state]").exists()).toBe(true);
+      expect(wrapper!.find("article").exists()).toBe(false);
+    } finally {
+      HELP_PAGES.archive = original;
+    }
+    await wrapper!.find("[data-testid=error-state] button").trigger("click");
+    await settle();
+    expect(wrapper!.find("article").text()).toContain("Auto-archive");
   });
 
   it("says so for a topic that doesn't exist", async () => {
