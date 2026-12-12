@@ -319,6 +319,45 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Undo_of_an_archive_restores_the_ticket_where_it_was()
+    {
+        var (member, board) = await BoardWithMemberAsync();
+        var a = await CreateOk(As(member), board, title: "A");
+        var b = await CreateOk(As(member), board, title: "B");
+        var c = await CreateOk(As(member), board, title: "C");
+        var tickets = $"/api/boards/{board.Id}/tickets";
+
+        await As(member).PostAsync($"{tickets}/{Id(b)}/archive", null);
+        // Meanwhile the column changes around it: C goes to the top and D comes in at the bottom.
+        await As(member).PostAsJsonAsync($"{tickets}/{Id(c)}/move",
+            new { columnId = c.GetProperty("columnId").GetGuid(), beforeId = (Guid?)null, afterId = Id(a) });
+        await CreateOk(As(member), board, title: "D");
+        var undo = await As(member).PostAsync($"{tickets}/{Id(b)}/restore?inPlace=true", null);
+        var order = (await Json(await As(member).GetAsync(tickets)))
+            .EnumerateArray().Select(t => t.GetProperty("title").GetString()).ToList();
+
+        Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
+        Assert.False((await Json(undo)).GetProperty("isArchived").GetBoolean());
+        Assert.Equal(["C", "A", "B", "D"], order);
+    }
+
+    [Fact]
+    public async Task Undo_after_someone_else_restored_it_changes_nothing()
+    {
+        var (member, board) = await BoardWithMemberAsync();
+        var t = await CreateOk(As(member), board, title: "T");
+        var url = $"/api/boards/{board.Id}/tickets/{Id(t)}";
+        await As(member).PostAsync(url + "/archive", null);
+        var restored = await Json(await As(member).PostAsync(url + "/restore", null));
+
+        var undo = await As(member).PostAsync(url + "/restore?inPlace=true", null);
+
+        Assert.Equal(HttpStatusCode.OK, undo.StatusCode);
+        Assert.Equal(restored.GetProperty("position").GetString(), (await Json(undo)).GetProperty("position").GetString());
+        Assert.Equal(1, (await ActivityOf(Id(t))).Count(x => x.Type == TicketActivityType.Restored));
+    }
+
+    [Fact]
     public async Task The_archived_list_shows_the_most_recently_archived_first()
     {
         var (member, board) = await BoardWithMemberAsync();

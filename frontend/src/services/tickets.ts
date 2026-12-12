@@ -176,8 +176,10 @@ export const ticketService = {
   async archive(boardId: string, ticketId: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/archive`)).data;
   },
-  async restore(boardId: string, ticketId: string): Promise<Ticket> {
-    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/restore`)).data;
+  /** Back at the bottom of its column; `inPlace` (Undo of an archive) puts it back where it was. */
+  async restore(boardId: string, ticketId: string, inPlace = false): Promise<Ticket> {
+    const params = inPlace ? { inPlace: true } : undefined;
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/restore`, null, { params })).data;
   },
   async remove(boardId: string, ticketId: string): Promise<void> {
     await api.delete(`/boards/${boardId}/tickets/${ticketId}`);

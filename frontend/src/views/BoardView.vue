@@ -406,12 +406,22 @@ async function restoreArchived(ticket: Ticket) {
     const restored = await ticketService.restore(b.id, ticket.id);
     if (board.value?.id !== b.id) return;
     upsert(restored);
-    toast.success(`${restored.key} restored to ${columnName(restored.columnId) || "the board"}`);
+    toast.successWithUndo(`${restored.key} restored to ${columnName(restored.columnId) || "the board"}`, () => void undoRestore(b.id, restored));
   } catch (err) {
     toast.error(toApiError(err).message);
     void loadArchived(); // restored or deleted by someone else meanwhile
   } finally {
     archivedBusy.value.delete(ticket.id);
+  }
+}
+/** Undo on the restore toast: archive it again. Already archived again meanwhile is a no-op on the server. */
+async function undoRestore(boardId: string, ticket: Ticket) {
+  try {
+    const again = await ticketService.archive(boardId, ticket.id);
+    if (board.value?.id === boardId) upsert(again);
+    toast.success(`${again.key} archived`);
+  } catch (err) {
+    toast.error(toApiError(err).message);
   }
 }
 /** Kept apart from the dialog's open flag: AlertDialogAction closes the dialog before its click runs. */
@@ -586,12 +596,18 @@ async function moveToBoard(ticket: Ticket) {
   const b = board.value;
   if (!b || movingToBoard.value.has(ticket.id)) return;
   movingToBoard.value.add(ticket.id);
+  // Its neighbours in the backlog now, for Undo: the server anchors on whichever is still there.
+  const backlog = tickets.value.filter((t) => t.columnId === ticket.columnId);
+  const at = backlog.findIndex((t) => t.id === ticket.id);
+  const above = at > 0 ? backlog[at - 1]!.id : null;
+  const below = at >= 0 ? (backlog[at + 1]?.id ?? null) : null;
   try {
     const moved = await ticketService.moveToBoard(b.id, ticket.id);
     if (board.value?.id !== b.id) return;
     upsert(moved);
     const column = b.columns.find((c) => c.id === moved.columnId);
-    toast.success(`${moved.key} moved to ${column?.name ?? "the board"}`);
+    toast.successWithUndo(`${moved.key} moved to ${column?.name ?? "the board"}`,
+      () => void undoMoveToBoard(b.id, moved, ticket.columnId, above, below));
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
@@ -599,6 +615,19 @@ async function moveToBoard(ticket: Ticket) {
     if (error.status === 409 || error.status === 404) void loadTickets();
   } finally {
     movingToBoard.value.delete(ticket.id);
+  }
+}
+
+/** Undo on the "moved to" toast: back to its spot in the backlog, wherever it is now. */
+async function undoMoveToBoard(boardId: string, ticket: Ticket, backlogId: string, above: string | null, below: string | null) {
+  try {
+    const back = await ticketService.move(boardId, ticket.id, backlogId, above, below);
+    if (board.value?.id === boardId) upsert(back);
+    toast.success(`${back.key} moved back to the backlog`);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (board.value?.id === boardId && (error.status === 409 || error.status === 404)) void loadTickets();
   }
 }
 

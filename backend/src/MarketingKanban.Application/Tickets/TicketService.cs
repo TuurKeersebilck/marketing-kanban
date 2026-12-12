@@ -279,11 +279,14 @@ public sealed class TicketService(
 
     /// <summary>
     /// Archive hides the ticket from the board and backlog; restore puts it back at the bottom of its
-    /// column. Doing what is already done is a no-op. Not a content edit, so no version check: one
+    /// column, or with <paramref name="inPlace"/> (Undo on the archive toast, #89) where it was: an archived
+    /// ticket keeps its position and moves place around it, so that spot is still free. Doing what is
+    /// already done is a no-op, so an Undo after someone else restored it changes nothing. Not a content edit, so no version check: one
     /// statement without the xmin condition, so an edit saved at the same moment doesn't make it fail.
     /// The state is re-checked in the statement, so two archives at once log one Archived.
     /// </summary>
-    public async Task<TicketDto> SetArchivedAsync(Guid boardId, Guid ticketId, bool archived, CancellationToken ct)
+    public async Task<TicketDto> SetArchivedAsync(Guid boardId, Guid ticketId, bool archived, CancellationToken ct,
+        bool inPlace = false)
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -294,7 +297,7 @@ public sealed class TicketService(
         if (ticket.IsArchived != archived)
         {
             var now = time.GetUtcNow();
-            var position = archived ? ticket.Position : await BottomOfAsync(ticket.ColumnId, ticketId, ct);
+            var position = archived || inPlace ? ticket.Position : await BottomOfAsync(ticket.ColumnId, ticketId, ct);
             var changed = await db.Tickets.Where(t => t.Id == ticketId && t.IsArchived != archived)
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsArchived, archived)
                     .SetProperty(t => t.ArchivedAt, archived ? now : null)

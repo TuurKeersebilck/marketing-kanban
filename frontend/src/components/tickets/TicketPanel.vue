@@ -569,22 +569,46 @@ async function onToggleWatcher(userId: string, watch: boolean) {
   void save(); // a title committed meanwhile was skipped
 }
 
-async function setArchived(archived: boolean) {
+/** A click on a toast (its Undo) is outside the panel, but mustn't close it. */
+function keepOpenForToasts(event: Event) {
+  if ((event.target as Element | null)?.closest?.("[data-sonner-toaster]")) event.preventDefault();
+}
+
+/** `undo`: this is the toast's Undo, so no second Undo, and a restore goes back to where it was. */
+async function setArchived(archived: boolean, undo = false) {
   // After a running save: its answer, arriving last, would undo the archive on screen.
   if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
   busy.value = true;
   try {
-    const updated = archived
-      ? await ticketService.archive(current.boardId, current.id)
-      : await ticketService.restore(current.boardId, current.id);
+    const updated = await sendArchived(current, archived, undo);
     if (ticket.value?.id === current.id) fill(updated);
     emit("changed", updated);
-    toast.success(archived ? `${updated.key} archived` : `${updated.key} restored`);
+    const message = archived ? `${updated.key} archived` : `${updated.key} restored`;
+    if (undo) toast.success(message);
+    else toast.successWithUndo(message, () => void undoArchived(updated, !archived));
   } catch (err) {
     toast.error(toApiError(err).message);
   } finally {
     busy.value = false;
+  }
+}
+const sendArchived = (t: Ticket, archived: boolean, inPlace: boolean) => archived
+  ? ticketService.archive(t.boardId, t.id)
+  : ticketService.restore(t.boardId, t.id, inPlace);
+
+/**
+ * The toast's Undo can come after the panel moved to another ticket or closed: then it goes straight
+ * to the server. Done already (someone else restored it meanwhile) is a no-op there, not an error.
+ */
+async function undoArchived(target: Ticket, archived: boolean) {
+  if (ticket.value?.id === target.id) return setArchived(archived, true);
+  try {
+    const updated = await sendArchived(target, archived, true);
+    emit("changed", updated);
+    toast.success(archived ? `${updated.key} archived` : `${updated.key} restored`);
+  } catch (err) {
+    toast.error(toApiError(err).message);
   }
 }
 
@@ -615,7 +639,7 @@ const created = computed(() =>
 
 <template>
   <Sheet :open="number !== null" @update:open="(open) => !open && emit('close')">
-    <SheetContent class="w-full gap-0 sm:max-w-lg" data-testid="ticket-panel">
+    <SheetContent class="w-full gap-0 sm:max-w-lg" data-testid="ticket-panel" @interact-outside="keepOpenForToasts">
       <template v-if="ticket">
         <SheetHeader class="gap-1 border-b pr-12">
           <div class="flex items-center gap-2">

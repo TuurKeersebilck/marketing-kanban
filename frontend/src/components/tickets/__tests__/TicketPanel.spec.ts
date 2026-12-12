@@ -24,8 +24,9 @@ vi.mock("@/services/comments", async (orig) => ({
   commentService: { list: vi.fn().mockResolvedValue([]), add: vi.fn(), edit: vi.fn(), remove: vi.fn() },
 }));
 const success = vi.fn();
+const successWithUndo = vi.fn();
 const error = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, successWithUndo, error }) }));
 
 const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"]): Board => ({
   id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
@@ -466,9 +467,53 @@ describe("TicketPanel", () => {
     inBody("[data-testid=ticket-restore]")!.click();
     await flushPromises();
 
-    expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1");
+    expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1", false); // the bottom of its column
     expect(archived.emitted("changed")?.[0]?.[0]).toMatchObject({ isArchived: false });
     archived.unmount();
+  });
+
+  it("offers Undo on the archive toast, which restores the ticket where it was", async () => {
+    vi.mocked(ticketService.archive).mockResolvedValue(ticket({ isArchived: true, version: 8 }));
+    vi.mocked(ticketService.restore).mockResolvedValue(ticket({ isArchived: false, version: 9 }));
+    const wrapper = await mountPanel();
+
+    inBody("[data-testid=ticket-archive]")!.click();
+    await flushPromises();
+    expect(successWithUndo).toHaveBeenCalledWith("SOC-012 archived", expect.any(Function));
+    expect(inBody("[data-testid=ticket-restore]")).not.toBeNull();
+
+    successWithUndo.mock.calls[0]![1]();
+    await flushPromises();
+
+    expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1", true);
+    expect(wrapper.emitted("changed")?.at(-1)?.[0]).toMatchObject({ isArchived: false, version: 9 });
+    expect(success).toHaveBeenCalledWith("SOC-012 restored");
+    expect(successWithUndo).toHaveBeenCalledTimes(1); // no Undo of the Undo
+    expect(inBody("[data-testid=ticket-archive]")).not.toBeNull();
+    wrapper.unmount();
+  });
+
+  it("still undoes an archive after the panel closed, and reports a failure", async () => {
+    vi.mocked(ticketService.archive).mockResolvedValue(ticket({ isArchived: true, version: 8 }));
+    vi.mocked(ticketService.restore)
+      .mockResolvedValueOnce(ticket({ isArchived: false, version: 9 }))
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Ticket not found." } } });
+    const wrapper = await mountPanel();
+    inBody("[data-testid=ticket-archive]")!.click();
+    await flushPromises();
+    await wrapper.setProps({ number: null });
+    await flushPromises();
+
+    const undo = successWithUndo.mock.calls[0]![1];
+    undo();
+    await flushPromises();
+    expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1", true);
+    expect(wrapper.emitted("changed")?.at(-1)?.[0]).toMatchObject({ isArchived: false });
+
+    undo(); // deleted by someone else meanwhile
+    await flushPromises();
+    expect(error).toHaveBeenCalledWith("Ticket not found.");
+    wrapper.unmount();
   });
 
   describe("watchers", () => {
