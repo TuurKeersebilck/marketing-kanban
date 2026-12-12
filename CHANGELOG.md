@@ -46,6 +46,11 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Faster boards: the ticket list loads in fewer, smaller queries, new indexes for active tickets and due-date reminders, and the Archived tab loads 100 at a time with "Show older" (#37)
 - Phones: the board's tabs and filters scroll sideways on one line, columns snap one at a time, and a swipe never drags a card (#36)
 - Help: Sidebar → Help explains boards, tickets, the backlog, people, labels and search, formatting and files, archive vs delete, recurring tickets, notifications and roles, with a role table checked against the permission table by a test (#65)
+- Home: one card per board with its open, done and backlog counts, and links to your open tickets and the overdue ones on that board; a Create board button or a pointer to a Workspace Admin when you have no boards yet (#86)
+- Account settings (Settings → Account, also in the profile menu): change your display name and your password; a password change signs out your other devices (#87)
+- Card badges: cards and backlog rows show whether a ticket has a description, its checklist progress (2/5), and its number of comments and files (#88)
+- Undo: the archive, restore and "Move to board" toasts have Undo for 15 seconds; Undo of an archive puts the ticket back exactly where it was. Toasts stay clickable over the ticket panel and sit above its footer while it is open (#89)
+- Save status in the ticket panel: Saving…, Saved or Not saved next to the key; after a dropped connection the change stays in the field with Retry. Column and label renames confirm with a toast (#90)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer
