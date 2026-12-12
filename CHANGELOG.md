@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Added
+- MIT license, like TimeManagement; the repository is public since 2026-12-12
+
 ### Changed
 - The server needs only `docker-compose.yml` and `.env`: the image builds moved to `docker-compose.override.yml` (loaded automatically for local builds), so `docker compose pull && docker compose up -d` updates a server without the source code
 
