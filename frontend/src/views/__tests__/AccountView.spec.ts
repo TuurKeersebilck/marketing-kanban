@@ -58,6 +58,25 @@ describe("AccountView", () => {
     expect(wrapper.text()).toContain("Enter your name.");
   });
 
+  it("a name the server refused can be fixed and saved", async () => {
+    vi.mocked(authService.updateMe)
+      .mockRejectedValueOnce(fieldError("displayName", "Not allowed."))
+      .mockResolvedValue({ ...me, displayName: "Ann P" } as never);
+    const wrapper = mountView();
+    const input = wrapper.get("[data-testid=account-name]");
+    await input.setValue("Bad name");
+    await input.trigger("blur");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Not allowed.");
+
+    await input.setValue("Ann P");
+    await input.trigger("blur");
+    await flushPromises();
+
+    expect(authService.updateMe).toHaveBeenLastCalledWith("Ann P");
+    expect(wrapper.text()).not.toContain("Not allowed.");
+  });
+
   it("checks the password form before sending", async () => {
     const wrapper = mountView();
     await wrapper.get("[data-testid=account-new]").setValue("short");

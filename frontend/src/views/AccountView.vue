@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { KeyRound, Loader2, UserRound } from "@lucide/vue";
 import SettingsTabs from "@/components/settings/SettingsTabs.vue";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,11 @@ const nameError = computed(() => {
   if (!name.value.trim()) return "Enter your name.";
   if (name.value.trim().length > 100) return "Use at most 100 characters.";
   return nameSaveError.value?.fieldErrors.displayName?.[0] ?? null;
+});
+
+// A server error belongs to the name that was sent: editing clears it, or the field could never save again.
+watch(name, () => {
+  if (nameSaveError.value) nameSaveError.value = null;
 });
 
 let saveNameAgain = false;
@@ -131,7 +136,7 @@ async function changePassword() {
           {{ formError }}
         </div>
         <!-- For password managers: which account this form belongs to. -->
-        <input type="email" :value="auth.user?.email" autocomplete="username" hidden readonly />
+        <input type="email" :value="auth.user?.email" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" readonly />
         <div class="flex flex-col gap-1.5">
           <Label for="account-current">Current password</Label>
           <Input id="account-current" v-model="current" type="password" autocomplete="current-password" :aria-invalid="!!currentError" data-testid="account-current" />

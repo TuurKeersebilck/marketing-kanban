@@ -127,6 +127,8 @@ public class AccountTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         Assert.Equal(HttpStatusCode.TooManyRequests, r.StatusCode);
         Assert.Equal("TOO_MANY_ATTEMPTS", (await Json(r)).GetProperty("code").GetString());
+        // A separate counter: the owner can still sign in on another device.
+        await LoginAsync();
     }
 
     [Fact]

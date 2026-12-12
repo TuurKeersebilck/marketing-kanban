@@ -32,13 +32,15 @@ public sealed class AccountService(
 
     /// <summary>
     /// Needs the current password, so an unlocked computer or a stolen session can't lock the owner out.
-    /// A wrong one counts towards the same lockout as signing in. Every other session ends; the one
+    /// A wrong one counts towards a lockout like signing in has (its own counter). Every other session ends; the one
     /// making the change (<paramref name="keepSessionId"/>) stays signed in.
     /// </summary>
     public async Task ChangePasswordAsync(string currentPassword, string newPassword, Guid? keepSessionId, CancellationToken ct)
     {
         var user = await CallerAsync(ct);
-        var key = user.NormalizedEmail ?? user.Id.ToString();
+        // Its own key, not the login one: someone at an unlocked computer guessing here must not
+        // lock the owner out of signing in elsewhere. Still 5 tries per 15 minutes.
+        var key = "change-password:" + user.Id;
         if (throttle.IsBlocked(key))
             throw new TooManyRequestsException("TOO_MANY_ATTEMPTS", "Too many attempts. Try again in a few minutes.");
 
@@ -50,7 +52,6 @@ public sealed class AccountService(
                 new Dictionary<string, string[]> { ["currentPassword"] = ["This is not your current password."] });
         }
         PasswordRules.Validate(newPassword, "newPassword");
-        throttle.Reset(key);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         user.PasswordHash = hasher.HashPassword(user, newPassword);
@@ -58,6 +59,7 @@ public sealed class AccountService(
         await db.UserSessions.Where(s => s.UserId == user.Id && s.Id != keepSessionId).ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        throttle.Reset(key);
     }
 
     private async Task<User> CallerAsync(CancellationToken ct)
