@@ -14,7 +14,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - A bell at the top right with every notification about your tickets (changes, comments, mentions, assignments and reminders), live, with an unread count. Click one to open the ticket; "Mark all as read" clears them. Settings → Notifications now chooses what is also emailed; emails work as before. Notifications are kept for 30 days (#95)
 
 ### Changed
-- `.env.example` (Docker) and `backend/src/MarketingKanban.Api/.env.template` (local) list every setting the backend reads, with its default; new ones are `SMTP_SECURITY`, `BOOTSTRAP_ADMIN` and `INBOX_CLEANUP_WORKER_ENABLED`
+- `.env.example` (Docker) and `backend/src/MarketingKanban.Api/.env.template` (local) list every setting you can change, with its default and which ones must run in one instance only; new ones are `SMTP_SECURITY`, `BOOTSTRAP_ADMIN` and `INBOX_CLEANUP_WORKER_ENABLED`
 
 ## 0.1.0 (2026-12-12)
 
