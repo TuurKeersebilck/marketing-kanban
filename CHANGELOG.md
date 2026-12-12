@@ -52,6 +52,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Undo: the archive, restore and "Move to board" toasts have Undo for 15 seconds; Undo of an archive puts the ticket back exactly where it was. Toasts stay clickable over the ticket panel and sit above its footer while it is open (#89)
 - Save status in the ticket panel: Saving…, Saved or Not saved next to the key; after a dropped connection the change stays in the field with Retry. Column and label renames confirm with a toast (#90)
 - Columns from the board itself: Board Admins get a menu on each column header (rename, category, move left or right, delete), "+ Add column" after the last column and drag on the header to reorder, with the same rules as Board settings (#91)
+- Copy link in the ticket panel header: copies the ticket's full address for Slack or Teams, and shows it to copy by hand where the browser won't (#93)
 
 ### Security
 - Only Workspace Admins can change a board's prefix (Board Admins can still rename it): a Board Admin could otherwise find out which prefixes boards they can't see use from the "prefix taken" answer

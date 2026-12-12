@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { until } from "@vueuse/core";
-import { Archive, ArchiveRestore, Check, CircleAlert, Eye, EyeOff, Loader2, Repeat, Trash2 } from "@lucide/vue";
+import { Archive, ArchiveRestore, Check, CircleAlert, Eye, EyeOff, Link, Loader2, Repeat, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
 import { useAuthStore } from "@/stores/auth";
 import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
+import { copyText, ticketUrl } from "@/lib/ticketLink";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
   TICKET_MAX_DESCRIPTION,
@@ -719,6 +720,14 @@ const created = computed(() =>
     ? `Created by ${ticket.value.createdBy.displayName} on ${new Date(ticket.value.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
     : "",
 );
+/** "Copy link" (#93): the ticket's own address, to paste in a chat. Shows the address when copying isn't possible. */
+async function copyLink() {
+  const t = ticket.value;
+  if (!t) return;
+  const url = ticketUrl(props.board.prefix, t.number);
+  if (await copyText(url)) toast.success(`Link to ${t.key} copied`);
+  else toast.infoLong("Copy this link", url);
+}
 </script>
 
 <template>
@@ -737,6 +746,15 @@ const created = computed(() =>
                 <Button v-if="retryable" variant="link" size="sm" class="h-auto p-0 text-xs" data-testid="save-retry" @click="retry">Retry</Button>
               </template>
             </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="ml-auto h-7 px-2 text-xs text-muted-foreground"
+              data-testid="copy-link"
+              @click="copyLink"
+            >
+              <Link class="size-3.5" aria-hidden="true" /> Copy link
+            </Button>
           </div>
           <SheetTitle class="sr-only">{{ ticket.key }} {{ ticket.title }}</SheetTitle>
           <SheetDescription class="sr-only">Ticket details. Changes save by themselves.</SheetDescription>
