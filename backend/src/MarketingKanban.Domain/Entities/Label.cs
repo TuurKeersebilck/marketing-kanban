@@ -20,6 +20,12 @@ public class Label
 {
     public const int MaxNameLength = 30;
 
+    /// <summary>
+    /// Labels per board (#92): everyone on a board may create them, and only Board Admins delete, so a cap
+    /// keeps a runaway script or habit from burying the pickers and filters.
+    /// </summary>
+    public const int MaxPerBoard = 100;
+
     public Guid Id { get; set; }
     public Guid BoardId { get; set; }
     public string Name { get; set; } = "";

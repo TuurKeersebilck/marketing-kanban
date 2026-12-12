@@ -17,7 +17,8 @@ export type BoardPermission =
   | "TicketComment"
   | "CommentDeleteAny"
   | "TicketWatch"
-  | "RecurringManage";
+  | "RecurringManage"
+  | "LabelCreate";
 
 export interface BoardSummary {
   id: string;
@@ -90,6 +91,9 @@ export const columnService = {
     return (await api.delete<Board>(`/boards/${boardId}/columns/${columnId}`)).data;
   },
 };
+
+/** The server's limit on a column name. */
+export const COLUMN_MAX_NAME = 50;
 
 export const COLUMN_CATEGORY_LABELS: Record<Exclude<ColumnCategory, "Backlog">, string> = {
   Unstarted: "To do",

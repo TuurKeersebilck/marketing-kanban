@@ -1,6 +1,7 @@
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Email;
+using MarketingKanban.Application.Realtime;
 using MarketingKanban.Application.Workspaces;
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -12,12 +13,13 @@ namespace MarketingKanban.Application.Notifications;
 /// Due-date reminders (business-rules#Reminders): due tomorrow, due today, and overdue (once), from
 /// <see cref="SendFrom"/> workspace time, to a ticket's assignees and, when they chose it, its watchers.
 /// Never for Done or archived tickets, or on archived boards. Each reminder goes once per ticket, person,
-/// kind and due date (<see cref="SentReminder"/>'s key), so a new due date re-arms them. A person gets
-/// one email per pass with all their reminders, queued in the outbox with the rows that record them.
+/// kind and due date (<see cref="SentReminder"/>'s key), so a new due date re-arms them. Every reminder goes
+/// under the bell (#95); a person gets one email per pass with the reminders their preferences want, queued
+/// in the outbox with the rows that record them.
 /// </summary>
 public sealed class ReminderProcessor(
     IAppDbContext db, WorkspaceClock clock, TimeProvider time, NotificationPreferenceService preferences,
-    EmailOutbox outbox, Branding branding, AppLinks links, ILogger<ReminderProcessor> logger)
+    EmailOutbox outbox, Branding branding, AppLinks links, IInboxEvents inboxEvents, ILogger<ReminderProcessor> logger)
 {
     /// <summary>Workspace time from which a day's reminders go out (after the 06:00 recurring tickets).</summary>
     public static readonly TimeOnly SendFrom = new(7, 0);
@@ -72,7 +74,7 @@ public sealed class ReminderProcessor(
             var recipients = assignees.Where(a => a.TicketId == d.TicketId).Select(a => a.UserId)
                 .Concat(watchers.Where(w => w.TicketId == d.TicketId).Select(w => w.UserId).Where(wantsWatched.Contains))
                 .Distinct()
-                .Where(u => wants[d.Kind].Contains(u) && canSee[d.BoardId].Contains(u) && !sent.Contains((d.TicketId, u, d.Kind, d.DueDate)));
+                .Where(u => canSee[d.BoardId].Contains(u) && !sent.Contains((d.TicketId, u, d.Kind, d.DueDate)));
             foreach (var userId in recipients)
                 (perUser.TryGetValue(userId, out var list) ? list : perUser[userId] = []).Add(d);
         }
@@ -82,7 +84,7 @@ public sealed class ReminderProcessor(
         {
             try
             {
-                if (await SendAsync(userId, items, today, ct))
+                if (await SendAsync(userId, items, wants, today, ct))
                     queued++;
             }
             catch (DbUpdateException ex) when (db.IsUniqueViolation(ex))
@@ -95,7 +97,7 @@ public sealed class ReminderProcessor(
                 var rest = items.Where(i => !done.Contains((i.TicketId, i.Kind, i.DueDate))).ToList();
                 try
                 {
-                    if (rest.Count > 0 && await SendAsync(userId, rest, today, ct))
+                    if (rest.Count > 0 && await SendAsync(userId, rest, wants, today, ct))
                         queued++;
                 }
                 catch (DbUpdateException again) when (db.IsUniqueViolation(again))
@@ -115,15 +117,36 @@ public sealed class ReminderProcessor(
         return queued;
     }
 
-    private async Task<bool> SendAsync(Guid userId, List<Due> items, DateOnly today, CancellationToken ct)
+    /// <summary>
+    /// Puts the reminders under the bell, records them, and emails the ones wanted. Returns whether an email was queued.
+    /// </summary>
+    private async Task<bool> SendAsync(Guid userId, List<Due> all, IReadOnlyDictionary<NotificationEvent, IReadOnlySet<Guid>> wants,
+        DateOnly today, CancellationToken ct)
     {
-        var email = await db.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync(ct);
-        // Nothing recorded without an address: once they have one, the reminders still come.
-        if (email is not { Length: > 0 })
-            return false;
         var now = time.GetUtcNow();
-        foreach (var d in items)
+        foreach (var d in all)
+        {
             db.SentReminders.Add(new SentReminder { TicketId = d.TicketId, UserId = userId, Kind = d.Kind, DueDate = d.DueDate, SentAt = now });
+            db.InboxItems.Add(new InboxItem
+            {
+                Id = Guid.NewGuid(), RecipientId = userId, TicketId = d.TicketId, Event = d.Kind, CreatedAt = now,
+                Text = d.Kind switch
+                {
+                    NotificationEvent.Overdue => $"Overdue: was due {TicketNotifier.Day(d.DueDate)}",
+                    NotificationEvent.DueToday => "Due today",
+                    _ => "Due tomorrow",
+                },
+            });
+        }
+        var items = all.Where(d => wants[d.Kind].Contains(userId)).ToList();
+        var email = items.Count == 0 ? null : await db.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync(ct);
+        if (email is not { Length: > 0 })
+        {
+            // Under the bell only (no email wanted, or no address).
+            await db.SaveChangesAsync(ct);
+            await inboxEvents.ChangedAsync([userId], CancellationToken.None);
+            return false;
+        }
 
         var lines = new List<string>();
         foreach (var kind in Kinds)
@@ -160,6 +183,7 @@ public sealed class ReminderProcessor(
         // The rows above make a retry of this pass find nothing to send; the key only guards the same save.
         await outbox.EnqueueAsync($"reminders:{userId}:{today:yyyyMMdd}:{Guid.NewGuid():N}", email, content, ct);
         await db.SaveChangesAsync(ct);
+        await inboxEvents.ChangedAsync([userId], CancellationToken.None);
         return true;
     }
 }

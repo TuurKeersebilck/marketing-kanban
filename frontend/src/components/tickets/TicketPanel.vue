@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { until } from "@vueuse/core";
-import { Archive, ArchiveRestore, Check, CircleAlert, Eye, EyeOff, Loader2, Repeat, Trash2 } from "@lucide/vue";
+import { Archive, ArchiveRestore, Check, CircleAlert, Eye, EyeOff, Link, Loader2, Repeat, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
 import { useAuthStore } from "@/stores/auth";
 import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
+import { copyText, ticketUrl } from "@/lib/ticketLink";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
   TICKET_MAX_DESCRIPTION,
@@ -40,7 +41,7 @@ import LabelMenu from "@/components/tickets/LabelMenu.vue";
 import TicketAttachments from "@/components/tickets/TicketAttachments.vue";
 import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
-import type { Label as BoardLabel } from "@/services/labels";
+import { labelService, pickLabelColor, type Label as BoardLabel } from "@/services/labels";
 
 // Tiptap is most of the editor's weight: loaded when a panel first shows a description, not with the board.
 const DescriptionEditor = defineAsyncComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
@@ -609,6 +610,45 @@ async function onToggleLabel(labelId: string, add: boolean) {
   void save();
 }
 
+/**
+ * "Create label" in the picker (#92): make it on the board with an unused colour, then put it on the
+ * ticket it was typed on, as one action: the panel stays busy throughout, and the label goes on that
+ * ticket even if another one is opened meanwhile. The board's list reloads, so the new label shows in
+ * every picker and filter.
+ */
+async function onCreateLabel(name: string) {
+  if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
+  const current = ticket.value;
+  busy.value = true;
+  fieldAction.value = true;
+  let created = false;
+  try {
+    const label = await labelService.create(current.boardId, name, pickLabelColor(props.labels ?? []));
+    created = true;
+    emit("labelsStale");
+    const updated = await ticketService.addLabel(current.boardId, current.id, label.id);
+    if (ticket.value?.id === current.id) ticket.value = updated;
+    emit("changed", updated);
+    settle(current, true);
+  } catch (err) {
+    const error = toApiError(err);
+    // LABEL_NAME_TAKEN: someone made it meanwhile; the reloaded list has it to pick.
+    toast.error(created ? `Label ${name} was created but not added: ${error.message}` : error.message);
+    if (!created) emit("labelsStale");
+    settle(current, false);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    } else if (created && error.status === 409) {
+      await reload(current);
+    }
+  } finally {
+    busy.value = false;
+    fieldAction.value = false;
+  }
+  void save();
+}
+
 const watchers = computed(() => ticket.value?.watchers ?? []);
 const watching = computed(() => watchers.value.some((w) => w.id === auth.user?.id));
 
@@ -719,6 +759,14 @@ const created = computed(() =>
     ? `Created by ${ticket.value.createdBy.displayName} on ${new Date(ticket.value.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
     : "",
 );
+/** "Copy link" (#93): the ticket's own address, to paste in a chat. Shows the address when copying isn't possible. */
+async function copyLink() {
+  const t = ticket.value;
+  if (!t) return;
+  const url = ticketUrl(props.board.prefix, t.number);
+  if (await copyText(url)) toast.success(`Link to ${t.key} copied`);
+  else toast.infoLong("Copy this link", url);
+}
 </script>
 
 <template>
@@ -737,6 +785,15 @@ const created = computed(() =>
                 <Button v-if="retryable" variant="link" size="sm" class="h-auto p-0 text-xs" data-testid="save-retry" @click="retry">Retry</Button>
               </template>
             </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="ml-auto h-7 px-2 text-xs text-muted-foreground"
+              data-testid="copy-link"
+              @click="copyLink"
+            >
+              <Link class="size-3.5" aria-hidden="true" /> Copy link
+            </Button>
           </div>
           <SheetTitle class="sr-only">{{ ticket.key }} {{ ticket.title }}</SheetTitle>
           <SheetDescription class="sr-only">Ticket details. Changes save by themselves.</SheetDescription>
@@ -793,7 +850,9 @@ const created = computed(() =>
                 :selected="ticket.labels"
                 :options="labels ?? []"
                 :disabled="busy"
+                :can-create="can('LabelCreate')"
                 @toggle="onToggleLabel"
+                @create="onCreateLabel"
               >
                 <Button variant="outline" size="sm" class="h-auto min-h-8 max-w-full justify-start py-1" data-testid="ticket-labels-button">
                   <LabelChips v-if="ticket.labels.length" :labels="ticket.labels" />
@@ -894,6 +953,7 @@ const created = computed(() =>
           />
 
           <TicketTimeline
+            :people="assignable ?? []"
             :board-id="ticket.boardId"
             :ticket-id="ticket.id"
             :can-comment="!ticket.isArchived && can('TicketComment')"

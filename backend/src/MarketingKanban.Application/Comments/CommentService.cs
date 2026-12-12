@@ -50,7 +50,7 @@ public sealed class CommentService(
     public async Task<CommentDto> AddAsync(Guid boardId, Guid ticketId, string body, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
-        body = ValidBody(body);
+        body = await WithMentionsAsync(ValidBody(body), boardId, ct);
         var archived = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
             .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw TicketNotFound();
         if (archived)
@@ -63,7 +63,10 @@ public sealed class CommentService(
         };
         db.Comments.Add(comment);
         Log(ticketId, TicketActivityType.CommentAdded, null, now);
-        await notifier.QueueAsync(ticketId, NotificationEvent.Commented, $"commented: “{TicketNotifier.Excerpt(body)}”", ct);
+        // Someone mentioned gets "mentioned you" instead of "commented", watching or not (#94).
+        var mentioned = await NotifyMentionsAsync(comment, ct);
+        await notifier.QueueAsync(ticketId, NotificationEvent.Commented, $"commented: “{TicketNotifier.Excerpt(body)}”", ct,
+            already: mentioned);
         await SaveOrTicketNotFoundAsync(ticketId, ct);
         await tickets.CardChangedAsync(boardId, ticketId, CancellationToken.None); // the comment count
         return await ReadAsync(comment.Id, ct);
@@ -73,7 +76,7 @@ public sealed class CommentService(
     public async Task<CommentDto> EditAsync(Guid boardId, Guid commentId, string body, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
-        body = ValidBody(body);
+        body = await WithMentionsAsync(ValidBody(body), boardId, ct);
         var comment = await db.Comments.Include(c => c.Ticket)
             .SingleOrDefaultAsync(c => c.Id == commentId && c.Ticket.BoardId == boardId, ct) ?? throw NotFound();
         if (comment.AuthorId != currentUser.UserId)
@@ -85,6 +88,7 @@ public sealed class CommentService(
         {
             comment.Body = body;
             comment.EditedAt = time.GetUtcNow();
+            await NotifyMentionsAsync(comment, ct); // only people this comment never notified
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -117,6 +121,42 @@ public sealed class CommentService(
         await SaveOrTicketNotFoundAsync(comment.TicketId, ct);
         await tx.CommitAsync(ct);
         await tickets.CardChangedAsync(boardId, comment.TicketId, CancellationToken.None); // the comment count
+    }
+
+    /// <summary>
+    /// Mentions (#94) of people who can be on this board (enabled members and Workspace Admins, like
+    /// assignees) are written with their current name; any other mention becomes plain text.
+    /// </summary>
+    private async Task<string> WithMentionsAsync(string body, Guid boardId, CancellationToken ct)
+    {
+        var ids = sanitizer.MentionIds(body);
+        if (ids.Count == 0)
+            return body;
+        var names = await Assignees.Assignable(db, boardId).Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+        var resolved = sanitizer.ResolveMentions(body, names);
+        if (resolved.Length > Comment.MaxBodyLength) // a long name can grow it
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]> { ["body"] = ["This comment is too long."] });
+        return resolved;
+    }
+
+    /// <summary>
+    /// "mentioned you" for everyone mentioned whom this comment hasn't notified yet. Returns who got it, per
+    /// channel: there they don't also get "commented". Someone who switched mention emails off still gets the
+    /// "commented" email as a watcher, but only the mention under the bell.
+    /// </summary>
+    private async Task<TicketNotifier.Delivered> NotifyMentionsAsync(Comment comment, CancellationToken ct)
+    {
+        var fresh = sanitizer.MentionIds(comment.Body).Except(comment.NotifiedMentions).ToList();
+        if (fresh.Count == 0)
+            return TicketNotifier.Delivered.None;
+        var queued = await notifier.QueueToAsync(comment.TicketId, NotificationEvent.Mentioned,
+            $"mentioned you: “{TicketNotifier.Excerpt(comment.Body)}”", fresh, ct);
+        // Everyone mentioned counts as notified, also those who switched it off: turning it on later
+        // doesn't send old mentions. A new list, so EF sees the change.
+        comment.NotifiedMentions = [.. comment.NotifiedMentions, .. fresh];
+        return queued;
     }
 
     private sealed record Rights(Guid UserId, bool DeleteAny, bool Comment);

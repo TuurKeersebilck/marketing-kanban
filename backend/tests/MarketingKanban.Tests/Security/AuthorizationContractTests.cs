@@ -67,7 +67,7 @@ public class AuthorizationContractTests
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/labels"] = Requires(Permission.TicketEdit),
         ["DELETE /api/boards/{boardId:guid}/tickets/{ticketId:guid}/labels/{labelId:guid}"] = Requires(Permission.TicketEdit),
         ["GET /api/boards/{boardId:guid}/labels"] = Requires(Permission.BoardView),
-        ["POST /api/boards/{boardId:guid}/labels"] = Requires(Permission.BoardManage),
+        ["POST /api/boards/{boardId:guid}/labels"] = Requires(Permission.LabelCreate),
         ["PUT /api/boards/{boardId:guid}/labels/{labelId:guid}"] = Requires(Permission.BoardManage),
         ["DELETE /api/boards/{boardId:guid}/labels/{labelId:guid}"] = Requires(Permission.BoardManage),
         ["GET /api/boards/{boardId:guid}/tickets/{ticketId:guid}/attachments"] = Requires(Permission.BoardView),
@@ -106,6 +106,9 @@ public class AuthorizationContractTests
         ["PUT /api/settings/notifications/{notificationEvent}"] = Requires(Permission.WorkspaceManageSettings),
         // Everyone's own notification choices.
         ["GET /api/me/notifications"] = EndpointInventory.Authenticated,
+        ["GET /api/me/inbox"] = EndpointInventory.Authenticated,
+        ["POST /api/me/inbox/{id:guid}/read"] = EndpointInventory.Authenticated,
+        ["POST /api/me/inbox/read-all"] = EndpointInventory.Authenticated,
         ["GET /api/search"] = EndpointInventory.Authenticated,
         ["GET /api/me/tasks"] = EndpointInventory.Authenticated,
         ["GET /api/boards/overview"] = EndpointInventory.Authenticated,

@@ -37,6 +37,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<NotificationDefault> NotificationDefaults => Set<NotificationDefault>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
     public DbSet<PendingNotification> PendingNotifications => Set<PendingNotification>();
+    public DbSet<InboxItem> InboxItems => Set<InboxItem>();
     public DbSet<RecurringTask> RecurringTasks => Set<RecurringTask>();
     public DbSet<RecurringTaskAssignee> RecurringTaskAssignees => Set<RecurringTaskAssignee>();
     public DbSet<RecurringTaskLabel> RecurringTaskLabels => Set<RecurringTaskLabel>();

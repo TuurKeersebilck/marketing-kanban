@@ -6,6 +6,8 @@ import { useRoute, useRouter } from "vue-router";
 import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
+import BoardAddColumn from "@/components/boards/BoardAddColumn.vue";
+import BoardColumnHeader from "@/components/boards/BoardColumnHeader.vue";
 import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
@@ -33,7 +35,8 @@ import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
-import { boardService } from "@/services/boards";
+import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory } from "@/services/boards";
+import { useColumnActions } from "@/composables/useColumnActions";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -84,6 +87,61 @@ function onRepeated() {
 }
 
 const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers"));
+
+/**
+ * Columns managed from the board itself (#91): the same calls and rules as Board settings → Columns,
+ * for people with BoardManage only. Each answer is the whole board.
+ */
+const canManageColumns = computed(() => can("BoardManage"));
+const columnActions = useColumnActions(() => board.value, apply);
+async function renameColumn(column: Column, name: string) {
+  if (await columnActions.rename(column, name)) toast.success(`Column renamed to ${name}`);
+}
+async function recategoriseColumn(column: Column, category: ColumnCategory) {
+  const label = COLUMN_CATEGORY_LABELS[category as keyof typeof COLUMN_CATEGORY_LABELS];
+  // A column that becomes Done completes its tickets on the server: reload them.
+  if (await columnActions.recategorise(column, category)) {
+    toast.success(`${column.name} is now ${label}`);
+    void loadTickets();
+  }
+}
+async function deleteColumn(column: Column) {
+  if (await columnActions.remove(column.id)) toast.success(`${column.name} deleted`);
+}
+async function addColumn(name: string, category: ColumnCategory) {
+  const updated = await columnActions.add(name, category);
+  if (updated) toast.success(`${name} added`);
+  return updated;
+}
+
+/**
+ * Column order for dragging headers (status view): a copy SortableJS may change during a drag, put
+ * back in step with the board whenever no column drag runs. A drop sends the new neighbour; a refusal
+ * puts the server's order back.
+ */
+const columnOrder = ref<Column[]>([]);
+const draggingColumn = ref(false);
+/** From the drop until the server answers: a live update meanwhile would snap the columns back for a moment. */
+const movingColumn = ref(false);
+function syncColumnOrder() {
+  if (!draggingColumn.value && !movingColumn.value) columnOrder.value = [...boardColumns.value];
+}
+watch(boardColumns, syncColumnOrder, { immediate: true });
+async function onColumnDragEnd(event: SortableEvent) {
+  draggingColumn.value = false;
+  const id = (event.item as HTMLElement).dataset.columnId;
+  if (!id || event.oldIndex === event.newIndex) return syncColumnOrder();
+  movingColumn.value = true;
+  try {
+    await nextTick(); // v-model has the drop now
+    const index = columnOrder.value.findIndex((c) => c.id === id);
+    const afterId = index > 0 ? columnOrder.value[index - 1]!.id : null;
+    await columnActions.moveAfter(id, afterId);
+  } finally {
+    movingColumn.value = false;
+    syncColumnOrder(); // the server's order, also after a refusal
+  }
+}
 
 /** The board's active tickets in board order (column, then position), as the server confirmed them. */
 const tickets = ref<Ticket[]>([]);
@@ -847,60 +905,94 @@ async function onRestore() {
       <!-- Phones snap one column at a time, but not during a drag: a snap would undo the drag's autoscroll. -->
       <div
         v-else-if="groupBy === 'status'"
-        :class="['flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 max-sm:scroll-px-4 sm:px-6', !dragging && 'max-sm:snap-x max-sm:snap-mandatory']"
+        :class="['flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 max-sm:scroll-px-4 sm:px-6', !dragging && !draggingColumn && 'max-sm:snap-x max-sm:snap-mandatory']"
         data-testid="board-columns"
       >
-        <section
-          v-for="column in boardColumns"
-          :key="column.id"
-          class="flex max-h-full w-72 shrink-0 snap-start flex-col rounded-xl bg-muted/50 p-3 max-sm:w-[calc(100vw-4rem)]"
-          :data-testid="`column-${column.name}`"
+        <!-- Headers drag to reorder columns (#91); cards have their own lists inside, in another group. -->
+        <VueDraggable
+          v-model="columnOrder"
+          class="flex gap-3"
+          group="columns"
+          handle=".column-drag-handle"
+          filter="button, input"
+          :prevent-on-filter="false"
+          :disabled="!canManageColumns"
+          :animation="150"
+          :delay="150"
+          :delay-on-touch-only="true"
+          ghost-class="opacity-40"
+          data-testid="board-column-order"
+          @start="draggingColumn = true"
+          @end="onColumnDragEnd"
         >
-          <h3 class="mb-2 flex items-center justify-between text-sm font-medium">
-            <span data-testid="column-title">{{ column.name }}</span>
-            <span class="text-xs font-normal text-muted-foreground">{{ columnCount(column.id) }}</span>
-          </h3>
-          <div class="min-h-0 overflow-y-auto">
-            <TicketColumnList
-              v-if="lists[listKey(ALL, column.id)]"
-              v-model="lists[listKey(ALL, column.id)]!"
-              :column-id="column.id"
-              :lane-id="ALL"
-              :done="column.category === 'Done'"
-              :can-move="canMove"
-              :can-assign="canMove"
-              :assignable="assignable"
-              :time-zone="auth.user?.workspaceTimeZone"
-              @start="dragging = true"
-              @end="onDragEnd"
-              @open="openTicket"
-              @toggle-assignee="toggleAssignee"
+          <section
+            v-for="(column, index) in columnOrder"
+            :key="column.id"
+            class="flex max-h-full w-72 shrink-0 snap-start flex-col rounded-xl bg-muted/50 p-3 max-sm:w-[calc(100vw-4rem)]"
+            :data-column-id="column.id"
+            :data-testid="`column-${column.name}`"
+          >
+            <BoardColumnHeader
+              :class="['mb-2', canManageColumns && 'column-drag-handle cursor-grab active:cursor-grabbing']"
+              :column="column"
+              :count="columnCount(column.id)"
+              :can-manage="canManageColumns"
+              :is-first="index === 0"
+              :is-last="index === columnOrder.length - 1"
+              @rename="(name) => renameColumn(column, name)"
+              @recategorise="(category) => recategoriseColumn(column, category)"
+              @move="(direction) => columnActions.moveBy(column.id, direction)"
+              @delete="deleteColumn(column)"
             />
-          </div>
-          <ColumnAddTicket
-            v-if="can('TicketCreate')"
-            :board-id="board.id"
-            :column-id="column.id"
-            :column-name="column.name"
-            @created="onCreated"
-          />
-          <p v-else-if="!columnCount(column.id)" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
-        </section>
+            <div class="min-h-0 overflow-y-auto">
+              <TicketColumnList
+                v-if="lists[listKey(ALL, column.id)]"
+                v-model="lists[listKey(ALL, column.id)]!"
+                :column-id="column.id"
+                :lane-id="ALL"
+                :done="column.category === 'Done'"
+                :can-move="canMove"
+                :can-assign="canMove"
+                :assignable="assignable"
+                :time-zone="auth.user?.workspaceTimeZone"
+                @start="dragging = true"
+                @end="onDragEnd"
+                @open="openTicket"
+                @toggle-assignee="toggleAssignee"
+              />
+            </div>
+            <ColumnAddTicket
+              v-if="can('TicketCreate')"
+              :board-id="board.id"
+              :column-id="column.id"
+              :column-name="column.name"
+              @created="onCreated"
+            />
+            <p v-else-if="!columnCount(column.id)" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
+          </section>
+        </VueDraggable>
+        <BoardAddColumn v-if="canManageColumns" :add="addColumn" />
       </div>
 
       <!-- Grouped by assignee: one row of columns per lane; new tickets are added in the status view. -->
       <div v-else class="min-h-0 flex-1 overflow-auto p-4 sm:px-6" data-testid="board-lanes">
         <div class="flex w-max flex-col gap-3">
           <div class="sticky top-0 z-10 flex gap-3 bg-background pb-1">
-            <h3
-              v-for="column in boardColumns"
+            <BoardColumnHeader
+              v-for="(column, index) in boardColumns"
               :key="column.id"
-              class="flex w-72 items-center justify-between px-3 text-sm font-medium"
+              class="w-72 px-3"
+              :column="column"
+              :count="columnCount(column.id)"
+              :can-manage="canManageColumns"
+              :is-first="index === 0"
+              :is-last="index === boardColumns.length - 1"
               :data-testid="`column-${column.name}`"
-            >
-              <span data-testid="column-title">{{ column.name }}</span>
-              <span class="text-xs font-normal text-muted-foreground">{{ columnCount(column.id) }}</span>
-            </h3>
+              @rename="(name) => renameColumn(column, name)"
+              @recategorise="(category) => recategoriseColumn(column, category)"
+              @move="(direction) => columnActions.moveBy(column.id, direction)"
+              @delete="deleteColumn(column)"
+            />
           </div>
           <section v-for="lane in lanes" :key="lane.id" class="flex flex-col gap-2" :data-testid="`lane-${lane.name}`">
             <h4 class="sticky left-0 flex w-fit items-center gap-2 px-1 text-sm font-medium">

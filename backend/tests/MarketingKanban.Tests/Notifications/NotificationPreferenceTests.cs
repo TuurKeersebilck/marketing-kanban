@@ -55,7 +55,7 @@ public class NotificationPreferenceTests(PostgresFixture fixture) : DatabaseTest
         await SetUpAsync();
 
         var mine = await Json(await As(_ann).GetAsync("/api/me/notifications"));
-        Assert.Equal(new[] { "Assigned", "StatusChanged", "DueDateChanged", "Commented", "DueTomorrow", "DueToday", "Overdue", "RemindersForWatched" },
+        Assert.Equal(new[] { "Assigned", "StatusChanged", "DueDateChanged", "Commented", "DueTomorrow", "DueToday", "Overdue", "RemindersForWatched", "Mentioned" },
             mine.EnumerateArray().Select(e => e.GetProperty("event").GetString()!).ToArray());
         Assert.All(mine.EnumerateArray(), e =>
         {

@@ -14,7 +14,7 @@ public enum Permission
 
     // Board scope: checked against one board.
     BoardView,
-    /// <summary>Board settings: name, columns, labels.</summary>
+    /// <summary>Board settings: name, columns, labels (creating one alone is LabelCreate).</summary>
     BoardManage,
     /// <summary>
     /// Change a board's prefix (on top of BoardManage). No board role has it: Workspace Admins only, so a
@@ -39,6 +39,11 @@ public enum Permission
     TicketWatch,
     /// <summary>Create, edit, pause and delete a board's recurring ticket templates.</summary>
     RecurringManage,
+    /// <summary>
+    /// Create a label on the board, typed into the ticket's label picker (#92). Renaming, recolouring
+    /// and deleting labels stay BoardManage.
+    /// </summary>
+    LabelCreate,
 }
 
 public enum PermissionScope

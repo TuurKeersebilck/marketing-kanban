@@ -13,7 +13,7 @@
   <p>Paste an image or drop it into the editor, and it appears in the text. PNG, JPEG, GIF and WebP images work this way. Dropping another kind of file into the editor adds it as an attachment instead.</p>
 
   <h3>Comments</h3>
-  <p>Write comments in the Activity section of the side panel; <kbd>Ctrl</kbd> + <kbd>Enter</kbd> (<kbd>Cmd</kbd> + <kbd>Enter</kbd> on a Mac) posts. Comments can have bold, italic, code, lists and links. You can edit your own comments (they then show "edited") and delete them; Board Admins and Workspace Admins can delete anyone's.</p>
+  <p>Write comments in the Activity section of the side panel; <kbd>Ctrl</kbd> + <kbd>Enter</kbd> (<kbd>Cmd</kbd> + <kbd>Enter</kbd> on a Mac) posts. Comments can have bold, italic, code, lists and links. Type <kbd>@</kbd> and a name to <strong>mention</strong> someone on the board: they get an email, also when they don't watch the ticket. Adding a mention when you edit a comment notifies only the people newly mentioned. You can edit your own comments (they then show "edited") and delete them; Board Admins and Workspace Admins can delete anyone's.</p>
 
   <h3>Attachments</h3>
   <ul>

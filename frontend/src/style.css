@@ -113,6 +113,8 @@
 
 /* Rich text (descriptions and comments): in the editors and where the server's HTML is shown. */
 .rich-text { font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
+/* Mentions in comments (#94): a chip, in the editor and in the posted comment. */
+.rich-text span[data-type="mention"] { border-radius: 0.25rem; background: color-mix(in oklab, var(--color-primary) 12%, transparent); color: var(--color-primary); padding: 0 0.2rem; font-weight: 500; white-space: nowrap; }
 .rich-text > * + * { margin-top: 0.5rem; }
 .rich-text h1 { font-size: 1.25rem; font-weight: 600; }
 .rich-text h2 { font-size: 1.125rem; font-weight: 600; }

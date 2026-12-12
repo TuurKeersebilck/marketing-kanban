@@ -6,6 +6,7 @@ export type NotificationEvent =
   | "StatusChanged"
   | "DueDateChanged"
   | "Commented"
+  | "Mentioned"
   | "DueTomorrow"
   | "DueToday"
   | "Overdue"
@@ -16,13 +17,14 @@ export const NOTIFICATION_EVENTS: { event: NotificationEvent; label: string; des
   { event: "StatusChanged", label: "Status changes", description: "A ticket you watch moves to another column." },
   { event: "DueDateChanged", label: "Due date changes", description: "A ticket you watch gets a new due date, or loses it." },
   { event: "Commented", label: "New comments", description: "Someone comments on a ticket you watch." },
+  { event: "Mentioned", label: "Mentions", description: "Someone @mentions you in a comment, also on tickets you don't watch." },
   { event: "DueTomorrow", label: "Due tomorrow", description: "A ticket you're assigned to is due tomorrow." },
   { event: "DueToday", label: "Due today", description: "A ticket you're assigned to is due today." },
   { event: "Overdue", label: "Overdue", description: "A ticket you're assigned to is past its due date (once)." },
   {
     event: "RemindersForWatched",
     label: "Also for tickets I only watch",
-    description: "The reminders above for tickets you watch without being assigned.",
+    description: "The reminders above for tickets you watch without being assigned, under the bell and by email.",
   },
 ];
 

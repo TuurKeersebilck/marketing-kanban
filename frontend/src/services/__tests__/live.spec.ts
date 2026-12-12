@@ -43,7 +43,7 @@ vi.mock("@microsoft/signalr", () => {
   };
 });
 
-import { resetLive, restartLive, watchBoard, type BoardListener } from "@/services/live";
+import { resetLive, restartLive, watchBoard, watchInbox, type BoardListener } from "@/services/live";
 import { isNotOlder } from "@/composables/useLiveBoard";
 
 const listener = (): BoardListener & Record<string, ReturnType<typeof vi.fn>> => ({
@@ -165,5 +165,23 @@ describe("isNotOlder", () => {
     expect(isNotOlder(newer, older)).toBe(true);
     expect(isNotOlder(newer, newer)).toBe(true); // a reorder in a column keeps updatedAt
     expect(isNotOlder(newer, undefined)).toBe(true);
+  });
+
+  it("the bell alone opens the connection, hears inboxChanged, and reads again after a reconnect (#95)", async () => {
+    const changed = vi.fn();
+    const stop = watchInbox(changed);
+    await flushPromises();
+    expect(hub.start).toHaveBeenCalledTimes(1);
+    expect(hub.invoke).not.toHaveBeenCalled(); // no board to join
+
+    hub.handlers.get("inboxChanged")!(undefined);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    await hub.reconnected!();
+    expect(changed).toHaveBeenCalledTimes(2); // may have missed one meanwhile
+
+    stop();
+    hub.handlers.get("inboxChanged")!(undefined);
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 });

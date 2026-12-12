@@ -13,10 +13,19 @@ public interface IDescriptionSanitizer
     string? Sanitize(string? html, Guid boardId);
 
     /// <summary>
-    /// A comment: paragraphs, bold/italic/underline/strike, code, quotes, lists and links. No headings,
-    /// checklists or images. Null for no content.
+    /// A comment: paragraphs, bold/italic/underline/strike, code, quotes, lists, links and mentions
+    /// (<c>&lt;span data-type="mention" data-id="…"&gt;</c>). No headings, checklists or images. Null for no content.
     /// </summary>
     string? SanitizeComment(string? html);
+
+    /// <summary>The user ids of the mentions in a sanitized comment (#94), each once, in order.</summary>
+    IReadOnlyList<Guid> MentionIds(string html);
+
+    /// <summary>
+    /// A sanitized comment with each mention of someone in <paramref name="names"/> written as "@Name" (the
+    /// name of now, whatever the client sent), and every other mention turned back into its plain text.
+    /// </summary>
+    string ResolveMentions(string html, IReadOnlyDictionary<Guid, string> names);
 
     /// <summary>The words of a sanitized description, blocks separated by a space, for search. Null for none.</summary>
     string? PlainText(string? html);

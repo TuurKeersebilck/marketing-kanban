@@ -175,4 +175,36 @@ public class DescriptionSanitizerTests
     [InlineData("<ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><p>a</p><ul data-type=\"taskList\"><li data-checked=\"true\" data-type=\"taskItem\"><p>a1</p></li></ul></li></ul>", 2, 2)]
     public void Counts_checklist_items_and_ticked_ones(string? html, int total, int done) =>
         Assert.Equal((total, done), new DescriptionSanitizer().Checklist(html));
+
+    private static readonly Guid User = Guid.Parse("44444444-4444-4444-4444-444444444444");
+
+    [Fact]
+    public void Comments_keep_mentions_and_nothing_else_on_spans()
+    {
+        var s = new DescriptionSanitizer();
+        var clean = s.SanitizeComment(
+            $"<p><span data-type=\"mention\" data-id=\"{User}\" data-label=\"Bea\" class=\"m\" onclick=\"x()\"><b>@Bea</b></span>" +
+            "<span data-type=\"mention\" data-id=\"not-a-guid\">@Fake</span><span style=\"color:red\">red</span></p>");
+
+        Assert.Equal($"<p><span data-type=\"mention\" data-id=\"{User}\">@Bea</span>@Fakered</p>", clean);
+        Assert.Equal([User], s.MentionIds(clean!));
+    }
+
+    [Fact]
+    public void Resolving_mentions_writes_the_current_name_and_unwraps_the_rest()
+    {
+        var s = new DescriptionSanitizer();
+        var other = Guid.Parse("55555555-5555-5555-5555-555555555555");
+        var html = $"<p><span data-type=\"mention\" data-id=\"{User}\">@Old</span> <span data-type=\"mention\" data-id=\"{other}\">@Gone</span></p>";
+
+        Assert.Equal($"<p><span data-type=\"mention\" data-id=\"{User}\">@Bea &lt;b&gt;</span> @Gone</p>",
+            s.ResolveMentions(html, new Dictionary<Guid, string> { [User] = "Bea <b>" }));
+    }
+
+    [Fact]
+    public void Descriptions_dont_keep_mention_ids()
+    {
+        var clean = Clean($"<p><span data-type=\"mention\" data-id=\"{User}\">@Bea</span></p>")!;
+        Assert.DoesNotContain("data-id", clean);
+    }
 }

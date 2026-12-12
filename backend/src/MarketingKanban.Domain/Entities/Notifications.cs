@@ -22,6 +22,8 @@ public enum NotificationEvent
     Overdue,
     /// <summary>Not an email of its own: the three reminders also for tickets you only watch. Off unless chosen.</summary>
     RemindersForWatched,
+    /// <summary>Someone mentioned you in a comment (#94). Needs no watching.</summary>
+    Mentioned,
 }
 
 /// <summary>A reminder that went out (#32): once per ticket, person, kind and due date. A new due date is a new key.</summary>
@@ -88,4 +90,33 @@ public class PendingNotification
     public Ticket Ticket { get; set; } = null!;
     public User Recipient { get; set; } = null!;
     public User Actor { get; set; } = null!;
+}
+
+/// <summary>
+/// One notification under the bell (#95): every ticket update and reminder for its recipient, whatever their
+/// email choices, at once rather than after the digest's five minutes. Kept <see cref="RetentionDays"/> days,
+/// removed with the ticket.
+/// </summary>
+public class InboxItem
+{
+    public const int RetentionDays = 30;
+
+    public Guid Id { get; set; }
+    public Guid RecipientId { get; set; }
+    public Guid TicketId { get; set; }
+
+    /// <summary>Who did it; null for reminders.</summary>
+    public Guid? ActorId { get; set; }
+
+    public NotificationEvent Event { get; set; }
+
+    /// <summary>After the actor's name ("commented: …"), or on its own for a reminder ("Due today"). Plain text.</summary>
+    public string Text { get; set; } = "";
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ReadAt { get; set; }
+
+    public Ticket Ticket { get; set; } = null!;
+    public User Recipient { get; set; } = null!;
+    public User? Actor { get; set; }
 }
