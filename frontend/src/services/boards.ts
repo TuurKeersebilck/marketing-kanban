@@ -26,6 +26,18 @@ export interface BoardSummary {
   isArchived: boolean;
 }
 
+/** Home (#86): a live board with ticket counts. Mine and overdue count only tickets on the board (not the Backlog). */
+export interface BoardOverview {
+  id: string;
+  name: string;
+  prefix: string;
+  backlog: number;
+  open: number;
+  done: number;
+  mine: number;
+  overdue: number;
+}
+
 export interface Column {
   id: string;
   name: string;
@@ -88,6 +100,9 @@ export const COLUMN_CATEGORY_LABELS: Record<Exclude<ColumnCategory, "Backlog">, 
 export const boardService = {
   async list(): Promise<BoardSummary[]> {
     return (await api.get<BoardSummary[]>("/boards")).data;
+  },
+  async overview(): Promise<BoardOverview[]> {
+    return (await api.get<BoardOverview[]>("/boards/overview")).data;
   },
   async get(id: string): Promise<Board> {
     return (await api.get<Board>(`/boards/${id}`)).data;

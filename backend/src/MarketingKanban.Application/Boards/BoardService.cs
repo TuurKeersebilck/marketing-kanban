@@ -10,6 +10,13 @@ namespace MarketingKanban.Application.Boards;
 /// <summary>For the sidebar: every board the caller can see, archived ones flagged.</summary>
 public sealed record BoardSummaryDto(Guid Id, string Name, string Prefix, bool IsArchived);
 
+/// <summary>
+/// For Home (#86): one live board with what is on it. Open is the columns the board shows before Done
+/// (categories Unstarted and Started); Mine and Overdue count only those too, so they match the board
+/// filters Home links to (the board view leaves the Backlog out).
+/// </summary>
+public sealed record BoardOverviewDto(Guid Id, string Name, string Prefix, int Backlog, int Open, int Done, int Mine, int Overdue);
+
 public sealed record ColumnDto(Guid Id, string Name, ColumnCategory Category, string Position);
 
 /// <summary>One board with its columns (in order) and what the caller may do on it, for showing actions.</summary>
@@ -23,7 +30,7 @@ public sealed record BoardDto(
     IReadOnlyList<Permission> Permissions);
 
 public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
-    Realtime.IBoardEvents events)
+    Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock)
 {
     public async Task<IReadOnlyList<BoardSummaryDto>> ListAsync(CancellationToken ct)
     {
@@ -31,6 +38,25 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         return await boards.AsNoTracking()
             .OrderBy(b => b.Name).ThenBy(b => b.Prefix)
             .Select(b => new BoardSummaryDto(b.Id, b.Name, b.Prefix, b.IsArchived))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Home: the caller's live boards with ticket counts, archived boards and tickets left out.</summary>
+    public async Task<IReadOnlyList<BoardOverviewDto>> OverviewAsync(CancellationToken ct)
+    {
+        var me = currentUser.UserId!.Value;
+        var today = await clock.TodayAsync(ct);
+        var boards = (await access.VisibleBoardsAsync(ct)).Where(b => !b.IsArchived);
+        var live = db.Tickets.Where(t => !t.IsArchived);
+        var open = live.Where(t => t.Column.Category == ColumnCategory.Unstarted || t.Column.Category == ColumnCategory.Started);
+        return await boards.AsNoTracking()
+            .OrderBy(b => b.Name).ThenBy(b => b.Prefix)
+            .Select(b => new BoardOverviewDto(b.Id, b.Name, b.Prefix,
+                live.Count(t => t.BoardId == b.Id && t.Column.Category == ColumnCategory.Backlog),
+                open.Count(t => t.BoardId == b.Id),
+                live.Count(t => t.BoardId == b.Id && t.Column.Category == ColumnCategory.Done),
+                open.Count(t => t.BoardId == b.Id && t.Assignees.Any(a => a.UserId == me)),
+                open.Count(t => t.BoardId == b.Id && t.DueDate < today)))
             .ToListAsync(ct);
     }
 

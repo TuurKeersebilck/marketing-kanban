@@ -24,6 +24,11 @@ public sealed class BoardsController(BoardService boards, AutoArchiveService aut
     [Authorize]
     public Task<IReadOnlyList<BoardSummaryDto>> List(CancellationToken ct) => boards.ListAsync(ct);
 
+    /// <summary>Home (#86): the caller's live boards with ticket counts, scoped like the list.</summary>
+    [HttpGet("overview")]
+    [Authorize]
+    public Task<IReadOnlyList<BoardOverviewDto>> Overview(CancellationToken ct) => boards.OverviewAsync(ct);
+
     [HttpGet("{boardId:guid}")]
     [RequiresPermission(Permission.BoardView)]
     public Task<BoardDto> Get(Guid boardId, CancellationToken ct) => boards.GetAsync(boardId, ct);
