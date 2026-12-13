@@ -4,6 +4,15 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-13)
+
+### Added
+- Preview attachments without downloading them: click a file's name in a ticket to open it in a window over the panel. Images, PDFs (page by page, also on phones), text files (TXT, CSV, Markdown, JSON) and video or audio open there; the arrows or the left/right keys go to the ticket's other files. Word, Excel, PowerPoint and other types still download (#135)
+
+### Security
+- The preview never opens a file as a page of the app: text shows as text, video and audio play with a type from a fixed list, PDFs are drawn as pictures by pdf.js 6.5 (older 5.x and 6.x versions have a known flaw that lets a malicious PDF run scripts). The Content Security Policy only gained `media-src blob:` for the player (#135)
+- The four Dependabot alerts on `glob` and `minimatch` (test tooling only, never in an image) are gone: patched versions are forced with npm overrides (#133)
+
 ## 0.4.1 (2026-12-13)
 
 Fixes from a full code and security review of 0.4.0 (#129). The security review found nothing high or medium.

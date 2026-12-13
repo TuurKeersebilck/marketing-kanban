@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Download, FileText, Loader2, Paperclip, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
@@ -12,6 +12,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import AttachmentPreview from "@/components/tickets/AttachmentPreview.vue";
+import { previewKind } from "@/lib/attachmentPreview";
 import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
 import {
@@ -125,6 +127,14 @@ async function remove() {
 }
 
 const isImage = (f: Attachment) => INLINE_IMAGE_TYPES.includes(f.contentType);
+
+/** Files the app can show itself (#135); the arrows in the preview step through these. */
+const previewable = computed(() => files.value.filter((f) => previewKind(f) !== null));
+const previewing = ref<Attachment | null>(null);
+// The file being shown was deleted (here or live): close rather than show a stale one.
+watch(files, (list) => {
+  if (previewing.value && !list.some((f) => f.id === previewing.value!.id)) previewing.value = null;
+});
 const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 </script>
 
@@ -149,10 +159,21 @@ const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day:
 
     <ul v-if="files.length" class="divide-y rounded-md border">
       <li v-for="f in files" :key="f.id" class="flex items-center gap-3 p-2" :data-testid="`attachment-${f.fileName}`">
-        <img v-if="isImage(f)" :src="f.url" alt="" class="size-10 shrink-0 rounded object-cover" loading="lazy" />
+        <!-- A mouse shortcut to the same preview as the name next to it, which is the keyboard and screen reader way in. -->
+        <img v-if="isImage(f)" :src="f.url" alt="" class="size-10 shrink-0 cursor-pointer rounded object-cover" loading="lazy" @click="previewing = f" />
         <FileText v-else class="size-10 shrink-0 p-2 text-muted-foreground" />
         <div class="min-w-0 flex-1">
-          <a :href="f.url" :download="isImage(f) ? f.fileName : undefined" target="_blank" rel="noopener" class="block truncate text-sm font-medium hover:underline">
+          <button
+            v-if="previewKind(f)"
+            type="button"
+            class="block max-w-full truncate text-left text-sm font-medium hover:underline"
+            :aria-label="`Preview ${f.fileName}`"
+            data-testid="attachment-preview-open"
+            @click="previewing = f"
+          >
+            {{ f.fileName }}
+          </button>
+          <a v-else :href="f.url" :download="f.fileName" class="block truncate text-sm font-medium hover:underline">
             {{ f.fileName }}
           </a>
           <p class="truncate text-xs text-muted-foreground">{{ formatSize(f.size) }} · {{ f.uploadedBy.displayName }} · {{ date(f.createdAt) }}</p>
@@ -176,6 +197,8 @@ const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day:
         <span class="ml-auto tabular-nums">{{ Math.round(u.progress * 100) }}%</span>
       </li>
     </ul>
+
+    <AttachmentPreview v-model:file="previewing" :board-id="boardId" :files="previewable" />
 
     <AlertDialog v-model:open="confirmOpen">
       <AlertDialogContent>
