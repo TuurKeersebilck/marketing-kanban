@@ -91,4 +91,21 @@ describe("TicketCard", () => {
     expect(wrapper.emitted("archive")).toBeUndefined();
     wrapper.unmount();
   });
+
+  it("stops waiting for the release when the window loses focus, and ignores a pen (#145)", async () => {
+    const wrapper = mount(TicketCard, { props: { ticket: ticket(), actions: ["archive"] }, attachTo: document.body });
+
+    wrapper.element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, buttons: 2 }));
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("pointerup")); // a later click elsewhere
+    await flushPromises();
+    expect(document.querySelector("[data-testid=action-archive]")).toBeNull();
+
+    const pen = Object.assign(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }), { pointerType: "pen" });
+    wrapper.element.dispatchEvent(pen);
+    await flushPromises();
+    expect(pen.defaultPrevented).toBe(false);
+    expect(document.querySelector("[data-testid=action-archive]")).toBeNull();
+    wrapper.unmount();
+  });
 });

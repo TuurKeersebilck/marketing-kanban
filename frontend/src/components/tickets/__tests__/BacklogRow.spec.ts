@@ -36,6 +36,12 @@ describe("BacklogRow", () => {
     expect(wrapper.get("[data-testid=move-to-board]").attributes("disabled")).toBeDefined();
   });
 
+  it("disables Move to board while an archive runs (#145)", () => {
+    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, archiving: true } });
+
+    expect(wrapper.get("[data-testid=move-to-board]").attributes("disabled")).toBeDefined();
+  });
+
   it("archives from its ⋯ menu, which right-click opens too (#145)", async () => {
     const wrapper = mount(BacklogRow, { props: { ticket, canMove: true }, attachTo: document.body });
 

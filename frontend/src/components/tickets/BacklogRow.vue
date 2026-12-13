@@ -55,7 +55,7 @@ function onContextMenu(event: MouseEvent) {
       v-if="canMove"
       variant="ghost"
       size="sm"
-      :disabled="moving"
+      :disabled="moving || archiving"
       :aria-label="`Move ${ticket.key} to the board`"
       data-testid="move-to-board"
       @click="emit('moveToBoard')"
@@ -69,7 +69,7 @@ function onContextMenu(event: MouseEvent) {
       v-model:open="menuOpen"
       :ticket-key="ticket.key"
       :actions="['archive']"
-      :busy="archiving"
+      :busy="archiving || moving"
       @archive="emit('archive')"
     />
   </div>
