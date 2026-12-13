@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import TicketCard from "@/components/tickets/TicketCard.vue";
+import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import { pointerDrag } from "@/composables/usePointerDrag";
 import type { Ticket, UserRef } from "@/services/tickets";
 
@@ -20,12 +21,17 @@ defineProps<{
   timeZone?: string;
   /** Grouped by assignee: mark tickets that also show in other lanes. */
   byAssignee?: boolean;
+  /** Quick actions on each card (#145), and the tickets with one running. */
+  actions?: TicketAction[];
+  busy?: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{
   start: [];
   end: [event: SortableEvent];
   open: [ticket: Ticket];
   toggleAssignee: [ticket: Ticket, userId: string, assign: boolean];
+  moveToBacklog: [ticket: Ticket];
+  archive: [ticket: Ticket];
 }>();
 </script>
 
@@ -41,7 +47,7 @@ const emit = defineEmits<{
     :disabled="!canMove"
     :animation="150"
     ghost-class="opacity-40"
-    filter="[data-testid=card-assignees]"
+    filter="[data-testid=card-assignees], [data-testid=card-actions], .quick-busy"
     :prevent-on-filter="false"
     :delay="150"
     :delay-on-touch-only="true"
@@ -51,7 +57,13 @@ const emit = defineEmits<{
     @end="(e: SortableEvent) => emit('end', e)"
   >
     <!-- Spacing as padding, not a gap: a card between two others must not have a dead strip around it. -->
-    <li v-for="ticket in tickets" :key="ticket.id" class="pb-2 last:pb-0" :data-ticket-id="ticket.id">
+    <!-- A card with a quick action running (#145) doesn't drag: its move would race that action. -->
+    <li
+      v-for="ticket in tickets"
+      :key="ticket.id"
+      :class="['pb-2 last:pb-0', busy?.has(ticket.id) && 'quick-busy']"
+      :data-ticket-id="ticket.id"
+    >
       <TicketCard
         :ticket="ticket"
         :done="done"
@@ -59,8 +71,12 @@ const emit = defineEmits<{
         :can-assign="canAssign && !ticket.isArchived"
         :assignable="assignable"
         :in-several-lanes="byAssignee && ticket.assignees.length > 1"
+        :actions="actions"
+        :busy="busy?.has(ticket.id)"
         @open="emit('open', ticket)"
         @toggle-assignee="(id, on) => emit('toggleAssignee', ticket, id, on)"
+        @move-to-backlog="emit('moveToBacklog', ticket)"
+        @archive="emit('archive', ticket)"
       />
     </li>
   </VueDraggable>

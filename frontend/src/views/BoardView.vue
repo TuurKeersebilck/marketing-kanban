@@ -12,6 +12,7 @@ import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
+import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import RecurringDialog from "@/components/recurring/RecurringDialog.vue";
 import RecurringList from "@/components/recurring/RecurringList.vue";
@@ -668,7 +669,7 @@ async function moveToBoard(ticket: Ticket) {
     upsert(moved);
     const column = b.columns.find((c) => c.id === moved.columnId);
     toast.successWithUndo(`${moved.key} moved to ${column?.name ?? "the board"}`,
-      () => void undoMoveToBoard(b.id, moved, ticket.columnId, above, below));
+      () => void undoMove(b.id, moved, ticket.columnId, above, below, (back) => `${back.key} moved back to the backlog`));
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
@@ -679,16 +680,72 @@ async function moveToBoard(ticket: Ticket) {
   }
 }
 
-/** Undo on the "moved to" toast: back to its spot in the backlog, wherever it is now. */
-async function undoMoveToBoard(boardId: string, ticket: Ticket, backlogId: string, above: string | null, below: string | null) {
+/** Undo on a "moved to" toast: back to its old spot in `columnId`, wherever it is now. */
+async function undoMove(
+  boardId: string, ticket: Ticket, columnId: string, above: string | null, below: string | null, done: (back: Ticket) => string,
+) {
   try {
-    const back = await ticketService.move(boardId, ticket.id, backlogId, above, below);
+    const back = await ticketService.move(boardId, ticket.id, columnId, above, below);
     if (board.value?.id === boardId) upsert(back);
-    toast.success(`${back.key} moved back to the backlog`);
+    toast.success(done(back));
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
     if (board.value?.id === boardId && (error.status === 409 || error.status === 404)) void loadTickets();
+  }
+}
+
+/**
+ * Quick actions from a card's or backlog row's ⋯ menu (#145): the same calls as the panel, with Undo.
+ * `quickBusy` holds the ids with one running, for the menu's spinner.
+ */
+const quickBusy = ref(new Set<string>());
+const cardActions = computed<TicketAction[]>(() => (!canMove.value ? [] : backlogColumn.value ? ["backlog", "archive"] : ["archive"]));
+async function quickAction(ticket: Ticket, run: (boardId: string) => Promise<void>) {
+  const b = board.value;
+  if (!b || quickBusy.value.has(ticket.id)) return;
+  quickBusy.value.add(ticket.id);
+  try {
+    await run(b.id);
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    // Archived, moved or deleted by someone else: this page was stale.
+    if (board.value?.id === b.id && (error.status === 409 || error.status === 404)) void loadTickets();
+  } finally {
+    quickBusy.value.delete(ticket.id);
+  }
+}
+/** To the bottom of the backlog, like choosing Backlog as its status. Undo puts it back between its old neighbours. */
+function moveToBacklog(ticket: Ticket) {
+  const backlog = backlogColumn.value;
+  if (!backlog) return;
+  const { above, below } = neighbours(tickets.value.filter((t) => t.columnId === ticket.columnId), ticket.id);
+  const from = columnName(ticket.columnId) || "the board";
+  return quickAction(ticket, async (boardId) => {
+    const moved = await ticketService.move(boardId, ticket.id, backlog.id, null, null);
+    if (board.value?.id !== boardId) return;
+    upsert(moved);
+    toast.successWithUndo(`${moved.key} moved to the backlog`,
+      () => void undoMove(boardId, moved, ticket.columnId, above, below, (back) => `${back.key} moved back to ${from}`));
+  });
+}
+function archiveTicket(ticket: Ticket) {
+  return quickAction(ticket, async (boardId) => {
+    const done = await ticketService.archive(boardId, ticket.id);
+    if (board.value?.id !== boardId) return;
+    upsert(done);
+    toast.successWithUndo(`${done.key} archived`, () => void undoArchive(boardId, done));
+  });
+}
+/** Undo on the archive toast: back where it was. Restored meanwhile is a no-op on the server. */
+async function undoArchive(boardId: string, ticket: Ticket) {
+  try {
+    const back = await ticketService.restore(boardId, ticket.id, true);
+    if (board.value?.id === boardId) upsert(back);
+    toast.success(`Archive undone: ${back.key} is back where it was`);
+  } catch (err) {
+    toast.error(toApiError(err).message);
   }
 }
 
@@ -890,8 +947,10 @@ async function onRestore() {
                 :time-zone="auth.user?.workspaceTimeZone"
                 :can-move="canMove"
                 :moving="movingToBoard.has(ticket.id)"
+                :archiving="quickBusy.has(ticket.id)"
                 @open="openTicket(ticket)"
                 @move-to-board="moveToBoard(ticket)"
+                @archive="archiveTicket(ticket)"
               />
             </li>
           </VueDraggable>
@@ -966,7 +1025,11 @@ async function onRestore() {
                 @start="dragging = true"
                 @end="onDragEnd"
                 @open="openTicket"
+                :actions="cardActions"
+                :busy="quickBusy"
                 @toggle-assignee="toggleAssignee"
+                @move-to-backlog="moveToBacklog"
+                @archive="archiveTicket"
               />
             </div>
             <ColumnAddTicket
@@ -1028,7 +1091,11 @@ async function onRestore() {
                   @start="dragging = true"
                   @end="onDragEnd"
                   @open="openTicket"
+                  :actions="cardActions"
+                  :busy="quickBusy"
                   @toggle-assignee="toggleAssignee"
+                  @move-to-backlog="moveToBacklog"
+                  @archive="archiveTicket"
                 />
               </div>
             </div>
