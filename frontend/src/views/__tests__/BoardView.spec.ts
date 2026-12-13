@@ -31,12 +31,13 @@ vi.mock("@/services/boards", async (orig) => ({
 }));
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
-  ticketService: { list: vi.fn(), assignable: vi.fn() },
+  ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn() },
 }));
 vi.mock("@/services/labels", () => ({ labelService: { list: vi.fn().mockResolvedValue([]) } }));
 const success = vi.fn();
 const error = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo: vi.fn() }) }));
+const successWithUndo = vi.fn();
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo }) }));
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
@@ -246,6 +247,107 @@ describe("BoardView: managing columns from the board (#91)", () => {
     await flushPromises();
 
     expect(columnService.remove).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});
+
+describe("BoardView: quick actions on cards and backlog rows (#145)", () => {
+  const second = { ...ticket, id: "t2", number: 2, key: "SOC-002", title: "Banner", position: "a1" } as Ticket;
+  const idea = { ...ticket, id: "t3", number: 3, key: "SOC-003", title: "Idea", columnId: "bl" } as Ticket;
+  const cardKeys = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+    wrapper.findAll("[data-testid=column-tickets] [data-testid^=ticket-]").map((c) => c.attributes("data-testid"));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    localStorage.clear();
+    setActivePinia(createPinia());
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    vi.mocked(ticketService.list).mockResolvedValue([ticket, second, idea]);
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  /** Reka menus open on pointerdown in a real browser; happy-dom needs the keyboard path. */
+  async function pick(wrapper: Awaited<ReturnType<typeof mountView>>, scope: string, action: string) {
+    await wrapper.get(`${scope} [data-testid=card-actions]`).trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    inBody(`[data-testid=${action}]`)!.click();
+    await flushPromises();
+  }
+
+  it("shows no menu to someone who can't edit tickets", async () => {
+    const wrapper = await mountView(["BoardView"]);
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
+    expect(wrapper.find("[data-testid=card-actions]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("moves a card to the backlog, and Undo puts it back between its old neighbours", async () => {
+    vi.mocked(ticketService.move)
+      .mockResolvedValueOnce({ ...ticket, columnId: "bl", position: "b0" })
+      .mockResolvedValueOnce(ticket);
+    const wrapper = await mountView(member);
+
+    await pick(wrapper, "li[data-ticket-id=t1]", "action-backlog");
+
+    expect(ticketService.move).toHaveBeenCalledWith("b1", "t1", "bl", null, null);
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-002"]);
+    expect(successWithUndo).toHaveBeenCalledWith("SOC-001 moved to the backlog", expect.any(Function));
+
+    successWithUndo.mock.calls[0]![1]();
+    await flushPromises();
+    expect(ticketService.move).toHaveBeenLastCalledWith("b1", "t1", "todo", null, "t2");
+    expect(success).toHaveBeenCalledWith("SOC-001 moved back to To Do");
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
+    wrapper.unmount();
+  });
+
+  it("archives a card, and Undo restores it in place", async () => {
+    vi.mocked(ticketService.archive).mockResolvedValue({ ...second, isArchived: true });
+    vi.mocked(ticketService.restore).mockResolvedValue(second);
+    const wrapper = await mountView(member);
+
+    await pick(wrapper, "li[data-ticket-id=t2]", "action-archive");
+
+    expect(ticketService.archive).toHaveBeenCalledWith("b1", "t2");
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001"]);
+    successWithUndo.mock.calls[0]![1]();
+    await flushPromises();
+    expect(ticketService.restore).toHaveBeenCalledWith("b1", "t2", true);
+    expect(success).toHaveBeenCalledWith("Archive undone: SOC-002 is back where it was");
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
+    wrapper.unmount();
+  });
+
+  it("shows the refusal and reloads when the ticket changed meanwhile", async () => {
+    vi.mocked(ticketService.archive).mockRejectedValue(
+      Object.assign(new Error("x"), { isAxiosError: true, response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Ticket not found." } } }),
+    );
+    const wrapper = await mountView(member);
+    vi.mocked(ticketService.list).mockClear();
+
+    await pick(wrapper, "li[data-ticket-id=t1]", "action-archive");
+
+    expect(error).toHaveBeenCalledWith("Ticket not found.");
+    expect(ticketService.list).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("archives a backlog row from its menu, which has no Move to backlog", async () => {
+    vi.mocked(ticketService.archive).mockResolvedValue({ ...idea, isArchived: true });
+    const wrapper = await mountView(member);
+    await wrapper.get("[data-testid=tab-backlog]").trigger("click");
+    await flushPromises();
+
+    await wrapper.get("[data-testid=backlog-SOC-003] [data-testid=card-actions]").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(inBody("[data-testid=action-backlog]")).toBeNull();
+    inBody("[data-testid=action-archive]")!.click();
+    await flushPromises();
+
+    expect(ticketService.archive).toHaveBeenCalledWith("b1", "t3");
+    expect(wrapper.find("[data-testid=backlog-SOC-003]").exists()).toBe(false);
     wrapper.unmount();
   });
 });

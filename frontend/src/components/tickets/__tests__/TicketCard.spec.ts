@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import TicketCard from "@/components/tickets/TicketCard.vue";
 import type { Ticket } from "@/services/tickets";
 
@@ -49,5 +49,46 @@ describe("TicketCard", () => {
     visible.querySelectorAll(".sr-only").forEach((el) => el.remove());
     expect(visible.textContent?.trim()).toBe("Urgent");
     expect(mount(TicketCard, { props: { ticket: ticket() } }).find("[data-testid=ticket-priority-icon]").exists()).toBe(false);
+  });
+
+  it("offers the quick actions in a ⋯ menu that right-click opens too, but not a touch long-press (#145)", async () => {
+    const plain = mount(TicketCard, { props: { ticket: ticket() } });
+    expect(plain.find("[data-testid=card-actions]").exists()).toBe(false);
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    plain.element.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false); // no menu: the browser's own
+
+    const wrapper = mount(TicketCard, { props: { ticket: ticket(), actions: ["backlog", "archive"] }, attachTo: document.body });
+    const touch = Object.assign(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }), { pointerType: "touch" });
+    wrapper.element.dispatchEvent(touch);
+    await flushPromises();
+    expect(touch.defaultPrevented).toBe(false);
+    expect(document.querySelector("[data-testid=action-archive]")).toBeNull();
+
+    const right = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    wrapper.element.dispatchEvent(right);
+    await flushPromises();
+    expect(right.defaultPrevented).toBe(true);
+    document.querySelector<HTMLElement>("[data-testid=action-backlog]")!.click();
+    await flushPromises();
+    expect(wrapper.emitted("moveToBacklog")).toHaveLength(1);
+    expect(wrapper.emitted("open")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("opens the menu only on release when the right button is still down, so the release picks nothing (#145)", async () => {
+    const wrapper = mount(TicketCard, { props: { ticket: ticket(), actions: ["archive"] }, attachTo: document.body });
+
+    const down = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, buttons: 2 });
+    wrapper.element.dispatchEvent(down);
+    await flushPromises();
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.querySelector("[data-testid=action-archive]")).toBeNull();
+
+    window.dispatchEvent(new Event("pointerup"));
+    await flushPromises();
+    expect(document.querySelector("[data-testid=action-archive]")).not.toBeNull();
+    expect(wrapper.emitted("archive")).toBeUndefined();
+    wrapper.unmount();
   });
 });

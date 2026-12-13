@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Added
+- Quick actions without opening the ticket: the ⋯ button on a card (it appears when you point at the card, always on phones), or a right-click on the card, has **Move to backlog** and **Archive**. Backlog rows have the same menu with **Archive**. Both messages have Undo (#145)
+
 ## 0.6.1 (2026-12-13)
 
 ### Added

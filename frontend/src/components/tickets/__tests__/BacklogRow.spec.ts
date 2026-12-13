@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import type { Ticket } from "@/services/tickets";
 
@@ -27,11 +27,25 @@ describe("BacklogRow", () => {
 
     expect(wrapper.find(".backlog-handle").exists()).toBe(false);
     expect(wrapper.find("[data-testid=move-to-board]").exists()).toBe(false);
+    expect(wrapper.find("[data-testid=card-actions]").exists()).toBe(false);
   });
 
   it("disables the button while the move runs", () => {
     const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, moving: true } });
 
     expect(wrapper.get("[data-testid=move-to-board]").attributes("disabled")).toBeDefined();
+  });
+
+  it("archives from its ⋯ menu, which right-click opens too (#145)", async () => {
+    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true }, attachTo: document.body });
+
+    wrapper.element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(document.querySelector("[data-testid=action-backlog]")).toBeNull();
+    document.querySelector<HTMLElement>("[data-testid=action-archive]")!.click();
+    await flushPromises();
+
+    expect(wrapper.emitted("archive")).toHaveLength(1);
+    wrapper.unmount();
   });
 });

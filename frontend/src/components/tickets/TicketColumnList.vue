@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import TicketCard from "@/components/tickets/TicketCard.vue";
+import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import type { Ticket, UserRef } from "@/services/tickets";
 
 /**
@@ -19,12 +20,17 @@ defineProps<{
   timeZone?: string;
   /** Grouped by assignee: mark tickets that also show in other lanes. */
   byAssignee?: boolean;
+  /** Quick actions on each card (#145), and the tickets with one running. */
+  actions?: TicketAction[];
+  busy?: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{
   start: [];
   end: [event: SortableEvent];
   open: [ticket: Ticket];
   toggleAssignee: [ticket: Ticket, userId: string, assign: boolean];
+  moveToBacklog: [ticket: Ticket];
+  archive: [ticket: Ticket];
 }>();
 </script>
 
@@ -39,7 +45,7 @@ const emit = defineEmits<{
     :disabled="!canMove"
     :animation="150"
     ghost-class="opacity-40"
-    filter="[data-testid=card-assignees]"
+    filter="[data-testid=card-assignees], [data-testid=card-actions]"
     :prevent-on-filter="false"
     :delay="150"
     :delay-on-touch-only="true"
@@ -57,8 +63,12 @@ const emit = defineEmits<{
         :can-assign="canAssign && !ticket.isArchived"
         :assignable="assignable"
         :in-several-lanes="byAssignee && ticket.assignees.length > 1"
+        :actions="actions"
+        :busy="busy?.has(ticket.id)"
         @open="emit('open', ticket)"
         @toggle-assignee="(id, on) => emit('toggleAssignee', ticket, id, on)"
+        @move-to-backlog="emit('moveToBacklog', ticket)"
+        @archive="emit('archive', ticket)"
       />
     </li>
   </VueDraggable>
