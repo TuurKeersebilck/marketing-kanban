@@ -5,7 +5,7 @@ import { ATTACHMENT_MAX_BYTES, attachmentService, type Attachment } from "@/serv
 
 vi.mock("@/services/attachments", async (orig) => ({
   ...(await orig<typeof import("@/services/attachments")>()),
-  attachmentService: { list: vi.fn(), upload: vi.fn(), remove: vi.fn() },
+  attachmentService: { list: vi.fn(), upload: vi.fn(), remove: vi.fn(), content: vi.fn() },
 }));
 const success = vi.fn();
 const error = vi.fn();
@@ -37,6 +37,23 @@ describe("TicketAttachments", () => {
     expect(row.text()).toContain("2.3 MB");
     expect(row.text()).toContain("Ann");
     expect(row.get("a").attributes("href")).toBe("/api/boards/b1/attachments/a1");
+    wrapper.unmount();
+  });
+
+  it("opens a file it can show in the preview, and leaves the rest a download (#135)", async () => {
+    vi.mocked(attachmentService.list).mockResolvedValue([file(), file({ id: "a2", fileName: "deck.pptx", contentType: "application/vnd.ms-powerpoint" })]);
+    vi.mocked(attachmentService.content).mockReturnValue(new Promise(() => {})); // still loading is enough here
+    const wrapper = mountSection();
+    await flushPromises();
+
+    const deck = wrapper.get("[data-testid='attachment-deck.pptx']");
+    expect(deck.find("[data-testid=attachment-preview-open]").exists()).toBe(false);
+    expect(deck.get("a").attributes("download")).toBe("deck.pptx");
+
+    await wrapper.get("[data-testid='attachment-brief.pdf'] [data-testid=attachment-preview-open]").trigger("click");
+    await flushPromises();
+    expect(document.querySelector("[data-testid=attachment-preview-title]")?.textContent).toBe("brief.pdf");
+    expect(attachmentService.content).toHaveBeenCalledWith("b1", "a1", "arraybuffer", expect.any(AbortSignal));
     wrapper.unmount();
   });
 

@@ -12,6 +12,16 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // nginx's mime.types has no .mjs, and with nosniff a module worker served as
+        // application/octet-stream is refused: the pdf.js worker (#135) must end in .js.
+        assetFileNames: (asset) =>
+          asset.names.some((n) => n.endsWith(".mjs")) ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
   server: {
     proxy: {
       "/api": {
