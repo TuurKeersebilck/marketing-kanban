@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Added
+- Profile pictures: add, change or remove yours in Settings → Account. It replaces your initials on cards, backlog rows, swimlanes, the ticket panel, comments, recurring tasks and the sidebar; without one, the initials stay. The browser crops the middle square and scales it down before upload (#139)
+
 ## 0.5.0 (2026-12-13)
 
 ### Added

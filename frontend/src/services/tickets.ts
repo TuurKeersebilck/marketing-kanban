@@ -9,6 +9,8 @@ export const TICKET_PRIORITIES: TicketPriority[] = ["Low", "Medium", "High", "Ur
 export interface UserRef {
   id: string;
   displayName: string;
+  /** Profile picture (#139); null or missing: initials. */
+  avatarUrl?: string | null;
 }
 
 export interface Ticket {

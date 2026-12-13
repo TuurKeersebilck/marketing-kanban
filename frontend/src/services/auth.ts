@@ -11,6 +11,8 @@ export interface Me {
   workspacePermissions: WorkspacePermission[];
   /** IANA zone of the workspace: "today" for due dates is the date there. */
   workspaceTimeZone: string;
+  /** Your profile picture (#139); null: initials. */
+  avatarUrl: string | null;
 }
 
 /** The session lives in an HttpOnly cookie the browser handles: these calls never see a token. */
@@ -34,6 +36,16 @@ export const authService = {
   /** Settings → Account: your own display name. Returns the updated profile. */
   async updateMe(displayName: string): Promise<Me> {
     return (await api.put<Me>("/auth/me", { displayName })).data;
+  },
+  /** Settings → Account (#139): an already cropped and scaled picture (lib/avatarImage). Returns the updated profile. */
+  async uploadAvatar(picture: Blob): Promise<Me> {
+    const form = new FormData();
+    form.append("avatar", picture, picture.type === "image/webp" ? "avatar.webp" : "avatar.png");
+    // The shared instance defaults to JSON, which would make axios serialize the form as JSON.
+    return (await api.put<Me>("/auth/me/avatar", form, { headers: { "Content-Type": "multipart/form-data" } })).data;
+  },
+  async removeAvatar(): Promise<Me> {
+    return (await api.delete<Me>("/auth/me/avatar")).data;
   },
   /** Signs out every other session; this one stays signed in. */
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {

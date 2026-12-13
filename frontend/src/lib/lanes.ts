@@ -11,13 +11,14 @@ export interface Lane {
   id: string;
   name: string;
   isDisabled: boolean;
+  avatarUrl?: string | null;
 }
 
 /** `onBoard`: whether a column is on the board (not the backlog). */
 export function buildLanes(tickets: Ticket[], onBoard: (columnId: string) => boolean): Lane[] {
   const people = new Map<string, Lane>();
   for (const t of tickets)
-    if (onBoard(t.columnId)) for (const a of t.assignees) people.set(a.id, { id: a.id, name: a.displayName, isDisabled: a.isDisabled });
+    if (onBoard(t.columnId)) for (const a of t.assignees) people.set(a.id, { id: a.id, name: a.displayName, isDisabled: a.isDisabled, avatarUrl: a.avatarUrl });
   const named = [...people.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return [...named, { id: UNASSIGNED, name: "Unassigned", isDisabled: false }];
 }

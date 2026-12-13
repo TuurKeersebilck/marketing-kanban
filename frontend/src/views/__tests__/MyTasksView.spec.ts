@@ -32,7 +32,7 @@ describe("MyTasksView", () => {
     setActivePinia(createPinia());
     // Friday 11 December 2026 in Brussels.
     vi.useFakeTimers({ now: new Date("2026-12-11T09:00:00Z"), toFake: ["Date"] });
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels" } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
   });
 
   const mountView = () => mount(MyTasksView, { global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } } });
