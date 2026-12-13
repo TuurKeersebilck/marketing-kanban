@@ -4,6 +4,10 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Fixed
+- Buttons show the hand pointer again (Tailwind 4 had made it the plain arrow) (#143)
+- Cards, backlog rows and column headers show an open hand where they can be dragged and a closed hand during the whole drag. The card you drag now follows the pointer as a solid copy instead of the browser's faded image (#143)
+
 ## 0.6.1 (2026-12-13)
 
 ### Added

@@ -38,6 +38,7 @@ import { useAppToast } from "@/composables/useAppToast";
 import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory } from "@/services/boards";
 import { useColumnActions } from "@/composables/useColumnActions";
 import { useColumnDropZones } from "@/composables/useColumnDropZones";
+import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -180,6 +181,7 @@ const lists = ref<Record<string, Ticket[]>>({});
 const dragging = ref(false);
 // The whole column under the pointer takes the card, not only its list of cards.
 useColumnDropZones(dragging);
+useActiveDrag(computed(() => dragging.value || draggingColumn.value));
 const movesInFlight = ref(0);
 
 /** Lists are keyed by lane and column (lib/lanes). */
@@ -869,6 +871,7 @@ async function onRestore() {
           <VueDraggable
             v-if="lists[listKey(ALL, backlogColumn.id)]"
             v-model="lists[listKey(ALL, backlogColumn.id)]!"
+            v-bind="pointerDrag"
             tag="ol"
             group="backlog"
             handle=".backlog-handle"
@@ -914,6 +917,7 @@ async function onRestore() {
         <!-- Headers drag to reorder columns (#91); cards have their own lists inside, in another group. -->
         <VueDraggable
           v-model="columnOrder"
+          v-bind="pointerDrag"
           class="flex gap-3"
           group="columns"
           handle=".column-drag-handle"
