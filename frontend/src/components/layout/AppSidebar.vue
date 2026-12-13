@@ -43,7 +43,6 @@ const { preference, setTheme } = useTheme();
 const route = useRoute();
 const auth = useAuthStore();
 
-
 /** Always ends on the login page, also when the logout request fails (the store is cleared anyway). */
 async function signOut() {
   try {

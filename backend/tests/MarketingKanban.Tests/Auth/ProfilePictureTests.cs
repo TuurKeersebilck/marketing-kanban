@@ -100,6 +100,32 @@ public class ProfilePictureTests(PostgresFixture fixture) : DatabaseTestBase(fix
     }
 
     [Fact]
+    public async Task A_request_without_a_file_gets_the_usual_error_shape()
+    {
+        var ann = await TestUsers.AddAsync(Db, "ann@example.test");
+
+        var response = await As(ann).PutAsync("/api/auth/me/avatar", new MultipartFormDataContent { { new StringContent("x"), "other" } });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("AVATAR_INVALID", (await Json(response)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Two_uploads_at_once_both_succeed_with_their_own_version()
+    {
+        var ann = await TestUsers.AddAsync(Db, "ann@example.test");
+
+        var responses = await Task.WhenAll(
+            As(ann).PutAsync("/api/auth/me/avatar", Form(Png)), As(ann).PutAsync("/api/auth/me/avatar", Form(Webp)));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        var user = await NewContext().Users.SingleAsync(u => u.Id == ann.Id);
+        Assert.Equal(2, user.AvatarVersion);
+        Assert.True(user.HasAvatar);
+        Assert.Equal(1, await NewContext().UserAvatars.CountAsync());
+    }
+
+    [Fact]
     public async Task A_picture_over_the_limit_is_refused()
     {
         var ann = await TestUsers.AddAsync(Db, "ann@example.test");

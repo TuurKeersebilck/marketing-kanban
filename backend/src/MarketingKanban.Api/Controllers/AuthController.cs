@@ -104,8 +104,10 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     [Authorize]
     [RequestSizeLimit(AccountService.MaxAvatarBytes + 64 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = AccountService.MaxAvatarBytes + 64 * 1024)]
-    public async Task<ActionResult<MeDto>> UploadAvatar(IFormFile avatar, CancellationToken ct)
+    public async Task<ActionResult<MeDto>> UploadAvatar(IFormFile? avatar, CancellationToken ct)
     {
+        // Nullable: a request without the file gets our AVATAR_INVALID shape, not the framework's ProblemDetails.
+        if (avatar is null) throw AccountService.AvatarInvalid("Choose a picture.");
         await using (var stream = avatar.OpenReadStream())
             await account.SetAvatarAsync(stream, avatar.Length, ct);
         return await auth.GetMeAsync(ct);

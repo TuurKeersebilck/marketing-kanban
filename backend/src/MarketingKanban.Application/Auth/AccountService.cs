@@ -81,25 +81,33 @@ public sealed class AccountService(
         var bytes = buffer.ToArray();
         var type = Workspaces.WorkspaceService.SniffImageType(bytes) ?? throw AvatarInvalid("Use a PNG, JPEG or WebP image.");
 
-        var user = await CallerAsync(ct);
-        var avatar = await db.UserAvatars.SingleOrDefaultAsync(a => a.UserId == user.Id, ct);
-        if (avatar is null) db.UserAvatars.Add(avatar = new UserAvatar { UserId = user.Id });
+        var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // One statement bumps the version and locks the user's row: a second upload at the same moment (double click,
+        // two tabs) waits for this one, then gets its own version and finds the picture row to update.
+        if (await db.Users.Where(u => u.Id == id && !u.IsDisabled).ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.HasAvatar, true)
+                .SetProperty(u => u.AvatarVersion, u => u.AvatarVersion + 1), ct) == 0)
+            throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        var avatar = await db.UserAvatars.SingleOrDefaultAsync(a => a.UserId == id, ct);
+        if (avatar is null) db.UserAvatars.Add(avatar = new UserAvatar { UserId = id });
         avatar.Content = bytes;
         avatar.ContentType = type;
-        user.HasAvatar = true;
-        user.AvatarVersion++;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
-    /// <summary>Back to initials. Removing when there is none changes nothing.</summary>
+    /// <summary>Back to initials, in one transaction with the version bump. Removing when there is none changes nothing.</summary>
     public async Task RemoveAvatarAsync(CancellationToken ct)
     {
-        var user = await CallerAsync(ct);
-        if (!user.HasAvatar) return;
-        await db.UserAvatars.Where(a => a.UserId == user.Id).ExecuteDeleteAsync(ct);
-        user.HasAvatar = false;
-        user.AvatarVersion++;
-        await db.SaveChangesAsync(ct);
+        var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await db.Users.Where(u => u.Id == id && !u.IsDisabled && u.HasAvatar).ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.HasAvatar, false)
+                .SetProperty(u => u.AvatarVersion, u => u.AvatarVersion + 1), ct) == 0)
+            return;
+        await db.UserAvatars.Where(a => a.UserId == id).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     /// <summary>
@@ -117,7 +125,7 @@ public sealed class AccountService(
             : (found.Content, found.ContentType, found.AvatarVersion);
     }
 
-    private static ValidationException AvatarInvalid(string message) =>
+    public static ValidationException AvatarInvalid(string message) =>
         new("AVATAR_INVALID", message, new Dictionary<string, string[]> { ["avatar"] = [message] });
 
     private async Task<User> CallerAsync(CancellationToken ct)
