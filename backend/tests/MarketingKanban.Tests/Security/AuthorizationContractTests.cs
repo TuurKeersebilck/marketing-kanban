@@ -33,6 +33,10 @@ public class AuthorizationContractTests
         ["POST /api/auth/logout"] = Anonymous,
         ["GET /api/auth/me"] = EndpointInventory.Authenticated,
         ["PUT /api/auth/me"] = EndpointInventory.Authenticated,
+        // Profile pictures (#139): your own is set by you; anyone's is shown to everyone signed in (by GUID).
+        ["PUT /api/auth/me/avatar"] = EndpointInventory.Authenticated,
+        ["DELETE /api/auth/me/avatar"] = EndpointInventory.Authenticated,
+        ["GET /api/users/{userId:guid}/avatar"] = EndpointInventory.Authenticated,
         ["POST /api/auth/change-password"] = EndpointInventory.Authenticated,
         // Forgotten password: always 202, never reveals whether the email exists. Rate-limited per IP.
         ["POST /api/auth/forgot-password"] = Anonymous,

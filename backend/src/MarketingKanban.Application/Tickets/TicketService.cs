@@ -10,10 +10,11 @@ using Microsoft.Extensions.Logging;
 
 namespace MarketingKanban.Application.Tickets;
 
-public sealed record UserRefDto(Guid Id, string DisplayName);
+/// <summary><paramref name="AvatarUrl"/>: the profile picture (#139), null for initials.</summary>
+public sealed record UserRefDto(Guid Id, string DisplayName, string? AvatarUrl);
 
 /// <summary>A disabled assignee stays on the ticket, marked (business-rules#Users).</summary>
-public sealed record AssigneeDto(Guid Id, string DisplayName, bool IsDisabled);
+public sealed record AssigneeDto(Guid Id, string DisplayName, bool IsDisabled, string? AvatarUrl);
 
 /// <summary>A lane change on the board grouped by assignee: null is the Unassigned lane.</summary>
 public sealed record LaneChange(Guid? From, Guid? To);
@@ -173,7 +174,7 @@ public sealed class TicketService(
             throw NotFound();
         return await db.TicketActivity.AsNoTracking().Where(a => a.TicketId == ticketId)
             .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Step)
-            .Select(a => new TicketActivityDto(a.Id, a.Type, a.ActorId == null ? null : new UserRefDto(a.ActorId.Value, a.Actor!.DisplayName),
+            .Select(a => new TicketActivityDto(a.Id, a.Type, a.ActorId == null ? null : new UserRefDto(a.ActorId.Value, a.Actor!.DisplayName, User.AvatarUrlOf(a.ActorId.Value, a.Actor!.HasAvatar, a.Actor!.AvatarVersion)),
                 a.OldValue, a.NewValue, a.CreatedAt))
             .ToListAsync(ct);
     }
@@ -460,7 +461,7 @@ public sealed class TicketService(
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
         return await Assignable(boardId).AsNoTracking().OrderBy(u => u.DisplayName).ThenBy(u => u.Id)
-            .Select(u => new UserRefDto(u.Id, u.DisplayName)).ToListAsync(ct);
+            .Select(u => new UserRefDto(u.Id, u.DisplayName, User.AvatarUrlOf(u.Id, u.HasAvatar, u.AvatarVersion))).ToListAsync(ct);
     }
 
     /// <summary>Adds an assignee; assigning someone who already is changes nothing.</summary>
@@ -650,16 +651,16 @@ public sealed class TicketService(
             t.Id, t.BoardId, t.ColumnId, t.Number, Ticket.FormatKey(t.Board.Prefix, t.Number), t.Title,
             withDescription ? t.Description : null,
             t.DueDate, t.Priority, t.Position, t.IsArchived, t.ArchivedAt, t.CompletedAt,
-            new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName), t.CreatedAt, t.UpdatedAt, t.Version,
+            new UserRefDto(t.CreatedById, t.CreatedBy.DisplayName, User.AvatarUrlOf(t.CreatedById, t.CreatedBy.HasAvatar, t.CreatedBy.AvatarVersion)), t.CreatedAt, t.UpdatedAt, t.Version,
             t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName)
-                .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled)).ToList(),
+                .Select(a => new AssigneeDto(a.UserId, a.User.DisplayName, a.User.IsDisabled, User.AvatarUrlOf(a.UserId, a.User.HasAvatar, a.User.AvatarVersion))).ToList(),
             t.Labels.OrderBy(l => l.Label.NormalizedName)
                 .Select(l => new TicketLabelDto(l.LabelId, l.Label.Name, l.Label.Color)).ToList(),
             new TicketBadgesDto(t.Description != null, t.ChecklistDone, t.ChecklistTotal,
                 t.Comments.Count, t.Attachments.Count(a => !a.IsInline)),
             withDescription
                 ? t.Watchers.OrderBy(w => w.User.DisplayName).ThenBy(w => w.UserId)
-                    .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled)).ToList()
+                    .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled, User.AvatarUrlOf(w.UserId, w.User.HasAvatar, w.User.AvatarVersion))).ToList()
                 : null));
 
     /// <summary>

@@ -64,6 +64,62 @@ public sealed class AccountService(
         await events.SessionsEndedAsync(user.Id, CancellationToken.None);
     }
 
+    /// <summary>The app scales a picture to 256 px before upload (a few dozen KB); this only stops abuse.</summary>
+    public const int MaxAvatarBytes = 512 * 1024;
+
+    /// <summary>
+    /// The caller's profile picture (#139). The type comes from the file's first bytes (png, jpeg, webp), never from
+    /// the name or the client's content type; the version goes up so every cached copy of the old one is passed by.
+    /// </summary>
+    public async Task SetAvatarAsync(Stream content, long length, CancellationToken ct)
+    {
+        if (length > MaxAvatarBytes) throw AvatarInvalid("The picture can be at most 512 KB.");
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, ct);
+        if (buffer.Length is 0 or > MaxAvatarBytes)
+            throw AvatarInvalid(buffer.Length == 0 ? "The file is empty." : "The picture can be at most 512 KB.");
+        var bytes = buffer.ToArray();
+        var type = Workspaces.WorkspaceService.SniffImageType(bytes) ?? throw AvatarInvalid("Use a PNG, JPEG or WebP image.");
+
+        var user = await CallerAsync(ct);
+        var avatar = await db.UserAvatars.SingleOrDefaultAsync(a => a.UserId == user.Id, ct);
+        if (avatar is null) db.UserAvatars.Add(avatar = new UserAvatar { UserId = user.Id });
+        avatar.Content = bytes;
+        avatar.ContentType = type;
+        user.HasAvatar = true;
+        user.AvatarVersion++;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Back to initials. Removing when there is none changes nothing.</summary>
+    public async Task RemoveAvatarAsync(CancellationToken ct)
+    {
+        var user = await CallerAsync(ct);
+        if (!user.HasAvatar) return;
+        await db.UserAvatars.Where(a => a.UserId == user.Id).ExecuteDeleteAsync(ct);
+        user.HasAvatar = false;
+        user.AvatarVersion++;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Anyone's picture, for every signed-in user. The URL holds the user's id, a GUID a caller only learns where
+    /// the app already shows that person to them (boards they share, user lookup), so this reveals no one new.
+    /// A disabled user keeps theirs on old assignments and comments.
+    /// </summary>
+    public async Task<(byte[] Content, string ContentType, int Version)> GetAvatarAsync(Guid userId, CancellationToken ct)
+    {
+        var found = await db.UserAvatars.AsNoTracking().Where(a => a.UserId == userId)
+            .Join(db.Users, a => a.UserId, u => u.Id, (a, u) => new { a.Content, a.ContentType, u.AvatarVersion })
+            .SingleOrDefaultAsync(ct);
+        return found is null
+            ? throw new NotFoundException("AVATAR_NOT_FOUND", "This person has no profile picture.")
+            : (found.Content, found.ContentType, found.AvatarVersion);
+    }
+
+    private static ValidationException AvatarInvalid(string message) =>
+        new("AVATAR_INVALID", message, new Dictionary<string, string[]> { ["avatar"] = [message] });
+
     private async Task<User> CallerAsync(CancellationToken ct)
     {
         var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");

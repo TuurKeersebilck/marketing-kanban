@@ -83,6 +83,7 @@ describe("help search (#125): questions over the real help pages", () => {
   it.each([
     ["How do I archive a ticket?", "archive#"],
     ["change my password", "roles#your-account"],
+    ["add a profile picture", "roles#your-account"],
     ["who can create a board", "roles#who-can-do-what"],
     ["turn off notifications", "notifications#choosing-what-you-get"],
     ["repeat a task every week", "recurring#"],

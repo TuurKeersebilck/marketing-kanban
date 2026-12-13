@@ -1003,7 +1003,7 @@ async function onRestore() {
             <h4 class="sticky left-0 flex w-fit items-center gap-2 px-1 text-sm font-medium">
               <AssigneeAvatars
                 v-if="lane.id !== UNASSIGNED"
-                :assignees="[{ id: lane.id, displayName: lane.name, isDisabled: lane.isDisabled }]"
+                :assignees="[{ id: lane.id, displayName: lane.name, isDisabled: lane.isDisabled, avatarUrl: lane.avatarUrl }]"
               />
               <span :class="lane.isDisabled && 'text-muted-foreground line-through'">{{ lane.name }}</span>
               <span v-if="lane.isDisabled" class="text-xs text-muted-foreground">(disabled)</span>

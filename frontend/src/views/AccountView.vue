@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { KeyRound, Loader2, UserRound } from "@lucide/vue";
+import { ImageUp, KeyRound, Loader2, Trash2, UserRound } from "@lucide/vue";
 import SettingsTabs from "@/components/settings/SettingsTabs.vue";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import PasswordInput from "@/components/auth/PasswordInput.vue";
@@ -9,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { authService } from "@/services/auth";
+import { AVATAR_SOURCE_MAX_BYTES, toAvatar } from "@/lib/avatarImage";
 import { useAuthStore } from "@/stores/auth";
 
 /** Settings → Account (business-rules#Users and roles, #87): your own name and password. */
@@ -49,6 +51,44 @@ async function saveName() {
   if (saveNameAgain) {
     saveNameAgain = false;
     await saveName();
+  }
+}
+
+// Picture (#139): any image the browser can open, cropped to its centre square and scaled down before upload.
+const pictureInput = ref<HTMLInputElement>();
+const preparing = ref(false);
+const { execute: uploadPicture, loading: uploadingPicture } = useApiCall((b: Blob) => authService.uploadAvatar(b), { errorToast: true });
+const { execute: removePictureCall, loading: removingPicture } = useApiCall(() => authService.removeAvatar(), { errorToast: true });
+const pictureBusy = computed(() => preparing.value || uploadingPicture.value || removingPicture.value);
+
+async function onPicture(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = ""; // picking the same file again still fires
+  if (!file || pictureBusy.value) return;
+  if (!file.type.startsWith("image/")) return toast.error("Choose an image.");
+  if (file.size > AVATAR_SOURCE_MAX_BYTES) return toast.error("The image can be at most 25 MB.");
+  let picture: Blob;
+  preparing.value = true;
+  try {
+    picture = await toAvatar(file);
+  } catch {
+    return toast.error("This image can't be opened. Try a PNG or JPEG.");
+  } finally {
+    preparing.value = false;
+  }
+  const me = await uploadPicture(picture);
+  if (me) {
+    auth.user = me;
+    toast.success("Picture saved");
+  }
+}
+
+async function removePicture() {
+  const me = await removePictureCall();
+  if (me) {
+    auth.user = me;
+    toast.success("Picture removed");
   }
 }
 
@@ -94,10 +134,42 @@ async function changePassword() {
         <div class="rounded-md bg-muted p-2"><UserRound class="size-4" /></div>
         <div>
           <h2 class="font-medium">Profile</h2>
-          <p class="text-sm text-muted-foreground">Your name is shown on tickets, comments and in emails to others.</p>
+          <p class="text-sm text-muted-foreground">Your name and picture are shown on tickets and comments, your name also in emails to others.</p>
         </div>
       </div>
       <div class="flex flex-col gap-5">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-sm font-medium">Picture</span>
+          <div class="flex flex-wrap items-center gap-3">
+            <UserAvatar :name="auth.user?.displayName ?? ''" :url="auth.user?.avatarUrl" class="size-14 text-base" />
+            <input
+              ref="pictureInput"
+              type="file"
+              accept="image/*"
+              class="hidden"
+              data-testid="account-picture-input"
+              @change="onPicture"
+            />
+            <Button variant="outline" size="sm" :disabled="pictureBusy" data-testid="account-picture-upload" @click="pictureInput?.click()">
+              <Loader2 v-if="preparing || uploadingPicture" class="size-4 animate-spin" />
+              <ImageUp v-else class="size-4" />
+              {{ auth.user?.avatarUrl ? "Change picture" : "Add picture" }}
+            </Button>
+            <Button
+              v-if="auth.user?.avatarUrl"
+              variant="ghost"
+              size="sm"
+              :disabled="pictureBusy"
+              data-testid="account-picture-remove"
+              @click="removePicture"
+            >
+              <Loader2 v-if="removingPicture" class="size-4 animate-spin" />
+              <Trash2 v-else class="size-4" />
+              Remove
+            </Button>
+          </div>
+          <p class="text-xs text-muted-foreground">The middle square of the image is used. Without a picture, your initials are shown.</p>
+        </div>
         <div class="flex flex-col gap-1.5">
           <Label for="account-name">Name</Label>
           <div class="flex items-center gap-2">

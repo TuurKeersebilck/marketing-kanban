@@ -99,6 +99,26 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
         return await auth.GetMeAsync(ct);
     }
 
+    /// <summary>Settings → Account (#139): the caller's own profile picture.</summary>
+    [HttpPut("me/avatar")]
+    [Authorize]
+    [RequestSizeLimit(AccountService.MaxAvatarBytes + 64 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = AccountService.MaxAvatarBytes + 64 * 1024)]
+    public async Task<ActionResult<MeDto>> UploadAvatar(IFormFile avatar, CancellationToken ct)
+    {
+        await using (var stream = avatar.OpenReadStream())
+            await account.SetAvatarAsync(stream, avatar.Length, ct);
+        return await auth.GetMeAsync(ct);
+    }
+
+    [HttpDelete("me/avatar")]
+    [Authorize]
+    public async Task<ActionResult<MeDto>> RemoveAvatar(CancellationToken ct)
+    {
+        await account.RemoveAvatarAsync(ct);
+        return await auth.GetMeAsync(ct);
+    }
+
     /// <summary>Settings → Account (#87): needs the current password; every other session is signed out.</summary>
     [HttpPost("change-password")]
     [Authorize]

@@ -9,7 +9,7 @@ import { authService } from "@/services/auth";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 
-const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels" };
+const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
 
 function apiError(status: number, code: string, message: string) {
   const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig;

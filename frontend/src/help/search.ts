@@ -116,6 +116,7 @@ const SYNONYMS = [
   "comment reply mention",
   "attachment file upload image picture photo",
   "password login sign account",
+  "avatar profile initials picture photo",
   "search find look",
   "watch watcher follow subscribe",
   "swimlane lane group",

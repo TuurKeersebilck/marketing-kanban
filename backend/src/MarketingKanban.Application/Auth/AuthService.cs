@@ -17,7 +17,9 @@ public sealed record MeDto(
     WorkspaceRole WorkspaceRole,
     IReadOnlyList<Permission> WorkspacePermissions,
     /// <summary>IANA zone the workspace's dates live in (due dates, "today"): for overdue and due-soon.</summary>
-    string WorkspaceTimeZone);
+    string WorkspaceTimeZone,
+    /// <summary>The caller's profile picture (#139), null for initials.</summary>
+    string? AvatarUrl);
 
 public sealed class AuthService(
     IAppDbContext db,
@@ -127,7 +129,7 @@ public sealed class AuthService(
         var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == id && !u.IsDisabled)
-            .Select(u => new { u.Email, u.DisplayName, u.WorkspaceRole })
+            .Select(u => new { u.Email, u.DisplayName, u.WorkspaceRole, u.HasAvatar, u.AvatarVersion })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
 
@@ -139,6 +141,7 @@ public sealed class AuthService(
         var timeZone = await db.Workspaces.AsNoTracking().Where(w => w.Id == Workspace.SingletonId)
             .Select(w => w.TimeZone).SingleOrDefaultAsync(cancellationToken) ?? Workspace.DefaultTimeZone;
 
-        return new MeDto(id, user.Email ?? "", user.DisplayName, user.WorkspaceRole, workspacePermissions, timeZone);
+        return new MeDto(id, user.Email ?? "", user.DisplayName, user.WorkspaceRole, workspacePermissions, timeZone,
+            User.AvatarUrlOf(id, user.HasAvatar, user.AvatarVersion));
     }
 }
