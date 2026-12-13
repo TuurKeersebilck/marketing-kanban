@@ -159,16 +159,8 @@ const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day:
 
     <ul v-if="files.length" class="divide-y rounded-md border">
       <li v-for="f in files" :key="f.id" class="flex items-center gap-3 p-2" :data-testid="`attachment-${f.fileName}`">
-        <button
-          v-if="isImage(f)"
-          type="button"
-          class="shrink-0 rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          tabindex="-1"
-          aria-hidden="true"
-          @click="previewing = f"
-        >
-          <img :src="f.url" alt="" class="size-10 rounded object-cover" loading="lazy" />
-        </button>
+        <!-- A mouse shortcut to the same preview as the name next to it, which is the keyboard and screen reader way in. -->
+        <img v-if="isImage(f)" :src="f.url" alt="" class="size-10 shrink-0 cursor-pointer rounded object-cover" loading="lazy" @click="previewing = f" />
         <FileText v-else class="size-10 shrink-0 p-2 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <button

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Download, Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { attachmentService, formatSize, type Attachment } from "@/services/attachments";
-import { TEXT_PREVIEW_MAX_CHARS, mediaType, previewKind } from "@/lib/attachmentPreview";
+import { TEXT_PREVIEW_MAX_BYTES, mediaType, previewKind } from "@/lib/attachmentPreview";
 
 /**
  * Shows an attachment inside the app (#135): images, PDFs (pdf.js), text and video or audio. The bytes
@@ -45,14 +45,20 @@ async function show(file: Attachment) {
   reset();
   state.value = "loading";
   const k = previewKind(file);
-  if (k === "image" || !k) return; // the <img> reports its own load or error
+  if (k === "image") return; // the <img> reports its own load or error
+  if (!k) {
+    state.value = "failed"; // no longer a type we show (changed meanwhile): offer the download
+    return;
+  }
   const own = (controller = new AbortController());
   try {
     if (k === "text") {
-      const body = await attachmentService.content(props.boardId, file.id, "text", own.signal);
+      // As bytes, then only the start decoded: a 25 MB log never becomes one huge string.
+      const blob = await attachmentService.content(props.boardId, file.id, "blob", own.signal);
       if (own.signal.aborted) return;
-      cut.value = body.length > TEXT_PREVIEW_MAX_CHARS;
-      text.value = cut.value ? body.slice(0, TEXT_PREVIEW_MAX_CHARS) : body;
+      cut.value = blob.size > TEXT_PREVIEW_MAX_BYTES;
+      text.value = await (cut.value ? blob.slice(0, TEXT_PREVIEW_MAX_BYTES) : blob).text();
+      if (own.signal.aborted) return;
       state.value = "ready";
     } else if (k === "pdf") {
       const [data, view] = await Promise.all([

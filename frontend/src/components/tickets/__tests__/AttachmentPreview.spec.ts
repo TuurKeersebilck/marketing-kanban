@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, onMounted, ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import AttachmentPreview from "@/components/tickets/AttachmentPreview.vue";
-import { TEXT_PREVIEW_MAX_CHARS } from "@/lib/attachmentPreview";
+import { TEXT_PREVIEW_MAX_BYTES } from "@/lib/attachmentPreview";
 import { attachmentService, type Attachment } from "@/services/attachments";
 
 vi.mock("@/services/attachments", async (orig) => ({
@@ -54,24 +54,26 @@ describe("AttachmentPreview (#135)", () => {
   });
 
   it("shows text as text: markup in a file never becomes part of the page", async () => {
-    vi.mocked(attachmentService.content).mockResolvedValue('<img src=x onerror="alert(1)"><script>alert(2)</script>\nhello');
+    vi.mocked(attachmentService.content).mockResolvedValue(new Blob(['<img src=x onerror="alert(1)"><script>alert(2)</script>\nhello']));
     const { wrapper } = mountPreview([notes], notes);
     await flushPromises();
 
     const pre = q("attachment-preview-text")!;
     expect(pre.textContent).toContain("<script>alert(2)</script>");
     expect(pre.querySelector("img, script")).toBeNull();
-    expect(attachmentService.content).toHaveBeenCalledWith("b1", "a1", "text", expect.any(AbortSignal));
+    expect(attachmentService.content).toHaveBeenCalledWith("b1", "a1", "blob", expect.any(AbortSignal));
     expect(q("attachment-preview-title")!.textContent).toBe("notes.txt");
     wrapper.unmount();
   });
 
   it("shows only the start of a long text and says so", async () => {
-    vi.mocked(attachmentService.content).mockResolvedValue("x".repeat(TEXT_PREVIEW_MAX_CHARS + 10));
+    vi.mocked(attachmentService.content).mockResolvedValue(new Blob(["x".repeat(TEXT_PREVIEW_MAX_BYTES + 10)]));
     const { wrapper } = mountPreview([notes], notes);
     await flushPromises();
 
-    expect(q("attachment-preview-text")!.textContent).toContain("Only the start is shown here");
+    const shown = q("attachment-preview-text")!.textContent!;
+    expect(shown).toContain("Only the start is shown here");
+    expect(shown.split("x").length - 1).toBe(TEXT_PREVIEW_MAX_BYTES);
     wrapper.unmount();
   });
 
@@ -119,8 +121,17 @@ describe("AttachmentPreview (#135)", () => {
     revoke.mockRestore();
   });
 
+  it("offers the download when a file is no longer one it can show", async () => {
+    const { wrapper } = mountPreview([], file("a9", "deck.pptx", "application/vnd.ms-powerpoint"));
+    await flushPromises();
+
+    expect(q("attachment-preview-failed")).not.toBeNull();
+    expect(q("attachment-preview-loading")).toBeNull();
+    wrapper.unmount();
+  });
+
   it("steps through the files with the buttons and the arrow keys", async () => {
-    vi.mocked(attachmentService.content).mockImplementation(async (_b, id) => (id === "a2" ? new ArrayBuffer(8) : "text"));
+    vi.mocked(attachmentService.content).mockImplementation(async (_b, id) => (id === "a2" ? new ArrayBuffer(8) : new Blob(["text"])));
     const { wrapper, current } = mountPreview([notes, brief], notes);
     await flushPromises();
     expect(q<HTMLButtonElement>("attachment-preview-prev")!.disabled).toBe(true);

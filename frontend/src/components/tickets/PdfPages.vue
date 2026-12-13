@@ -7,7 +7,8 @@ import { PDF_PREVIEW_MAX_PAGES } from "@/lib/attachmentPreview";
 /**
  * A PDF drawn page by page onto canvases with pdf.js (#135), loaded only when a PDF is opened.
  * Canvases only: no PDF scripts, forms or links run, and nothing of the file reaches the page's DOM.
- * A page is drawn when it scrolls near, so a long document doesn't hold every page in memory at once.
+ * A page is drawn when it scrolls near and cleared when it scrolls far away, so a long document
+ * doesn't hold every page in memory at once.
  */
 const props = defineProps<{ data: ArrayBuffer }>();
 const emit = defineEmits<{ failed: []; loaded: [pages: number] }>();
@@ -48,10 +49,28 @@ async function draw(n: number) {
   }
 }
 
+/** A page far out of view gives its pixels back (its placeholder keeps the size); it draws again on return. */
+function release(n: number) {
+  const canvas = canvases.get(n);
+  if (!canvas || !drawn.has(n)) return;
+  drawn.delete(n);
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 onMounted(async () => {
   try {
     // A copy: pdf.js takes over (detaches) the buffer it is given.
-    task = getDocument({ data: new Uint8Array(props.data.slice(0)), enableXfa: false });
+    task = getDocument({
+      data: new Uint8Array(props.data.slice(0)),
+      enableXfa: false,
+      // Our own copies (vite.config.ts): fonts a PDF names without embedding them, CJK character maps.
+      cMapUrl: "/pdfjs/cmaps/",
+      standardFontDataUrl: "/pdfjs/standard_fonts/",
+      // WebAssembly would need 'wasm-unsafe-eval' in the CSP: pdf.js decodes JPEG 2000 and JBIG2 in plain JS instead.
+      useWasm: false,
+      wasmUrl: "/pdfjs/wasm/",
+    });
     doc.value = await task.promise;
     total.value = doc.value.numPages;
     const shown = Math.min(total.value, PDF_PREVIEW_MAX_PAGES);
@@ -62,7 +81,12 @@ onMounted(async () => {
     emit("loaded", total.value);
     await nextTick();
     observer = new IntersectionObserver(
-      (entries) => entries.forEach((e) => e.isIntersecting && void draw(Number((e.target as HTMLElement).dataset.page))),
+      (entries) =>
+        entries.forEach((e) => {
+          const n = Number((e.target as HTMLElement).dataset.page);
+          if (e.isIntersecting) void draw(n);
+          else release(n);
+        }),
       { root: container.value?.closest("[data-preview-scroll]") ?? null, rootMargin: "800px 0px" },
     );
     canvases.forEach((c) => observer!.observe(c));

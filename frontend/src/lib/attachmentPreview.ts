@@ -73,8 +73,8 @@ export function mediaType(f: PreviewFile, kind: "video" | "audio"): string {
   return BY_TYPE[type] === kind ? type : kind === "video" ? "video/mp4" : "audio/mpeg";
 }
 
-/** A text preview shows at most this many characters; the download has the rest. */
-export const TEXT_PREVIEW_MAX_CHARS = 200_000;
+/** A text preview reads at most this many bytes of the file; the download has the rest. */
+export const TEXT_PREVIEW_MAX_BYTES = 256 * 1024;
 
 /** A PDF preview draws at most this many pages; the download has the rest. */
 export const PDF_PREVIEW_MAX_PAGES = 50;
