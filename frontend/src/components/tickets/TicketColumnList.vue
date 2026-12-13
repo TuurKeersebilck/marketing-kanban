@@ -55,7 +55,6 @@ const emit = defineEmits<{
       <TicketCard
         :ticket="ticket"
         :done="done"
-        :movable="canMove"
         :time-zone="timeZone"
         :can-assign="canAssign && !ticket.isArchived"
         :assignable="assignable"
