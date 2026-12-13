@@ -60,7 +60,8 @@ function onSamePage(p: HelpPassage): boolean {
 
 /** Enter: the first answer to what is in the box now, not to the debounced text shown. */
 async function openFirst(e: KeyboardEvent) {
-  if (e.isComposing) return;
+  // Nothing typed: nothing to open, so nothing to fetch either.
+  if (e.isComposing || !question.value.trim()) return;
   await load();
   const first = search.value?.ask(question.value.trim())[0];
   if (first && !onSamePage(first.passage)) void router.push(linkTo(first.passage));

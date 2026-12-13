@@ -76,6 +76,7 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
     }
 
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+    private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
 
     private Task<HttpResponseMessage> Upload(byte[] bytes, string name, string type, bool inline = false, Guid? ticket = null,
         User? by = null, Board? board = null)
@@ -130,7 +131,7 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
     public async Task Only_raster_images_are_shown_everything_else_is_a_download(string name, string type, bool shown)
     {
         await SetUpAsync();
-        var id = await UploadId(Png, name, type);
+        var id = await UploadId(type == "image/jpeg" ? Jpeg : Png, name, type);
 
         var r = await Download(id);
 
@@ -269,6 +270,26 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
         Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Download(id)).StatusCode);
         Assert.True(File.Exists(FileOf(id)));
+    }
+
+    [Fact]
+    public async Task An_image_type_is_only_believed_when_the_bytes_agree()
+    {
+        await SetUpAsync();
+        var page = "<html><script>alert(1)</script>"u8.ToArray();
+
+        var inline = await Upload(page, "x.png", "image/png", inline: true);
+        var file = await UploadId(page, "x.png", "image/png");
+        var mislabelled = await UploadId(Png, "x.jpg", "image/jpeg");
+
+        Assert.Equal("ATTACHMENT_NOT_IMAGE", await Code(inline));
+        var download = await Download(file);
+        Assert.Equal("application/octet-stream", download.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("attachment", download.Content.Headers.ContentDisposition!.DispositionType);
+        Assert.Equal("image/png", (await Download(mislabelled)).Content.Headers.ContentType!.MediaType);
+        // The refused inline upload left no file behind.
+        Assert.Equal(new[] { file, mislabelled }.Order(),
+            Api.Services.GetRequiredService<MarketingKanban.Application.Abstractions.IAttachmentStorage>().List().Select(f => f.Id).Order());
     }
 
     [Fact]

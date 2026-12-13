@@ -25,6 +25,7 @@ public sealed class AuthService(
     LoginThrottle throttle,
     ICurrentUser currentUser,
     IAccessService access,
+    Realtime.IBoardEvents events,
     TimeProvider time)
 {
     /// <summary>Sessions unused this long are gone; matches the cookie's sliding lifetime.</summary>
@@ -75,9 +76,29 @@ public sealed class AuthService(
         return new SignedIn(userId, session.Id);
     }
 
-    /// <summary>Ends one session. Unknown ids are ignored, so logout is always safe to repeat.</summary>
-    public Task LogoutAsync(Guid sessionId, CancellationToken cancellationToken) =>
-        db.UserSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync(cancellationToken);
+    /// <summary>Ends one session and its live connections. Unknown ids are ignored, so logout is always safe to repeat.</summary>
+    public async Task LogoutAsync(Guid sessionId, CancellationToken cancellationToken)
+    {
+        var userId = await db.UserSessions.Where(s => s.Id == sessionId).Select(s => (Guid?)s.UserId)
+            .SingleOrDefaultAsync(cancellationToken);
+        await db.UserSessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync(cancellationToken);
+        if (userId is { } id)
+            await events.SessionsEndedAsync(id, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Which of these sessions still hold, by the rules of <see cref="IsSessionValidAsync"/>, for open live
+    /// connections. Read-only: an open connection isn't activity, so it never keeps a session alive.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> ActiveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
+    {
+        var oldest = time.GetUtcNow() - SessionIdleLifetime;
+        var active = await db.UserSessions
+            .Where(s => sessionIds.Contains(s.Id) && !s.User.IsDisabled && s.LastSeenAt >= oldest)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+        return active.ToHashSet();
+    }
 
     /// <summary>
     /// Called on every authenticated request: the session must still exist, belong to this user,

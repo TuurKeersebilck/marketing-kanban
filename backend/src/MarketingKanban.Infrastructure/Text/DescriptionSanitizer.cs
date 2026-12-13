@@ -43,7 +43,7 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
     private static readonly string[] Attributes = ["href", "src", "alt", "data-type", "data-checked", "type", "checked", "start"];
 
     /// <summary>Inline images may only point here; #22 serves attachments at this path.</summary>
-    [GeneratedRegex("^/api/boards/(?<board>[0-9a-fA-F-]{36})/attachments/[0-9a-fA-F-]{36}$")]
+    [GeneratedRegex("^/api/boards/(?<board>[0-9a-fA-F-]{36})/attachments/[0-9a-fA-F-]{36}\\z")]
     private static partial Regex AttachmentPath();
 
     /// <summary>

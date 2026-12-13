@@ -16,6 +16,8 @@ public static class TestAuthentication
 {
     public const string Scheme = "Test";
     public const string Header = "X-Test-User";
+    /// <summary>Optional: the session id the app's cookie would carry, for tests about sessions ending.</summary>
+    public const string SessionHeader = "X-Test-Session";
 
     public static IServiceCollection AddTestAuthentication(this IServiceCollection services)
     {
@@ -47,6 +49,8 @@ public static class TestAuthentication
                 return Task.FromResult(AuthenticateResult.NoResult());
 
             var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())], TestAuthentication.Scheme);
+            if (Request.Headers.TryGetValue(SessionHeader, out var session) && Guid.TryParse(session, out var sessionId))
+                identity.AddClaim(new Claim(MarketingKanban.Api.Authorization.AuthCookie.SessionClaim, sessionId.ToString()));
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), TestAuthentication.Scheme)));
         }
     }

@@ -47,6 +47,7 @@ public class DescriptionSanitizerTests
     [InlineData("/api/boards/22222222-2222-2222-2222-222222222222/attachments/33333333-3333-3333-3333-333333333333")]
     [InlineData("/api/boards/11111111-1111-1111-1111-111111111111/attachments/33333333-3333-3333-3333-333333333333/../../../../users")]
     [InlineData("/api/boards/11111111-1111-1111-1111-111111111111/attachments/33333333-3333-3333-3333-333333333333?x=1")]
+    [InlineData("/api/boards/11111111-1111-1111-1111-111111111111/attachments/33333333-3333-3333-3333-333333333333\n")]
     public void Keeps_only_images_of_this_boards_attachments(string src)
     {
         Assert.Equal("<p>a</p>", Clean($"<p>a</p><img src=\"{src}\">"));

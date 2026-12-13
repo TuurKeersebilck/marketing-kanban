@@ -9,8 +9,8 @@ namespace MarketingKanban.Api.Realtime;
 /// <c>ticketDeleted(boardId, ticketId, deletedBy)</c>, <c>boardChanged(boardId)</c> and <c>boardAccessLost(boardId)</c>.
 /// A failure is logged, never thrown: the change itself is already saved.
 /// </summary>
-public sealed class BoardEvents(IHubContext<BoardHub> hub, BoardConnections connections, IServiceScopeFactory scopes,
-    ILogger<BoardEvents> logger) : IBoardEvents
+public sealed class BoardEvents(IHubContext<BoardHub> hub, BoardConnections connections, LiveSessions sessions,
+    IServiceScopeFactory scopes, ILogger<BoardEvents> logger) : IBoardEvents
 {
     public Task TicketChangedAsync(TicketDto card, CancellationToken ct = default) =>
         SendAsync(card.BoardId, "ticketChanged", card);
@@ -44,6 +44,19 @@ public sealed class BoardEvents(IHubContext<BoardHub> hub, BoardConnections conn
         catch (Exception ex)
         {
             logger.LogError(ex, "Checking live boards of user {UserId} failed", userId);
+        }
+    }
+
+    public async Task SessionsEndedAsync(Guid userId, CancellationToken ct = default)
+    {
+        try
+        {
+            await sessions.CloseEndedAsync(userId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // The sweep (LiveSessionSweepWorker) closes them within minutes.
+            logger.LogError(ex, "Closing live connections of user {UserId} failed", userId);
         }
     }
 
