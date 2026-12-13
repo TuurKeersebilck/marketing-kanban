@@ -19,6 +19,8 @@ defineProps<{
   assignable?: UserRef[];
   /** Grouped by assignee, a ticket with several assignees shows in each of their lanes: say so. */
   inSeveralLanes?: boolean;
+  /** Can be dragged to another place: the open hand instead of the pointer. */
+  movable?: boolean;
 }>();
 const emit = defineEmits<{ open: []; toggleAssignee: [userId: string, assign: boolean] }>();
 </script>
@@ -27,7 +29,10 @@ const emit = defineEmits<{ open: []; toggleAssignee: [userId: string, assign: bo
   <div class="group relative rounded-lg border bg-card text-sm shadow-xs transition-colors hover:border-ring has-[button:focus-visible]:border-ring">
     <button
       type="button"
-      class="flex w-full flex-col gap-1.5 rounded-lg p-2.5 pb-3 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      :class="[
+        'flex w-full flex-col gap-1.5 rounded-lg p-2.5 pb-3 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+        movable && 'cursor-grab',
+      ]"
       :data-testid="`ticket-${ticket.key}`"
       @click="emit('open')"
     >

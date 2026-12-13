@@ -109,6 +109,24 @@
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv11", "ss01";
   }
+  /* Tailwind 4's preflight gives buttons the default arrow; clickable things should show a pointer. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* While a card or column is dragged (usePointerDrag), the closed hand everywhere, over buttons too. */
+html.is-dragging,
+html.is-dragging * {
+  cursor: grabbing !important;
+}
+/* The copy that follows the pointer: an <li> moved to <body> (no list marker there), solid and lifted.
+   SortableJS sets its opacity inline. */
+.sortable-fallback {
+  list-style: none;
+  opacity: 1 !important;
+  filter: drop-shadow(0 8px 16px rgb(0 0 0 / 0.15));
 }
 
 /* Rich text (descriptions and comments): in the editors and where the server's HTML is shown. */

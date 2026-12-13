@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import TicketCard from "@/components/tickets/TicketCard.vue";
+import { pointerDrag } from "@/composables/usePointerDrag";
 import type { Ticket, UserRef } from "@/services/tickets";
 
 /**
@@ -31,6 +32,7 @@ const emit = defineEmits<{
 <template>
   <VueDraggable
     v-model="tickets"
+    v-bind="pointerDrag"
     tag="ol"
     group="tickets"
     class="flex min-h-10 flex-col"
@@ -53,6 +55,7 @@ const emit = defineEmits<{
       <TicketCard
         :ticket="ticket"
         :done="done"
+        :movable="canMove"
         :time-zone="timeZone"
         :can-assign="canAssign && !ticket.isArchived"
         :assignable="assignable"
