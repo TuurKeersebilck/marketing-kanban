@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask, type PDFDocumentProxy } from "pdfjs-dist";
+import { GlobalWorkerOptions, getDocument, type PDFDocumentLoadingTask, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PDF_PREVIEW_MAX_PAGES } from "@/lib/attachmentPreview";
 
@@ -29,12 +29,28 @@ function layoutWidth() {
   return Math.max(200, (container.value?.clientWidth ?? 800) - 2);
 }
 
+/**
+ * Each draw of a page gets a number; releasing the page moves the number on and cancels its render. A draw
+ * that finds its number outdated after an await stops, so an old draw never paints a released canvas or
+ * runs next to a newer one (pdf.js refuses two renders on one canvas).
+ */
+const generation = new Map<number, number>();
+const rendering = new Map<number, RenderTask>();
+const next = (n: number) => {
+  const g = (generation.get(n) ?? 0) + 1;
+  generation.set(n, g);
+  return g;
+};
+
 async function draw(n: number) {
   const canvas = canvases.get(n);
   if (!doc.value || !canvas || drawn.has(n)) return;
   drawn.add(n);
+  const g = next(n);
+  const current = () => generation.get(n) === g;
   try {
     const page = await doc.value.getPage(n);
+    if (!current()) return;
     const base = page.getViewport({ scale: 1 });
     const scale = layoutWidth() / base.width;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -43,9 +59,13 @@ async function draw(n: number) {
     canvas.height = Math.floor(viewport.height);
     const slot = pages.value[n - 1];
     if (slot) Object.assign(slot, { width: viewport.width, height: viewport.height }); // its own shape, not page 1's
-    await page.render({ canvas, viewport }).promise;
+    const task = page.render({ canvas, viewport });
+    rendering.set(n, task);
+    await task.promise;
   } catch {
-    drawn.delete(n); // destroyed meanwhile, or one broken page: the rest still shows
+    if (current()) drawn.delete(n); // one broken page: the rest still shows, and it can try again
+  } finally {
+    if (current()) rendering.delete(n);
   }
 }
 
@@ -53,6 +73,9 @@ async function draw(n: number) {
 function release(n: number) {
   const canvas = canvases.get(n);
   if (!canvas || !drawn.has(n)) return;
+  next(n);
+  rendering.get(n)?.cancel();
+  rendering.delete(n);
   drawn.delete(n);
   canvas.width = 0;
   canvas.height = 0;
