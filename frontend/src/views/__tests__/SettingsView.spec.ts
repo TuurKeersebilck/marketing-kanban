@@ -24,7 +24,7 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, err
 async function mountAs(permissions: Me["workspacePermissions"]) {
   setActivePinia(createPinia());
   vi.mocked(authService.login).mockResolvedValue({
-    id: "1", email: "a@example.test", displayName: "A", workspaceRole: "Admin", workspacePermissions: permissions, workspaceTimeZone: "Europe/Brussels",
+    id: "1", email: "a@example.test", displayName: "A", workspaceRole: "Admin", workspacePermissions: permissions, workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
   });
   await useAuthStore().login("a@example.test", "pw");
   return mount(SettingsView);

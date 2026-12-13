@@ -16,6 +16,7 @@ public interface IAppDbContext
     DbSet<Board> Boards { get; }
     DbSet<BoardMember> BoardMembers { get; }
     DbSet<UserSession> UserSessions { get; }
+    DbSet<UserAvatar> UserAvatars { get; }
     DbSet<EmailMessage> EmailMessages { get; }
     DbSet<Invite> Invites { get; }
     DbSet<PasswordResetToken> PasswordResetTokens { get; }

@@ -169,7 +169,7 @@ public sealed class CommentService(
 
     private static IQueryable<CommentDto> Project(IQueryable<Comment> comments, Rights rights) =>
         comments.Select(c => new CommentDto(
-            c.Id, c.TicketId, new AssigneeDto(c.AuthorId, c.Author.DisplayName, c.Author.IsDisabled), c.Body,
+            c.Id, c.TicketId, new AssigneeDto(c.AuthorId, c.Author.DisplayName, c.Author.IsDisabled, User.AvatarUrlOf(c.AuthorId, c.Author.HasAvatar, c.Author.AvatarVersion)), c.Body,
             c.CreatedAt, c.EditedAt,
             rights.Comment && !c.Ticket.IsArchived && c.AuthorId == rights.UserId,
             rights.Comment && !c.Ticket.IsArchived && (c.AuthorId == rights.UserId || rights.DeleteAny)));

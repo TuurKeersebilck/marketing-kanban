@@ -34,7 +34,7 @@ async function mountAt(view: Component, path: string) {
   return { wrapper, router };
 }
 
-const me = { id: "1", email: "new@example.test", displayName: "New", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels" };
+const me = { id: "1", email: "new@example.test", displayName: "New", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
 
 describe("AcceptInviteView", () => {
   beforeEach(() => {
