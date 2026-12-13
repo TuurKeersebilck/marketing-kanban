@@ -4,6 +4,23 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+## 0.4.1 (2026-12-13)
+
+Fixes from a full code and security review of 0.4.0 (#129). The security review found nothing high or medium.
+
+### Security
+- An open tab stops receiving live board updates once its session ends: logging out, a password reset or change, or a disabled account closes the live connections of those sessions at once, and a sweep every 5 minutes closes those of expired sessions. Before, a tab left open (say on a lost laptop) kept receiving cards until it was closed
+- Forgot password takes at least 600 ms whether or not the email has an account, so the response time doesn't tell
+- An upload declared as an image is checked by its first bytes: not an image after all, it is refused in the description and kept as a plain download otherwise
+- The description's inline image path must end exactly at the attachment id
+
+### Fixed
+- Changing a workspace role to a number that isn't a role is refused instead of saved
+- Commenting on or assigning a ticket someone deletes at that moment gives "ticket not found" instead of a server error
+- A password reset lifts the "too many attempts" block on signing in
+- A cancelled upload no longer deletes the file of an attachment that was saved anyway
+- Help Ask: "dragging" and "dragged" find the drag help, and Enter in an empty box does nothing
+
 ## 0.4.0 (2026-12-12)
 
 ### Added
