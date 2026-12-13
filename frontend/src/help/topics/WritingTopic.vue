@@ -19,7 +19,9 @@
   <ul>
     <li>Add files with <strong>Add file</strong> (several at once), or drop them on the Attachments section.</li>
     <li>Each file can be up to <strong>25 MB</strong>. Any type of file is allowed.</li>
-    <li><strong>PNG, JPEG, GIF and WebP images</strong> show a thumbnail and open in the browser. Every other file (PDFs, documents, videos, SVG images) downloads when you open it.</li>
+    <li>Click a file's name to <strong>preview</strong> it without downloading: images, PDFs, text files (TXT, CSV, Markdown, JSON), videos and audio open in a window on top of the ticket. The arrows (or the left and right keys) go to the ticket's other files.</li>
+    <li>Word, Excel and PowerPoint files, SVG images and other types download when you click them. The download button next to every file always saves it.</li>
+    <li><strong>PNG, JPEG, GIF and WebP images</strong> also show a thumbnail in the list.</li>
     <li>Only people who can see the board can open its files, also through a copied link.</li>
     <li>Deleting an attachment asks first, and the file is gone for good.</li>
   </ul>

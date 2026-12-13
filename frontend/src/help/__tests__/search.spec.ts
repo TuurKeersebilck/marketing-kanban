@@ -94,6 +94,7 @@ describe("help search (#125): questions over the real help pages", () => {
     ["filter by person", "finding#filters"],
     ["mention a colleague", "writing#comments"],
     ["dragging tickets between columns", "backlog#"],
+    ["preview a pdf without downloading", "writing#attachments"],
   ])("%s → %s", (question, expected) => {
     const answers = search.ask(question);
     expect(answers.length).toBeGreaterThan(0);

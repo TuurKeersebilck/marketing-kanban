@@ -37,6 +37,15 @@ export const attachmentService = {
   async remove(boardId: string, attachmentId: string): Promise<void> {
     await api.delete(`/boards/${boardId}/attachments/${attachmentId}`);
   },
+  /** The file's bytes for a preview (#135), through the same authorized download endpoint. */
+  async content<T extends "arraybuffer" | "blob" | "text">(
+    boardId: string,
+    attachmentId: string,
+    as: T,
+    signal?: AbortSignal,
+  ): Promise<T extends "text" ? string : T extends "blob" ? Blob : ArrayBuffer> {
+    return (await api.get(`/boards/${boardId}/attachments/${attachmentId}`, { responseType: as, signal })).data;
+  },
 };
 
 /** "2.4 MB", "830 KB", "12 bytes". */

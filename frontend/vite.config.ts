@@ -1,15 +1,60 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
+
+/**
+ * pdf.js (#135) reads these at runtime from our own origin (the CSP allows nothing else): character maps for
+ * CJK text, the standard fonts a PDF may name without embedding, and the plain-JS image decoders (JPEG 2000,
+ * JBIG2) it uses with WebAssembly off. Served under /pdfjs/, fetched only by a PDF that needs them.
+ */
+function pdfjsData(): Plugin {
+  const root = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
+  const keep: Record<string, (name: string) => boolean> = {
+    cmaps: () => true,
+    standard_fonts: () => true,
+    wasm: (name) => name.endsWith("_nowasm_fallback.js"),
+  };
+  const files = () => Object.entries(keep).flatMap(([dir, ok]) => readdirSync(root + dir).filter(ok).map((n) => `${dir}/${n}`));
+  return {
+    name: "pdfjs-data",
+    generateBundle() {
+      for (const file of files()) this.emitFile({ type: "asset", fileName: `pdfjs/${file}`, source: readFileSync(root + file) });
+    },
+    configureServer(server) {
+      server.middlewares.use("/pdfjs/", (req, res, next) => {
+        let file = "";
+        try {
+          file = decodeURIComponent((req.url ?? "").split("?")[0]!).replace(/^\//, "");
+        } catch {
+          return next(); // a malformed address is simply not one of ours
+        }
+        if (!files().includes(file)) return next(); // only the listed files: no path from the request reaches the disk
+        res.setHeader("Content-Type", file.endsWith(".js") ? "text/javascript" : "application/octet-stream");
+        res.end(readFileSync(root + file));
+      });
+    },
+  };
+}
 
 // The SPA and API share one origin: in dev Vite proxies /api to the backend, in production the
 // frontend nginx does. So there is no CORS configuration anywhere (see vault MarketingKanban/security).
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), pdfjsData()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
+  build: {
+    rolldownOptions: {
+      output: {
+        // nginx's mime.types has no .mjs, and with nosniff a module worker served as
+        // application/octet-stream is refused: the pdf.js worker (#135) must end in .js.
+        assetFileNames: (asset) =>
+          asset.names.some((n) => n.endsWith(".mjs")) ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]",
+      },
     },
   },
   server: {
