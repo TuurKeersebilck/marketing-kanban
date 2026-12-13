@@ -4,12 +4,17 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+## 0.7.0 (2026-12-13)
+
 ### Added
 - Quick actions without opening the ticket: the ⋯ button on a card (it appears when you point at the card, always on phones), or a right-click on the card, has **Move to backlog** and **Archive**. Backlog rows have the same menu with **Archive**. Both messages have Undo (#145)
 
 ### Fixed
 - Buttons show the hand pointer again (Tailwind 4 had made it the plain arrow) (#143)
 - Everything you can click shows the hand pointer, menu items and list options included. Backlog drag handles and column headers show an open hand, and the closed hand stays on during the whole drag of a card, row or column. The card you drag now follows the pointer as a solid copy instead of the browser's faded image (#143)
+
+### Upgrade notes
+- Frontend only: no migration and no `.env` changes
 
 ## 0.6.1 (2026-12-13)
 
