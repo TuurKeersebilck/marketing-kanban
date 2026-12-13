@@ -116,6 +116,16 @@
   }
 }
 
+/* Menu and list items (Reka: dropdown, select, combobox, command, the mention list) can be clicked
+   too. shadcn-vue gives them cursor-default; this sits outside the layers so it wins over that utility,
+   in generated components as well as ones added later. */
+[role="menuitem"]:not([data-disabled], [aria-disabled="true"]),
+[role="menuitemcheckbox"]:not([data-disabled], [aria-disabled="true"]),
+[role="menuitemradio"]:not([data-disabled], [aria-disabled="true"]),
+[role="option"]:not([data-disabled], [aria-disabled="true"]) {
+  cursor: pointer;
+}
+
 /* While a card or column is dragged (useActiveDrag), the closed hand everywhere, over buttons too. */
 html.is-dragging,
 html.is-dragging * {
