@@ -64,6 +64,17 @@ describe("useColumnDropZones (#117)", () => {
     expect(sortable.handleEvent.mock.calls[0]![0].type).toBe("dragover");
   });
 
+  it("hands it to a new SortableJS instance on the same list, not to the one it replaced", () => {
+    const old = { handleEvent: vi.fn() };
+    Object.assign(list, { Sortable1765000000000: old });
+    moveOver(document.getElementById("header")!, 20, 70);
+    const fresh = { handleEvent: vi.fn() };
+    Object.assign(list, { Sortable1765000000000: fresh });
+    moveOver(document.getElementById("header")!, 20, 70);
+    expect(old.handleEvent).toHaveBeenCalledTimes(1);
+    expect(fresh.handleEvent).toHaveBeenCalledTimes(1);
+  });
+
   it("over Add ticket: just below the last card, even when the list has scrolled past that point", () => {
     // y 190 is inside the list's full box (50..250) but below the part the scroll box shows.
     moveOver(document.getElementById("add")!, 500, 190);

@@ -110,13 +110,13 @@
     font-feature-settings: "cv11", "ss01";
   }
   /* Tailwind 4's preflight gives buttons the default arrow; clickable things should show a pointer. */
-  button:not(:disabled),
-  [role="button"]:not(:disabled) {
+  button:not(:disabled, [aria-disabled="true"]),
+  [role="button"]:not(:disabled, [aria-disabled="true"]) {
     cursor: pointer;
   }
 }
 
-/* While a card or column is dragged (usePointerDrag), the closed hand everywhere, over buttons too. */
+/* While a card or column is dragged (useActiveDrag), the closed hand everywhere, over buttons too. */
 html.is-dragging,
 html.is-dragging * {
   cursor: grabbing !important;

@@ -1,6 +1,27 @@
 import type { Ref } from "vue";
 import { useEventListener } from "@vueuse/core";
 
+/** The SortableJS instance each list was given as its `dragover` listener (see `listenFor`). */
+const listening = new WeakMap<HTMLElement, EventListenerObject>();
+
+/**
+ * SortableJS keeps its instance on the list element under a key starting with "Sortable" (its
+ * `Sortable.get`, which vue-draggable-plus doesn't export). The instance handles DOM events itself
+ * (`handleEvent`). Added once per instance; a new instance on the same element replaces the old
+ * one, so a destroyed instance never handles a forwarded dragover.
+ */
+function listenFor(list: HTMLElement) {
+  const key = Object.keys(list).find((k) => k.startsWith("Sortable"));
+  const sortable = key ? (list as unknown as Record<string, EventListenerObject | undefined>)[key] : undefined;
+  const previous = listening.get(list);
+  if (previous === sortable) return;
+  if (previous) list.removeEventListener("dragover", previous);
+  if (sortable?.handleEvent) {
+    list.addEventListener("dragover", sortable);
+    listening.set(list, sortable);
+  } else listening.delete(list);
+}
+
 /**
  * While a card is dragged, the whole column under the pointer is the drop target, not only its list of
  * cards. SortableJS only reacts to the pointer over the list itself, so over a column's header, its
@@ -19,17 +40,6 @@ import { useEventListener } from "@vueuse/core";
  * instance is added as the listener first. SortableJS only looks at lists under the pointer, and this
  * only at points outside them, so a point is never handled twice.
  */
-/**
- * SortableJS keeps its instance on the list element under a key starting with "Sortable" (its
- * `Sortable.get`, which vue-draggable-plus doesn't export). The instance handles DOM events itself
- * (`handleEvent`); adding the same listener again is a no-op, so this is safe on every move.
- */
-function listenFor(list: HTMLElement) {
-  const key = Object.keys(list).find((k) => k.startsWith("Sortable"));
-  const sortable = key ? (list as unknown as Record<string, EventListenerObject>)[key] : undefined;
-  if (sortable?.handleEvent) list.addEventListener("dragover", sortable);
-}
-
 export function useColumnDropZones(dragging: Ref<boolean>) {
   function forward(x: number, y: number, under: EventTarget | null): boolean {
     if (!(under instanceof Element)) return false;

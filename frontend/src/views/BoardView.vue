@@ -38,7 +38,7 @@ import { useAppToast } from "@/composables/useAppToast";
 import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory } from "@/services/boards";
 import { useColumnActions } from "@/composables/useColumnActions";
 import { useColumnDropZones } from "@/composables/useColumnDropZones";
-import { pointerDrag, useGrabbingCursor } from "@/composables/usePointerDrag";
+import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -181,7 +181,7 @@ const lists = ref<Record<string, Ticket[]>>({});
 const dragging = ref(false);
 // The whole column under the pointer takes the card, not only its list of cards.
 useColumnDropZones(dragging);
-useGrabbingCursor(computed(() => dragging.value || draggingColumn.value));
+useActiveDrag(computed(() => dragging.value || draggingColumn.value));
 const movesInFlight = ref(0);
 
 /** Lists are keyed by lane and column (lib/lanes). */
