@@ -46,6 +46,7 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
             return Task.CompletedTask;
         }
         public Task AccessChangedAsync(Guid userId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SessionsEndedAsync(Guid userId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private Factory? _api;

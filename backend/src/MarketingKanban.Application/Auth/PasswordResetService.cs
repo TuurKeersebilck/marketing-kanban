@@ -13,6 +13,8 @@ public sealed class PasswordResetService(
     AppLinks links,
     IPasswordHasher<User> hasher,
     Branding branding,
+    LoginThrottle throttle,
+    Realtime.IBoardEvents events,
     TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
@@ -84,5 +86,8 @@ public sealed class PasswordResetService(
         await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        // The mailbox is proven: failed tries with the old password no longer block signing in with the new one.
+        throttle.Reset(PasswordRules.Normalize(user.Email!));
+        await events.SessionsEndedAsync(user.Id, CancellationToken.None);
     }
 }

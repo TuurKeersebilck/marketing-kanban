@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.SignalR;
 
 namespace MarketingKanban.Api.Realtime;
 
@@ -9,14 +10,16 @@ namespace MarketingKanban.Api.Realtime;
 /// </summary>
 public sealed class BoardConnections
 {
-    private sealed record Connection(Guid UserId, ConcurrentDictionary<Guid, byte> Boards);
+    /// <summary><paramref name="SessionId"/>: the sign-in it was opened with, so it can be closed when that ends.</summary>
+    private sealed record Connection(Guid UserId, Guid? SessionId, HubCallerContext Context, ConcurrentDictionary<Guid, byte> Boards);
 
     /// <summary>A tab shows one board; this leaves room for a few without letting one connection join everything.</summary>
     public const int MaxBoardsPerConnection = 20;
 
     private readonly ConcurrentDictionary<string, Connection> _connections = new();
 
-    public void Connected(string connectionId, Guid userId) => _connections[connectionId] = new Connection(userId, new());
+    public void Connected(HubCallerContext context, Guid userId, Guid? sessionId) =>
+        _connections[context.ConnectionId] = new Connection(userId, sessionId, context, new());
 
     public void Disconnected(string connectionId) => _connections.TryRemove(connectionId, out _);
 
@@ -39,6 +42,15 @@ public sealed class BoardConnections
         if (_connections.TryGetValue(connectionId, out var c))
             c.Boards.TryRemove(boardId, out _);
     }
+
+    /// <summary>
+    /// Open connections with the session each was opened with: one user's, or everyone's. The app's cookie always
+    /// carries a session; a connection without one (another sign-in scheme, as in tests) has none to check.
+    /// </summary>
+    public IReadOnlyList<(Guid SessionId, HubCallerContext Context)> WithSession(Guid? userId = null) =>
+        _connections.Values.Where(c => c.SessionId is not null && (userId is null || c.UserId == userId))
+            .Select(c => (c.SessionId!.Value, c.Context))
+            .ToList();
 
     /// <summary>This user's connections with the boards each one watches.</summary>
     public IReadOnlyList<(string ConnectionId, IReadOnlyList<Guid> Boards)> Of(Guid userId) =>

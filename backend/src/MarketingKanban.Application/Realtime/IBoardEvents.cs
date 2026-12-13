@@ -20,4 +20,10 @@ public interface IBoardEvents
 
     /// <summary>What this user may see may have changed (left a board, demoted, disabled): their live boards are checked again.</summary>
     Task AccessChangedAsync(Guid userId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sessions of this user ended (logout, new password, disabled): live connections opened with a session
+    /// that no longer holds are closed, so a tab left signed in stops hearing anything.
+    /// </summary>
+    Task SessionsEndedAsync(Guid userId, CancellationToken ct = default);
 }

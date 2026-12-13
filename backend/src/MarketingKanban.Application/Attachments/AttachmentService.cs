@@ -55,7 +55,7 @@ public sealed class AttachmentService(
             throw new ValidationException("FILE_EMPTY", "This file is empty.");
         contentType = string.IsNullOrWhiteSpace(contentType) || contentType.Length > 255 ? "application/octet-stream" : contentType.Trim();
         if (inline && !Attachment.InlineImageTypes.Contains(contentType))
-            throw new ValidationException("ATTACHMENT_NOT_IMAGE", "Only PNG, JPEG, GIF and WebP images can go in the description.");
+            throw NotAnImage();
 
         var ticket = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId)
             .Select(t => new { t.IsArchived }).SingleOrDefaultAsync(ct) ?? throw TicketNotFound();
@@ -71,10 +71,12 @@ public sealed class AttachmentService(
         await storage.SaveAsync(attachment.Id, content, ct);
         try
         {
+            attachment.ContentType = CheckedType(attachment.Id, contentType, inline);
             db.Attachments.Add(attachment);
             if (!inline)
                 Log(ticketId, TicketActivityType.AttachmentAdded, null, attachment.FileName, now);
-            await db.SaveChangesAsync(ct);
+            // Not the request token: a client going away while this commits must not delete the file of a saved row.
+            await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException)
         {
@@ -179,6 +181,30 @@ public sealed class AttachmentService(
     }
 
     private static NotFoundException NotFound() => new("ATTACHMENT_NOT_FOUND", "File not found.");
+    /// <summary>
+    /// Image types are served inline, so the browser's word for them isn't taken: the file's first bytes decide.
+    /// Not an image after all: refused for the description, kept as a plain download otherwise.
+    /// </summary>
+    private string CheckedType(Guid id, string declared, bool inline)
+    {
+        if (!Attachment.InlineImageTypes.Contains(declared))
+            return declared;
+        Span<byte> head = stackalloc byte[12];
+        int read;
+        using (var stored = storage.OpenRead(id) ?? throw new InvalidOperationException("The file just stored is missing."))
+            read = stored.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        return SniffImageType(head[..read])
+            ?? (inline ? throw NotAnImage() : "application/octet-stream");
+    }
+
+    /// <summary>png, jpeg, gif or webp by magic bytes; null for anything else.</summary>
+    public static string? SniffImageType(ReadOnlySpan<byte> b) =>
+        Workspaces.WorkspaceService.SniffImageType(b)
+        ?? (b.StartsWith("GIF87a"u8) || b.StartsWith("GIF89a"u8) ? "image/gif" : null);
+
+    private static ValidationException NotAnImage() =>
+        new("ATTACHMENT_NOT_IMAGE", "Only PNG, JPEG, GIF and WebP images can go in the description.");
+
     private static NotFoundException TicketNotFound() => new("TICKET_NOT_FOUND", "Ticket not found.");
     private static ConflictException Archived() =>
         new("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to edit it.");

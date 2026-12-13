@@ -37,7 +37,15 @@ describe("help search (#125): reading a page", () => {
   });
 
   it("treats a word's forms as one word", () => {
-    for (const forms of [["archive", "archived", "archiving", "archives"], ["ticket", "tickets", "ticket's"], ["reply", "replies"]]) {
+    for (const forms of [
+      ["archive", "archived", "archiving", "archives"],
+      ["ticket", "tickets", "ticket's"],
+      ["reply", "replies"],
+      ["drag", "dragging", "dragged", "drags"],
+      ["stop", "stopped", "stopping"],
+      ["fill", "filled", "filling"],
+      ["add", "added", "adding"],
+    ]) {
       expect(new Set(forms.map(stem)).size, forms.join()).toBe(1);
     }
   });
@@ -84,6 +92,7 @@ describe("help search (#125): questions over the real help pages", () => {
     ["hide old tickets automatically", "archive#auto-archive"],
     ["filter by person", "finding#filters"],
     ["mention a colleague", "writing#comments"],
+    ["dragging tickets between columns", "backlog#"],
   ])("%s → %s", (question, expected) => {
     const answers = search.ask(question);
     expect(answers.length).toBeGreaterThan(0);

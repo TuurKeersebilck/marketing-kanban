@@ -191,6 +191,25 @@ describe("in-app help (#65)", () => {
       expect(wrapper!.findAll("[data-testid=help-answer]").length).toBeGreaterThan(0);
     });
 
+    it("Enter in an empty box fetches nothing and goes nowhere", async () => {
+      const original = HELP_SOURCES.boards;
+      let fetched = 0;
+      HELP_SOURCES.boards = () => {
+        fetched++;
+        return original();
+      };
+      try {
+        await open("/help");
+        await wrapper!.find("[data-testid=help-ask-input]").setValue("   ");
+        await wrapper!.find("[data-testid=help-ask-input]").trigger("keydown", { key: "Enter" });
+        await settle();
+        expect(fetched).toBe(0);
+        expect(router.currentRoute.value.fullPath).toBe("/help");
+      } finally {
+        HELP_SOURCES.boards = original;
+      }
+    });
+
     it("says so when nothing matches", async () => {
       await open("/help");
       await ask("xyzzy");

@@ -206,6 +206,19 @@ public class UserManagementTests(PostgresFixture fixture) : DatabaseTestBase(fix
     }
 
     [Fact]
+    public async Task A_role_number_that_isnt_a_role_is_refused()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var member = await TestUsers.AddAsync(Db, "member@example.test");
+
+        var response = await As(admin).PutAsJsonAsync($"/api/users/{member.Id}/role", new { role = 99 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", await Code(response));
+        Assert.Equal(WorkspaceRole.Member, NewContext().Users.Single(u => u.Id == member.Id).WorkspaceRole);
+    }
+
+    [Fact]
     public async Task A_missing_role_is_a_validation_error()
     {
         var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
