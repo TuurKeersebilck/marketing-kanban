@@ -10,7 +10,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Profile pictures: add, change or remove yours in Settings → Account. It replaces your initials on cards, backlog rows, swimlanes, the ticket panel, comments, recurring tasks and the sidebar; without one, the initials stay. The browser crops the middle square and scales it down before upload (#139)
 
 ### Upgrade notes
-- Has a database migration (`ProfilePictures`: two columns on `Users` with defaults, one new table `UserAvatars`). It runs on backend start like the earlier ones; nothing is dropped. No `.env` changes. Version 0.6.0 was skipped
+- Has a database migration (`ProfilePictures`: two columns on `Users` with defaults, one new table `UserAvatars`). It runs on backend start (`MIGRATE_ON_STARTUP`); nothing is dropped. Take a database dump first: going back to 0.5.0 afterwards needs it. No `.env` changes. Version 0.6.0 was skipped
 
 ## 0.5.0 (2026-12-13)
 
