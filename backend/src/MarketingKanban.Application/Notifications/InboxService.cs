@@ -37,7 +37,7 @@ public sealed class InboxService(IAppDbContext db, ICurrentUser currentUser, IAc
             })
             .ToListAsync(ct);
         return new InboxDto(unread, items.Select(i => new InboxItemDto(
-            i.Id, i.Event.ToString(), i.Text, i.ActorId is { } a ? new UserRefDto(a, i.ActorName!) : null,
+            i.Id, i.Event.ToString(), i.Text, i.ActorId is { } a ? new UserRefDto(a, i.ActorName!, null) : null,
             i.BoardId, i.Prefix, i.TicketId, Ticket.FormatKey(i.Prefix, i.Number), i.Title, i.CreatedAt, i.ReadAt != null)).ToList());
     }
 

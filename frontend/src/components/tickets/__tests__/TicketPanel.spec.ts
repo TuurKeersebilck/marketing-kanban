@@ -76,7 +76,7 @@ describe("TicketPanel", () => {
     vi.resetAllMocks();
     setActivePinia(createPinia());
     useAuthStore().user = {
-      id: "me", email: "me@example.test", displayName: "Me", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels",
+      id: "me", email: "me@example.test", displayName: "Me", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
     };
     vi.mocked(attachmentService.list).mockResolvedValue([]);
     vi.mocked(commentService.list).mockResolvedValue([]);

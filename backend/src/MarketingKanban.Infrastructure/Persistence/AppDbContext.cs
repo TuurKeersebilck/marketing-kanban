@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Board> Boards => Set<Board>();
     public DbSet<BoardMember> BoardMembers => Set<BoardMember>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
     public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
     public DbSet<Invite> Invites => Set<Invite>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();

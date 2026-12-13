@@ -853,6 +853,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
 
+                    b.Property<int>("AvatarVersion")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("text");
@@ -870,6 +873,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(256)");
 
                     b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HasAvatar")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsDisabled")
@@ -924,6 +930,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UserNameIndex");
 
                     b.ToTable("Users", (string)null);
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.UserAvatar", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserAvatars");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.UserNotificationPreference", b =>
@@ -1429,6 +1454,15 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.UserAvatar", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.User", null)
+                        .WithOne()
+                        .HasForeignKey("MarketingKanban.Domain.Entities.UserAvatar", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.UserNotificationPreference", b =>

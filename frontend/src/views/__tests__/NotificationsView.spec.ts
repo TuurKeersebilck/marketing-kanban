@@ -24,7 +24,7 @@ async function mountAs(permissions: Me["workspacePermissions"]) {
   setActivePinia(createPinia());
   useAuthStore().user = {
     id: "1", email: "a@example.test", displayName: "A", workspaceRole: "Member", workspacePermissions: permissions,
-    workspaceTimeZone: "Europe/Brussels",
+    workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
   };
   const wrapper = mount(NotificationsView, { global: { stubs: { RouterLink: RouterLinkStub } } });
   await flushPromises();

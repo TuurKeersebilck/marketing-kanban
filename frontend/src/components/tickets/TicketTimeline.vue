@@ -15,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
-import { initials } from "@/lib/initials";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import { fullDateTime, relativeTime } from "@/lib/relativeTime";
 import { buildTimeline } from "@/lib/timeline";
 import { AUTOMATION, type TicketActivity } from "@/lib/activity";
@@ -221,13 +221,12 @@ async function remove() {
         </Button>
       </li>
       <li v-else class="flex gap-3" :data-testid="`comment-${entry.comment.id}`">
-        <span
-          :class="[
-            'flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-semibold',
-            entry.comment.author.isDisabled && 'opacity-50',
-          ]"
+        <UserAvatar
+          :name="entry.comment.author.displayName"
+          :url="entry.comment.author.avatarUrl"
+          :class="['size-7 text-[11px]', entry.comment.author.isDisabled && 'opacity-50']"
           aria-hidden="true"
-        >{{ initials(entry.comment.author.displayName) }}</span>
+        />
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex items-center gap-2 text-sm">
             <span class="truncate font-medium" :class="{ 'line-through opacity-60': entry.comment.author.isDisabled }">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { useRoute } from "vue-router";
 import { Archive, Bell, CircleHelp, KanbanSquare, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun, UserRound } from "@lucide/vue";
 import {
@@ -28,7 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import WorkspaceLogo from "./WorkspaceLogo.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -42,11 +42,6 @@ const createOpen = ref(false);
 const { preference, setTheme } = useTheme();
 const route = useRoute();
 const auth = useAuthStore();
-
-const initials = computed(() => {
-  const words = (auth.user?.displayName ?? "").trim().split(/\s+/).filter(Boolean);
-  return (words.length > 1 ? words[0]![0]! + words[words.length - 1]![0]! : (words[0] ?? "?").slice(0, 2)).toUpperCase();
-});
 
 /** Always ends on the login page, also when the logout request fails (the store is cleared anyway). */
 async function signOut() {
@@ -159,9 +154,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton size="lg" tooltip="Your profile" data-testid="profile-menu">
-                <Avatar class="size-8 rounded-md">
-                  <AvatarFallback class="rounded-md text-xs">{{ initials }}</AvatarFallback>
-                </Avatar>
+                <UserAvatar :name="auth.user?.displayName ?? ''" :url="auth.user?.avatarUrl" class="size-8 text-xs" aria-hidden="true" />
                 <div class="grid min-w-0 text-left leading-tight">
                   <span class="truncate text-sm font-medium">{{ auth.user?.displayName ?? "Your profile" }}</span>
                   <span class="truncate text-xs text-muted-foreground">{{ auth.user?.email }}</span>

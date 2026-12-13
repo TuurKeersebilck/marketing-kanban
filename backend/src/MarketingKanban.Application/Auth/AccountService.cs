@@ -64,6 +64,70 @@ public sealed class AccountService(
         await events.SessionsEndedAsync(user.Id, CancellationToken.None);
     }
 
+    /// <summary>The app scales a picture to 256 px before upload (a few dozen KB); this only stops abuse.</summary>
+    public const int MaxAvatarBytes = 512 * 1024;
+
+    /// <summary>
+    /// The caller's profile picture (#139). The type comes from the file's first bytes (png, jpeg, webp), never from
+    /// the name or the client's content type; the version goes up so every cached copy of the old one is passed by.
+    /// </summary>
+    public async Task SetAvatarAsync(Stream content, long length, CancellationToken ct)
+    {
+        if (length > MaxAvatarBytes) throw AvatarInvalid("The picture can be at most 512 KB.");
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, ct);
+        if (buffer.Length is 0 or > MaxAvatarBytes)
+            throw AvatarInvalid(buffer.Length == 0 ? "The file is empty." : "The picture can be at most 512 KB.");
+        var bytes = buffer.ToArray();
+        var type = Workspaces.WorkspaceService.SniffImageType(bytes) ?? throw AvatarInvalid("Use a PNG, JPEG or WebP image.");
+
+        var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // One statement bumps the version and locks the user's row: a second upload at the same moment (double click,
+        // two tabs) waits for this one, then gets its own version and finds the picture row to update.
+        if (await db.Users.Where(u => u.Id == id && !u.IsDisabled).ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.HasAvatar, true)
+                .SetProperty(u => u.AvatarVersion, u => u.AvatarVersion + 1), ct) == 0)
+            throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        var avatar = await db.UserAvatars.SingleOrDefaultAsync(a => a.UserId == id, ct);
+        if (avatar is null) db.UserAvatars.Add(avatar = new UserAvatar { UserId = id });
+        avatar.Content = bytes;
+        avatar.ContentType = type;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Back to initials, in one transaction with the version bump. Removing when there is none changes nothing.</summary>
+    public async Task RemoveAvatarAsync(CancellationToken ct)
+    {
+        var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await db.Users.Where(u => u.Id == id && !u.IsDisabled && u.HasAvatar).ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.HasAvatar, false)
+                .SetProperty(u => u.AvatarVersion, u => u.AvatarVersion + 1), ct) == 0)
+            return;
+        await db.UserAvatars.Where(a => a.UserId == id).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Anyone's picture, for every signed-in user. The URL holds the user's id, a GUID a caller only learns where
+    /// the app already shows that person to them (boards they share, user lookup), so this reveals no one new.
+    /// A disabled user keeps theirs on old assignments and comments.
+    /// </summary>
+    public async Task<(byte[] Content, string ContentType, int Version)> GetAvatarAsync(Guid userId, CancellationToken ct)
+    {
+        var found = await db.UserAvatars.AsNoTracking().Where(a => a.UserId == userId)
+            .Join(db.Users, a => a.UserId, u => u.Id, (a, u) => new { a.Content, a.ContentType, u.AvatarVersion })
+            .SingleOrDefaultAsync(ct);
+        return found is null
+            ? throw new NotFoundException("AVATAR_NOT_FOUND", "This person has no profile picture.")
+            : (found.Content, found.ContentType, found.AvatarVersion);
+    }
+
+    public static ValidationException AvatarInvalid(string message) =>
+        new("AVATAR_INVALID", message, new Dictionary<string, string[]> { ["avatar"] = [message] });
+
     private async Task<User> CallerAsync(CancellationToken ct)
     {
         var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");

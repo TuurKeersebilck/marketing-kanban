@@ -83,7 +83,7 @@ describe("BoardView: managing columns from the board (#91)", () => {
     document.body.innerHTML = "";
     localStorage.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels" } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
   });

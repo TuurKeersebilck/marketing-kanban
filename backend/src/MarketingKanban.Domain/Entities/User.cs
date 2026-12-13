@@ -16,4 +16,14 @@ public class User : IdentityUser<Guid>
     public bool IsDisabled { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Whether a profile picture is set (#139); the bytes live in <see cref="UserAvatar"/>, never loaded with the user.</summary>
+    public bool HasAvatar { get; set; }
+
+    /// <summary>Goes up on every change and removal, never back: the picture's URL carries it, so caches never show an old one.</summary>
+    public int AvatarVersion { get; set; }
+
+    /// <summary>Relative; null without a picture, so the app shows initials.</summary>
+    public static string? AvatarUrlOf(Guid userId, bool hasAvatar, int version) =>
+        hasAvatar ? $"/api/users/{userId}/avatar?v={version}" : null;
 }

@@ -160,7 +160,7 @@ public sealed class RecurringTaskService(
 
     private static RecurringTaskDto ToDto(RecurringTask t) => new(
         t.Id, t.Title, t.Description, t.ColumnId, t.Priority,
-        t.Assignees.Select(a => new UserRefDto(a.UserId, a.User.DisplayName)).OrderBy(a => a.DisplayName).ToList(),
+        t.Assignees.Select(a => new UserRefDto(a.UserId, a.User.DisplayName, User.AvatarUrlOf(a.UserId, a.User.HasAvatar, a.User.AvatarVersion))).OrderBy(a => a.DisplayName).ToList(),
         t.Labels.Select(l => l.LabelId).ToList(),
         t.Frequency, t.Interval, Recurrence.Days(t.Weekdays), t.MonthDay, t.StartDate, t.EndDate, t.NextRunDate, t.IsPaused);
 

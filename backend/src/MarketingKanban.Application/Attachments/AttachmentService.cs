@@ -159,7 +159,7 @@ public sealed class AttachmentService(
 
     private static IQueryable<AttachmentDto> Project(IQueryable<Attachment> attachments) =>
         attachments.Select(a => new AttachmentDto(a.Id, a.TicketId, a.FileName, a.ContentType, a.Size, a.IsInline,
-            new UserRefDto(a.UploadedById, a.UploadedBy.DisplayName), a.CreatedAt, Attachment.UrlOf(a.BoardId, a.Id)));
+            new UserRefDto(a.UploadedById, a.UploadedBy.DisplayName, User.AvatarUrlOf(a.UploadedById, a.UploadedBy.HasAvatar, a.UploadedBy.AvatarVersion)), a.CreatedAt, Attachment.UrlOf(a.BoardId, a.Id)));
 
     /// <summary>
     /// The name only (a browser may send a path), without control characters, at most 255 characters with

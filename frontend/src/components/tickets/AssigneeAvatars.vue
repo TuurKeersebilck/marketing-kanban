@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { initials } from "@/lib/initials";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import type { Assignee } from "@/services/tickets";
 
 const props = withDefaults(defineProps<{ assignees: Assignee[]; max?: number; /** What a screen reader hears before the names. */ srPrefix?: string }>(), {
@@ -17,15 +17,14 @@ const label = computed(() =>
 
 <template>
   <span v-if="assignees.length" class="flex -space-x-1.5" :title="label" data-testid="assignee-avatars">
-    <span
+    <UserAvatar
       v-for="a in shown"
       :key="a.id"
-      :class="[
-        'flex size-6 items-center justify-center rounded-full border-2 border-card bg-primary/15 text-[10px] font-semibold text-foreground',
-        a.isDisabled && 'opacity-50 line-through',
-      ]"
+      :name="a.displayName"
+      :url="a.avatarUrl"
+      :class="['border-2 border-card bg-card', a.isDisabled && 'opacity-50 line-through']"
       aria-hidden="true"
-    >{{ initials(a.displayName) }}</span>
+    />
     <span
       v-if="hidden > 0"
       class="flex size-6 items-center justify-center rounded-full border-2 border-card bg-muted text-[10px] font-semibold"
