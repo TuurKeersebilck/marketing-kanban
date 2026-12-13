@@ -27,10 +27,9 @@ function column() {
   return list;
 }
 
-function dragOver(el: EventTarget, clientX: number, clientY: number) {
-  const event = new MouseEvent("dragover", { bubbles: true, cancelable: true, clientX, clientY });
-  el.dispatchEvent(event);
-  return event;
+/** The pointer moving during a drag (SortableJS's pointer mode: no native dragover). */
+function moveOver(el: EventTarget, clientX: number, clientY: number) {
+  el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
 }
 
 describe("useColumnDropZones (#117)", () => {
@@ -50,16 +49,35 @@ describe("useColumnDropZones (#117)", () => {
   afterEach(() => wrapper.unmount());
 
   it("over the header: hands the list a dragover just above its first card, moved inside it sideways", () => {
-    const event = dragOver(document.getElementById("header")!, 20, 70);
-    expect(seen).toHaveLength(1); // only ours: the original event never reaches the list
+    moveOver(document.getElementById("header")!, 20, 70);
+    expect(seen).toHaveLength(1);
     expect(seen[0]!.target).toBe(list);
     expect([seen[0]!.clientX, seen[0]!.clientY]).toEqual([101, 49]);
-    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("hands that dragover to the list's SortableJS instance, which doesn't listen for it in pointer mode", () => {
+    const sortable = { handleEvent: vi.fn() };
+    Object.assign(list, { Sortable1765000000000: sortable });
+    moveOver(document.getElementById("header")!, 20, 70);
+    moveOver(document.getElementById("header")!, 20, 70);
+    expect(sortable.handleEvent).toHaveBeenCalledTimes(2); // added once, not once per move
+    expect(sortable.handleEvent.mock.calls[0]![0].type).toBe("dragover");
+  });
+
+  it("hands it to a new SortableJS instance on the same list, not to the one it replaced", () => {
+    const old = { handleEvent: vi.fn() };
+    Object.assign(list, { Sortable1765000000000: old });
+    moveOver(document.getElementById("header")!, 20, 70);
+    const fresh = { handleEvent: vi.fn() };
+    Object.assign(list, { Sortable1765000000000: fresh });
+    moveOver(document.getElementById("header")!, 20, 70);
+    expect(old.handleEvent).toHaveBeenCalledTimes(1);
+    expect(fresh.handleEvent).toHaveBeenCalledTimes(1);
   });
 
   it("over Add ticket: just below the last card, even when the list has scrolled past that point", () => {
     // y 190 is inside the list's full box (50..250) but below the part the scroll box shows.
-    dragOver(document.getElementById("add")!, 500, 190);
+    moveOver(document.getElementById("add")!, 500, 190);
     expect(seen[0]!.target).toBe(list);
     expect([seen[0]!.clientX, seen[0]!.clientY]).toEqual([299, 251]);
   });
@@ -67,23 +85,22 @@ describe("useColumnDropZones (#117)", () => {
   it("beside a visible card: targets that card at the same height, so the card lands next to it", () => {
     const card = document.getElementById("card1")!;
     vi.mocked(document.elementFromPoint).mockReturnValue(card);
-    dragOver(document.querySelector("section")!, 95, 120);
+    moveOver(document.querySelector("section")!, 95, 120);
     expect(seen[0]!.target).toBe(card);
     expect([seen[0]!.clientX, seen[0]!.clientY]).toEqual([101, 120]);
   });
 
-  it("leaves a dragover over the list itself to SortableJS", () => {
-    dragOver(document.getElementById("card2")!, 150, 170);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.clientX).toBe(150);
+  it("leaves a move over the list itself to SortableJS", () => {
+    moveOver(document.getElementById("card2")!, 150, 170);
+    expect(seen).toHaveLength(0);
   });
 
   it("does nothing outside a column, over a column whose list takes no moves, or when no card is dragged", () => {
-    expect(dragOver(document.getElementById("outside")!, 0, 0).defaultPrevented).toBe(false);
-    expect(dragOver(document.getElementById("readonly-header")!, 0, 0).defaultPrevented).toBe(false);
-    expect(dragOver(document, 0, 0).defaultPrevented).toBe(false); // not an element: no error
+    moveOver(document.getElementById("outside")!, 0, 0);
+    moveOver(document.getElementById("readonly-header")!, 0, 0);
+    moveOver(document, 0, 0); // not an element: no error
     dragging.value = false;
-    dragOver(document.getElementById("header")!, 20, 70);
+    moveOver(document.getElementById("header")!, 20, 70);
     expect(seen).toHaveLength(0);
   });
 });
