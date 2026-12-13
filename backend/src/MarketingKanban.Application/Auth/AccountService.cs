@@ -14,7 +14,8 @@ public sealed class AccountService(
     IAppDbContext db,
     IPasswordHasher<User> hasher,
     LoginThrottle throttle,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    Realtime.IBoardEvents events)
 {
     public const int MaxDisplayNameLength = 100;
 
@@ -60,6 +61,7 @@ public sealed class AccountService(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         throttle.Reset(key);
+        await events.SessionsEndedAsync(user.Id, CancellationToken.None);
     }
 
     private async Task<User> CallerAsync(CancellationToken ct)

@@ -44,6 +44,8 @@ try
     // Live board updates (#35): enums as names, like the REST API.
     builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddSingleton<MarketingKanban.Api.Realtime.BoardConnections>();
+    builder.Services.AddSingleton<MarketingKanban.Api.Realtime.LiveSessions>();
+    builder.Services.AddHostedService<MarketingKanban.Api.Realtime.LiveSessionSweepWorker>();
     builder.Services.AddSingleton<MarketingKanban.Application.Realtime.IBoardEvents, MarketingKanban.Api.Realtime.BoardEvents>();
     builder.Services.AddSingleton<MarketingKanban.Application.Realtime.IInboxEvents, MarketingKanban.Api.Realtime.InboxEvents>();
 

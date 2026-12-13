@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics;
 using MarketingKanban.Api.Authorization;
 using MarketingKanban.Application.Auth;
 using Microsoft.AspNetCore.Authentication;
@@ -54,13 +55,24 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
         return NoContent();
     }
 
-    /// <summary>Always 202, whether or not the email has an account.</summary>
+    /// <summary>
+    /// A known email does more work (a token, a mail in the outbox) than an unknown one. Every answer waits until
+    /// this long after the request came in, so the time taken doesn't tell either. Best effort: work that takes
+    /// longer (a database under heavy load) still shows, and the per-IP rate limit keeps measuring it slow.
+    /// </summary>
+    public static readonly TimeSpan ForgotPasswordMinimumTime = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>Always 202, whether or not the email has an account, and never sooner than <see cref="ForgotPasswordMinimumTime"/>.</summary>
     [HttpPost("forgot-password")]
     [AllowAnonymous]
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct)
     {
+        var started = Stopwatch.GetTimestamp();
         await resets.RequestAsync(request.Email!, ct);
+        var left = ForgotPasswordMinimumTime - Stopwatch.GetElapsedTime(started);
+        if (left > TimeSpan.Zero)
+            await Task.Delay(left, ct);
         return Accepted();
     }
 

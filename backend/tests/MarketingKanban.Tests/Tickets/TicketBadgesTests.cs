@@ -24,6 +24,7 @@ public class TicketBadgesTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         public Task TicketDeletedAsync(Guid boardId, Guid ticketId, Guid deletedBy, CancellationToken ct = default) => Send();
         public Task BoardChangedAsync(Guid boardId, CancellationToken ct = default) => Send();
         public Task AccessChangedAsync(Guid userId, CancellationToken ct = default) => Send();
+        public Task SessionsEndedAsync(Guid userId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private readonly FlakyEvents _events = new();

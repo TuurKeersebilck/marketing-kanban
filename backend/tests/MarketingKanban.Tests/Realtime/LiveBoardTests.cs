@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -33,7 +34,7 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     private static async Task<JsonElement> Json(HttpResponseMessage r) =>
         JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
 
-    private sealed record Listener(HubConnection Connection, Channel<(string Event, JsonElement Payload)> Heard)
+    private sealed record Listener(HubConnection Connection, Channel<(string Event, JsonElement Payload)> Heard, Task Closed)
     {
         public async Task<(string Event, JsonElement Payload)> NextAsync()
         {
@@ -57,7 +58,7 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         }
     }
 
-    private async Task<Listener> ConnectAsync(User? user, string? origin = null)
+    private async Task<Listener> ConnectAsync(User? user, string? origin = null, Guid? session = null)
     {
         Api.CreateClient(); // starts the test server
         var connection = new HubConnectionBuilder()
@@ -68,6 +69,8 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
                 o.Headers["X-Requested-With"] = "test";
                 if (user is not null)
                     o.Headers[TestAuthentication.Header] = user.Id.ToString();
+                if (session is not null)
+                    o.Headers[TestAuthentication.SessionHeader] = session.Value.ToString();
                 if (origin is not null)
                     o.Headers["Origin"] = origin;
             })
@@ -76,9 +79,11 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var heard = Channel.CreateUnbounded<(string, JsonElement)>();
         foreach (var name in new[] { "ticketChanged", "ticketDeleted", "boardChanged", "boardAccessLost" })
             connection.On<JsonElement>(name, payload => heard.Writer.TryWrite((name, payload)));
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.Closed += _ => { closed.TrySetResult(); return Task.CompletedTask; };
         _open.Add(connection);
         await connection.StartAsync();
-        return new Listener(connection, heard);
+        return new Listener(connection, heard, closed.Task);
     }
 
     private User _admin = null!, _ann = null!, _bob = null!;
@@ -258,6 +263,96 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         await ann.Connection.InvokeAsync("LeaveBoard", _board.Id);
         await CreateAsync("Nobody listening");
         Assert.True(await ann.QuietAsync());
+    }
+
+    /// <summary>A signed-in session of this user, as logging in would start it.</summary>
+    private async Task<Guid> SessionAsync(User user, DateTimeOffset? lastSeen = null)
+    {
+        var db = NewContext();
+        var at = lastSeen ?? DateTimeOffset.UtcNow;
+        var session = new UserSession { Id = Guid.NewGuid(), UserId = user.Id, CreatedAt = at, LastSeenAt = at };
+        db.UserSessions.Add(session);
+        await db.SaveChangesAsync();
+        return session.Id;
+    }
+
+    private HttpClient As(User user, Guid session)
+    {
+        var client = As(user);
+        client.DefaultRequestHeaders.Add(TestAuthentication.SessionHeader, session.ToString());
+        return client;
+    }
+
+    private static async Task<bool> ClosesAsync(Listener listener)
+    {
+        try
+        {
+            await listener.Closed.WaitAsync(TimeSpan.FromSeconds(10));
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task Logging_out_closes_the_live_connections_of_that_session_only()
+    {
+        await SetUpAsync();
+        var laptop = await SessionAsync(_ann);
+        var phone = await SessionAsync(_ann);
+        var onLaptop = await ConnectAsync(_ann, session: laptop);
+        var onPhone = await ConnectAsync(_ann, session: phone);
+        Assert.True(await onLaptop.Connection.InvokeAsync<bool>("JoinBoard", _board.Id));
+        Assert.True(await onPhone.Connection.InvokeAsync<bool>("JoinBoard", _board.Id));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_ann, laptop).PostAsync("/api/auth/logout", null)).StatusCode);
+
+        Assert.True(await ClosesAsync(onLaptop));
+        await CreateAsync("Still live on the phone");
+        Assert.Equal("ticketChanged", (await onPhone.NextAsync()).Event);
+        Assert.Equal(HubConnectionState.Connected, onPhone.Connection.State);
+    }
+
+    [Fact]
+    public async Task A_new_password_closes_the_other_sessions_and_disabling_closes_all()
+    {
+        await SetUpAsync();
+        var here = await SessionAsync(_ann);
+        var elsewhere = await SessionAsync(_ann);
+        var liveHere = await ConnectAsync(_ann, session: here);
+        var liveElsewhere = await ConnectAsync(_ann, session: elsewhere);
+        Assert.True(await liveHere.Connection.InvokeAsync<bool>("JoinBoard", _board.Id));
+        Assert.True(await liveElsewhere.Connection.InvokeAsync<bool>("JoinBoard", _board.Id));
+
+        var change = await As(_ann, here).PostAsJsonAsync("/api/auth/change-password",
+            new { currentPassword = TestUsers.Password, newPassword = "a brand new password" });
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+        Assert.True(await ClosesAsync(liveElsewhere));
+        Assert.Equal(HubConnectionState.Connected, liveHere.Connection.State);
+
+        await As(_admin).PostAsync($"/api/users/{_ann.Id}/disable", null);
+        Assert.True(await ClosesAsync(liveHere));
+    }
+
+    [Fact]
+    public async Task The_sweep_closes_connections_whose_session_expired()
+    {
+        await SetUpAsync();
+        var fresh = await ConnectAsync(_ann, session: await SessionAsync(_ann));
+        var stale = await ConnectAsync(_bob, session: await SessionAsync(_bob,
+            DateTimeOffset.UtcNow - MarketingKanban.Application.Auth.AuthService.SessionIdleLifetime - TimeSpan.FromMinutes(1)));
+        // A call is handled only once the server has registered the connection: start can return before that.
+        await fresh.Connection.InvokeAsync<bool>("JoinBoard", _board.Id);
+        await stale.Connection.InvokeAsync<bool>("JoinBoard", _board.Id);
+
+        var closed = await Api.Services.GetRequiredService<MarketingKanban.Api.Realtime.LiveSessions>()
+            .CloseEndedAsync(null, CancellationToken.None);
+
+        Assert.Equal(1, closed);
+        Assert.True(await ClosesAsync(stale));
+        Assert.Equal(HubConnectionState.Connected, fresh.Connection.State);
     }
 
     /// <summary>Connections first: the test server goes with the base.</summary>

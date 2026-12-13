@@ -37,6 +37,10 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
     public async Task<UserDto> ChangeRoleAsync(Guid userId, WorkspaceRole role, CancellationToken ct)
     {
         await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
+        // The JSON enum converter also accepts numbers, so {"role": 99} would bind.
+        if (!Enum.IsDefined(role))
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]> { ["role"] = ["Choose Admin or Member."] });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct) ?? throw UserNotFound();
 
@@ -75,6 +79,8 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
+        if (disabled)
+            await events.SessionsEndedAsync(userId, CancellationToken.None);
         return await GetAsync(userId, ct);
     }
 

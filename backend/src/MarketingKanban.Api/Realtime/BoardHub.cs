@@ -1,3 +1,4 @@
+using MarketingKanban.Api.Authorization;
 using MarketingKanban.Application.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -18,7 +19,7 @@ public sealed class BoardHub(BoardViewCheck check, BoardConnections connections)
 
     public override Task OnConnectedAsync()
     {
-        connections.Connected(Context.ConnectionId, UserId);
+        connections.Connected(Context, UserId, Context.User is { } user ? AuthCookie.SessionId(user) : null);
         return base.OnConnectedAsync();
     }
 

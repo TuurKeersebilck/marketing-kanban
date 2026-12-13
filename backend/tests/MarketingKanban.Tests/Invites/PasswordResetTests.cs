@@ -47,6 +47,32 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
         Assert.Equal("RESET_TOKEN_INVALID", await Code(await Reset(token, "yet another password")));
     }
 
+    [Fact]
+    public async Task A_reset_lifts_the_block_from_failed_logins()
+    {
+        await TestUsers.AddAsync(Db, "member@example.test");
+        for (var i = 0; i < LoginThrottle.MaxFailures; i++)
+            await Login("not the password");
+        Assert.Equal("TOO_MANY_ATTEMPTS", await Code(await Login(TestUsers.Password)));
+
+        await Forgot("member@example.test");
+        Assert.Equal(HttpStatusCode.NoContent, (await Reset(await TokenFromMailAsync("member@example.test", "reset-password"))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await Login(NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Known_and_unknown_emails_take_at_least_the_same_time()
+    {
+        await TestUsers.AddAsync(Db, "member@example.test");
+        foreach (var email in new[] { "nobody@example.test", "member@example.test" })
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            Assert.Equal(HttpStatusCode.Accepted, (await Forgot(email)).StatusCode);
+            Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(started) >= MarketingKanban.Api.Controllers.AuthController.ForgotPasswordMinimumTime);
+        }
+    }
+
     [Theory]
     [InlineData("nobody@example.test")]
     [InlineData("disabled@example.test")]

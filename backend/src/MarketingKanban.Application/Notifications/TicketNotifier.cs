@@ -5,6 +5,7 @@ using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Realtime;
 using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace MarketingKanban.Application.Notifications;
@@ -50,7 +51,9 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
         var actorId = currentUser.UserId!.Value;
         // Only people who can see the board now (enabled members, Workspace Admins): a watcher who left it
         // gets nothing, so nothing from that time shows up if they come back.
-        var boardId = await db.Tickets.Where(t => t.Id == ticketId).Select(t => t.BoardId).SingleAsync(ct);
+        // Deleted since the caller checked it (someone else, at the same moment): the 404 the caller would give.
+        var boardId = await db.Tickets.Where(t => t.Id == ticketId).Select(t => (Guid?)t.BoardId).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("TICKET_NOT_FOUND", "Ticket not found.");
         var canSee = Assignees.Assignable(db, boardId);
         var recipients = await candidates.Where(u => u.Id != actorId && canSee.Any(s => s.Id == u.Id))
             .Select(u => u.Id).ToListAsync(ct);
