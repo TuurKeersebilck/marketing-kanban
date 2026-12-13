@@ -181,6 +181,7 @@ public sealed class AttachmentService(
     }
 
     private static NotFoundException NotFound() => new("ATTACHMENT_NOT_FOUND", "File not found.");
+
     /// <summary>
     /// Image types are served inline, so the browser's word for them isn't taken: the file's first bytes decide.
     /// Not an image after all: refused for the description, kept as a plain download otherwise.

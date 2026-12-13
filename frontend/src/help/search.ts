@@ -79,10 +79,13 @@ const STOP = new Set(
     "would you your").split(" "),
 );
 
-/** A crude English stemmer: enough to make archive, archived, archiving and archives one word. */
-/** dragg(ing) → drag, stopp(ed) → stop; ll, ss and zz stay (fill, pass), and so do short words (add). */
-const undouble = (w: string) => (w.length > 3 && /([^aeiouylsz])\1$/.test(w) ? w.slice(0, -1) : w);
+/**
+ * dragg(ing) → drag, stopp(ed) → stop: only letters English doubles before -ing/-ed (b d g m n p r t).
+ * Others belong to the word itself and stay (fill, pass, staff, buzz), and so do short words (add).
+ */
+const undouble = (w: string) => (w.length > 3 && /([bdgmnprt])\1$/.test(w) ? w.slice(0, -1) : w);
 
+/** A crude English stemmer: enough to make archive, archived, archiving and archives one word. */
 export function stem(word: string): string {
   let w = word.toLowerCase().replace(/'s?$/, "");
   if (w.length > 4 && w.endsWith("ies")) w = w.slice(0, -3) + "y";

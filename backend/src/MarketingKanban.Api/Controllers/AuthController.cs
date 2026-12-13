@@ -57,7 +57,8 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
 
     /// <summary>
     /// A known email does more work (a token, a mail in the outbox) than an unknown one. Every answer waits until
-    /// this long after the request came in, so the time taken doesn't tell either.
+    /// this long after the request came in, so the time taken doesn't tell either. Best effort: work that takes
+    /// longer (a database under heavy load) still shows, and the per-IP rate limit keeps measuring it slow.
     /// </summary>
     public static readonly TimeSpan ForgotPasswordMinimumTime = TimeSpan.FromMilliseconds(600);
 

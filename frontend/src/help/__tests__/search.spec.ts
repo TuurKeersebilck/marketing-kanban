@@ -44,6 +44,7 @@ describe("help search (#125): reading a page", () => {
       ["drag", "dragging", "dragged", "drags"],
       ["stop", "stopped", "stopping"],
       ["fill", "filled", "filling"],
+      ["staff", "staffed", "staffing"],
       ["add", "added", "adding"],
     ]) {
       expect(new Set(forms.map(stem)).size, forms.join()).toBe(1);
