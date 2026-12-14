@@ -21,6 +21,8 @@ defineProps<{
   timeZone?: string;
   /** Grouped by assignee: mark tickets that also show in other lanes. */
   byAssignee?: boolean;
+  /** The column's add button shows the empty state (ColumnAddTicket `empty`): no dashed slot of its own. */
+  noEmptySlot?: boolean;
   /** Quick actions on each card (#145), and the tickets with one running. */
   actions?: TicketAction[];
   busy?: ReadonlySet<string>;
@@ -41,12 +43,16 @@ const emit = defineEmits<{
     v-bind="pointerDrag"
     tag="ol"
     group="tickets"
-    class="flex min-h-10 flex-col"
+    :class="[
+      'flex min-h-10 flex-col rounded-xl',
+      !byAssignee && noEmptySlot && '[&:not(:has(>li))]:min-h-0',
+      !byAssignee && !noEmptySlot && '[&:not(:has(>li))]:min-h-16 [&:not(:has(>li))]:border-2 [&:not(:has(>li))]:border-dashed [&:not(:has(>li))]:border-foreground/[0.07] dark:[&:not(:has(>li))]:border-white/[0.06]',
+    ]"
     :data-column-id="columnId"
     :data-lane-id="laneId"
     :disabled="!canMove"
     :animation="150"
-    ghost-class="opacity-40"
+    ghost-class="ticket-drop-slot"
     filter="[data-testid=card-assignees], [data-testid=card-actions], .quick-busy"
     :prevent-on-filter="false"
     :delay="150"
@@ -56,6 +62,7 @@ const emit = defineEmits<{
     @start="emit('start')"
     @end="(e: SortableEvent) => emit('end', e)"
   >
+    <!-- An empty column shows a dashed slot: the drop target, sized like a short card (not in assignee lanes, where most cells are empty). -->
     <!-- Spacing as padding, not a gap: a card between two others must not have a dead strip around it. -->
     <!-- A card with a quick action running (#145) doesn't drag: its move would race that action. -->
     <li
@@ -81,3 +88,25 @@ const emit = defineEmits<{
     </li>
   </VueDraggable>
 </template>
+
+<style scoped>
+/* Where a dragged card will land: a dashed slot the card's size, instead of a faded copy of it.
+   SortableJS puts this class on the card's own <li> while its copy follows the pointer. */
+.ticket-drop-slot {
+  position: relative;
+}
+.ticket-drop-slot > * {
+  visibility: hidden;
+}
+.ticket-drop-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0.5rem;
+  border-radius: 0.75rem;
+  border: 2px dashed color-mix(in oklab, var(--color-foreground) 16%, transparent);
+  background: color-mix(in oklab, var(--color-foreground) 3%, transparent);
+}
+.ticket-drop-slot:last-child::after {
+  bottom: 0;
+}
+</style>

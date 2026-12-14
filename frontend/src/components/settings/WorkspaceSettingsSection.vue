@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { Building2, Loader2, Trash2, Upload } from "@lucide/vue";
+import { Loader2, Trash2, Upload } from "@lucide/vue";
+import SettingsSection from "./SettingsSection.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import WorkspaceLogo from "@/components/layout/WorkspaceLogo.vue";
@@ -112,14 +113,11 @@ async function onRemoveLogo() {
 </script>
 
 <template>
-  <section class="rounded-xl border bg-card p-5" data-testid="workspace-settings">
-    <div class="mb-5 flex items-start gap-3">
-      <div class="rounded-md bg-muted p-2"><Building2 class="size-4" /></div>
-      <div>
-        <h2 class="font-medium">Workspace</h2>
-        <p class="text-sm text-muted-foreground">Shown in the sidebar, on the sign-in page and in every email.</p>
-      </div>
-    </div>
+  <SettingsSection
+    title="Workspace"
+    description="Shown in the sidebar, on the sign-in page and in every email."
+    data-testid="workspace-settings"
+  >
 
     <LoadingState v-if="loading && !settings" :rows="3" label="Loading workspace settings" />
     <ErrorState v-else-if="loadError && !settings" :message="loadError.message" @retry="load" />
@@ -132,7 +130,7 @@ async function onRemoveLogo() {
             id="workspace-name"
             v-model="name"
             maxlength="100"
-            class="sm:w-72"
+            class="sm:w-80"
             :aria-invalid="!!nameError"
             data-testid="workspace-name-input"
             @blur="saveName"
@@ -157,7 +155,7 @@ async function onRemoveLogo() {
       <div class="flex flex-col gap-1.5">
         <span class="text-sm font-medium">Logo</span>
         <div class="flex flex-wrap items-center gap-3">
-          <WorkspaceLogo :name="settings.name" :logo-url="settings.logoUrl" class="size-12!" />
+          <WorkspaceLogo :name="settings.name" :logo-url="settings.logoUrl" class="size-14 rounded-xl text-base" />
           <input
             ref="fileInput"
             type="file"
@@ -185,5 +183,5 @@ async function onRemoveLogo() {
         <p class="text-xs text-muted-foreground">PNG, JPEG or WebP, at most 2 MB. A square image looks best.</p>
       </div>
     </div>
-  </section>
+  </SettingsSection>
 </template>

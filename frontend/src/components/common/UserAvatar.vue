@@ -3,6 +3,7 @@ import type { HTMLAttributes } from "vue";
 import { cn } from "cn";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { initials } from "@/lib/initials";
+import { swatchClass } from "@/lib/swatch";
 
 /**
  * A person's profile picture (#139), or their initials while it loads, when it fails and when they have none.
@@ -14,6 +15,6 @@ const props = defineProps<{ name: string; url?: string | null; class?: HTMLAttri
 <template>
   <Avatar :class="cn('size-6 text-[10px]', props.class)" data-testid="user-avatar">
     <AvatarImage v-if="url" :src="url" alt="" class="object-cover" data-testid="user-avatar-image" />
-    <AvatarFallback class="bg-primary/15 font-semibold text-foreground">{{ initials(name) }}</AvatarFallback>
+    <AvatarFallback :class="cn('font-semibold', swatchClass(name))">{{ initials(name) }}</AvatarFallback>
   </Avatar>
 </template>

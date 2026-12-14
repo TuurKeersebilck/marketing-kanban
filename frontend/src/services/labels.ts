@@ -38,20 +38,23 @@ export const labelService = {
   },
 };
 
-/** Chip classes per colour, light and dark. Literal strings so Tailwind generates them. */
+/**
+ * Chip classes per colour, light and dark: a soft tint with readable text, so a row of labels stays calm
+ * next to the ticket title. Literal strings so Tailwind generates them.
+ */
 export const LABEL_CHIP_CLASSES: Record<LabelColor, string> = {
-  Gray: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
-  Red: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
-  Orange: "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200",
-  Amber: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-  Green: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200",
-  Teal: "bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200",
-  Blue: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
-  Indigo: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200",
-  Purple: "bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200",
-  Pink: "bg-pink-100 text-pink-800 dark:bg-pink-950 dark:text-pink-200",
+  Gray: "bg-zinc-500/10 text-zinc-700 dark:bg-zinc-400/15 dark:text-zinc-300",
+  Red: "bg-red-500/10 text-red-800 dark:bg-red-400/15 dark:text-red-200",
+  Orange: "bg-orange-500/12 text-orange-800 dark:bg-orange-400/15 dark:text-orange-200",
+  Amber: "bg-amber-400/18 text-amber-800 dark:bg-amber-400/15 dark:text-amber-200",
+  Green: "bg-green-500/12 text-green-800 dark:bg-green-400/15 dark:text-green-200",
+  Teal: "bg-teal-500/12 text-teal-800 dark:bg-teal-400/15 dark:text-teal-200",
+  Blue: "bg-blue-500/10 text-blue-800 dark:bg-blue-400/15 dark:text-blue-200",
+  Indigo: "bg-indigo-500/10 text-indigo-800 dark:bg-indigo-400/15 dark:text-indigo-200",
+  Purple: "bg-purple-500/10 text-purple-800 dark:bg-purple-400/15 dark:text-purple-200",
+  Pink: "bg-pink-500/10 text-pink-800 dark:bg-pink-400/15 dark:text-pink-200",
 };
-/** The swatch dot in the colour picker. */
+/** The swatch dot: in the colour picker, the filter menu and on each chip. */
 export const LABEL_SWATCH_CLASSES: Record<LabelColor, string> = {
   Gray: "bg-zinc-400", Red: "bg-red-500", Orange: "bg-orange-500", Amber: "bg-amber-400", Green: "bg-green-500",
   Teal: "bg-teal-500", Blue: "bg-blue-500", Indigo: "bg-indigo-500", Purple: "bg-purple-500", Pink: "bg-pink-500",

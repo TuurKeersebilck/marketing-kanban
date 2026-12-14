@@ -135,7 +135,7 @@ const editor = useEditor({
     }),
   ],
   editorProps: {
-    attributes: { class: "rich-text min-h-16 px-3 py-2 outline-none", "data-testid": props.testid },
+    attributes: { class: "rich-text min-h-14 px-3 pt-2.5 pb-1 outline-none", "data-testid": props.testid },
     handleKeyDown: (_view, event) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
         emit("submit");
@@ -204,11 +204,14 @@ const actions: Action[] = [
 </script>
 
 <template>
-  <div ref="root" class="relative rounded-md border focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+  <div
+    ref="root"
+    class="relative rounded-xl border border-input bg-card shadow-card transition-[border-color,box-shadow] focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/20"
+  >
     <EditorContent :editor="editor" />
     <ul
       v-if="listShown"
-      class="absolute z-50 w-56 overflow-hidden rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+      class="absolute z-50 w-56 overflow-hidden rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lift"
       :style="{ left: `${suggest.left}px`, top: `${suggest.top}px` }"
       role="listbox"
       aria-label="Mention someone"
@@ -228,22 +231,22 @@ const actions: Action[] = [
         {{ user.displayName }}
       </li>
     </ul>
-    <form v-if="linkOpen" class="flex items-center gap-2 border-t p-2" @submit.prevent="applyLink">
+    <form v-if="linkOpen" class="mx-2 flex items-center gap-2 border-t py-2" @submit.prevent="applyLink">
       <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.esc.prevent.stop="linkOpen = false" />
       <Button type="submit" size="sm">Apply</Button>
       <Button v-if="editor?.isActive('link')" type="button" variant="ghost" size="icon" class="size-8" aria-label="Remove link" @click="removeLink">
         <Unlink class="size-4" />
       </Button>
     </form>
-    <div v-if="editor" class="flex flex-wrap items-center gap-0.5 border-t p-1" role="toolbar" aria-label="Formatting">
+    <div v-if="editor" class="flex flex-wrap items-center gap-0.5 px-1.5 pt-0.5 pb-1.5" role="toolbar" aria-label="Formatting">
       <Button
         v-for="a in actions"
         :key="a.label"
         type="button"
         variant="ghost"
         size="icon"
-        class="size-7"
-        :class="{ 'bg-accent text-accent-foreground': a.active() }"
+        class="size-8 text-muted-foreground hover:text-foreground"
+        :class="{ 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight': a.active() }"
         :aria-label="a.label"
         :aria-pressed="a.active()"
         :title="a.label"

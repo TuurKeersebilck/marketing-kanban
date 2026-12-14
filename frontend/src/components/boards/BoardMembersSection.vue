@@ -4,6 +4,8 @@ import { UserMinus, UserPlus } from "@lucide/vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import AddBoardMemberDialog from "@/components/boards/AddBoardMemberDialog.vue";
+import UserAvatar from "@/components/common/UserAvatar.vue";
+import SettingsSection from "@/components/settings/SettingsSection.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -118,26 +120,27 @@ function onAdded(result: InviteResult) {
 </script>
 
 <template>
-  <section class="rounded-xl border bg-card p-5" data-testid="board-members">
-    <div class="mb-4 flex items-center justify-between gap-4">
-      <div>
-        <h2 class="font-medium">Members</h2>
-        <p class="text-sm text-muted-foreground">Workspace Admins can open and manage every board without being listed.</p>
-      </div>
-      <Button size="sm" class="shrink-0" data-testid="add-member" @click="addOpen = true">
+  <SettingsSection
+    title="Members"
+    description="Workspace Admins can open and manage every board without being listed."
+    flush
+    data-testid="board-members"
+  >
+    <template #aside>
+      <Button size="sm" class="mt-4" data-testid="add-member" @click="addOpen = true">
         <UserPlus class="size-4" /> Add
       </Button>
-    </div>
+    </template>
 
-    <LoadingState v-if="loading && !loaded" :rows="3" label="Loading members" />
-    <ErrorState v-else-if="error && !loaded" :message="error.message" @retry="load" />
-    <p v-else-if="members.length === 0" class="text-sm text-muted-foreground">Nobody is on this board yet.</p>
+    <LoadingState v-if="loading && !loaded" :rows="3" label="Loading members" class="p-5" />
+    <ErrorState v-else-if="error && !loaded" :message="error.message" class="p-5" @retry="load" />
+    <p v-else-if="members.length === 0" class="px-5 py-6 text-sm text-muted-foreground">Nobody is on this board yet.</p>
     <Table v-else>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Person</TableHead>
-          <TableHead class="w-40">Role</TableHead>
-          <TableHead class="w-12"><span class="sr-only">Actions</span></TableHead>
+      <TableHeader class="bg-muted/40">
+        <TableRow class="hover:bg-transparent">
+          <TableHead class="pl-4 sm:pl-5">Person</TableHead>
+          <TableHead class="w-28 sm:w-40">Role</TableHead>
+          <TableHead class="w-12 pr-3 sm:w-14 sm:pr-4"><span class="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -147,13 +150,18 @@ function onAdded(result: InviteResult) {
           :class="member.isDisabled ? 'text-muted-foreground' : ''"
           :data-testid="`member-row-${member.email}`"
         >
-          <TableCell class="max-w-0 min-w-40">
-            <div class="flex items-center gap-2">
-              <span class="truncate font-medium">{{ member.displayName }}</span>
-              <Badge v-if="isSelf(member)" variant="secondary">You</Badge>
-              <Badge v-if="member.isDisabled" variant="outline">Disabled</Badge>
+          <TableCell class="max-w-0 min-w-36 pl-4 sm:min-w-44 sm:pl-5">
+            <div class="flex items-center gap-3">
+              <UserAvatar :name="member.displayName" :url="member.avatarUrl" class="size-8 text-[11px]" :class="member.isDisabled ? 'opacity-50 grayscale' : ''" />
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="truncate font-medium" :class="member.isDisabled ? '' : 'text-foreground'">{{ member.displayName }}</span>
+                  <Badge v-if="isSelf(member)" class="border-transparent bg-highlight px-1.5 py-0 text-[11px] font-semibold text-highlight-foreground">You</Badge>
+                  <Badge v-if="member.isDisabled" variant="outline" class="py-0 text-[11px] text-muted-foreground">Disabled</Badge>
+                </div>
+                <div class="truncate text-xs text-muted-foreground">{{ member.email }}</div>
+              </div>
             </div>
-            <div class="truncate text-xs text-muted-foreground">{{ member.email }}</div>
           </TableCell>
           <TableCell>
             <Select
@@ -161,7 +169,7 @@ function onAdded(result: InviteResult) {
               :disabled="busyId === member.userId"
               @update:model-value="(v) => onRoleChange(member, v)"
             >
-              <SelectTrigger size="sm" class="w-32" :aria-label="`Board role of ${member.displayName}`" data-testid="member-role">
+              <SelectTrigger size="sm" class="w-[6.5rem] sm:w-32" :aria-label="`Board role of ${member.displayName}`" data-testid="member-role">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -170,7 +178,7 @@ function onAdded(result: InviteResult) {
               </SelectContent>
             </Select>
           </TableCell>
-          <TableCell class="text-right">
+          <TableCell class="pr-3 text-right sm:pr-4">
             <Button
               variant="ghost"
               size="icon"
@@ -222,5 +230,5 @@ function onAdded(result: InviteResult) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </section>
+  </SettingsSection>
 </template>

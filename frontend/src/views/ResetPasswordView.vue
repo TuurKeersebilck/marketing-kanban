@@ -36,19 +36,21 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
 
 <template>
   <AuthCard title="Choose a new password">
-    <div v-if="done" class="flex flex-col items-center gap-4 text-center" data-testid="reset-done">
-      <CheckCircle2 class="size-8 text-primary" />
+    <div v-if="done" class="flex flex-col gap-5" data-testid="reset-done">
+      <span class="flex size-12 items-center justify-center rounded-2xl bg-highlight text-highlight-foreground">
+        <CheckCircle2 class="size-6" aria-hidden="true" />
+      </span>
       <p class="text-sm text-muted-foreground">
         Your password is changed. You were signed out everywhere; sign in with the new one.
       </p>
-      <Button as-child class="w-full"><RouterLink to="/login">Sign in</RouterLink></Button>
+      <Button variant="highlight" size="lg" as-child class="w-full"><RouterLink to="/login">Sign in</RouterLink></Button>
     </div>
 
-    <div v-else-if="!token" class="flex flex-col gap-4 text-center" data-testid="reset-invalid">
+    <div v-else-if="!token" class="flex flex-col gap-5" data-testid="reset-invalid">
       <p class="text-sm text-muted-foreground">
         This link is incomplete. Open it again from the email, or ask for a new one.
       </p>
-      <Button variant="outline" as-child><RouterLink to="/forgot-password">Ask for a new link</RouterLink></Button>
+      <Button variant="outline" size="lg" as-child><RouterLink to="/forgot-password">Ask for a new link</RouterLink></Button>
     </div>
 
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
@@ -88,7 +90,7 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
           {{ confirmError }}
         </p>
       </div>
-      <Button type="submit" class="w-full" :disabled="loading" data-testid="reset-submit">
+      <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="loading" data-testid="reset-submit">
         <Loader2 v-if="loading" class="size-4 animate-spin" />
         Save password
       </Button>

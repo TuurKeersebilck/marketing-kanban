@@ -7,7 +7,13 @@ import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
 import { TICKET_MAX_TITLE, ticketService, type Ticket } from "@/services/tickets";
 
-const props = defineProps<{ boardId: string; columnId: string; columnName: string }>();
+const props = defineProps<{
+  boardId: string;
+  columnId: string;
+  columnName: string;
+  /** The column has no tickets: the button is the column's dashed empty slot (the column still takes drops). */
+  empty?: boolean;
+}>();
 const emit = defineEmits<{ created: [ticket: Ticket] }>();
 
 const toast = useAppToast();
@@ -57,7 +63,8 @@ function onBlur() {
 </script>
 
 <template>
-  <div class="mt-1">
+  <div>
+    <!-- No top margin: the column's scroll box above ends in padding (room for a hovered card's shadow). -->
     <Input
       v-if="adding"
       ref="input"
@@ -65,21 +72,28 @@ function onBlur() {
       :maxlength="TICKET_MAX_TITLE"
       placeholder="Ticket title, then Enter"
       :aria-label="`New ticket in ${columnName}`"
-      class="bg-background"
+      class="h-10 rounded-xl border-transparent bg-card shadow-card focus-visible:border-ring"
       data-testid="add-ticket-input"
       @keydown.enter="submit($event)"
       @keydown.esc.prevent="close"
       @blur="onBlur"
     />
+    <!-- Quiet until wanted: plain muted text, a card-coloured backing under the pointer. In an empty column
+         it is the dashed slot itself, so the column shows one empty state, not a slot and a button. -->
     <Button
       v-else
       variant="ghost"
       size="sm"
-      class="w-full justify-start text-muted-foreground"
+      :class="[
+        'w-full justify-start text-muted-foreground hover:bg-card/70 hover:text-foreground hover:shadow-card dark:hover:bg-card/60',
+        empty
+          ? 'h-16 rounded-xl border-2 border-dashed border-foreground/10 px-3 hover:border-transparent dark:border-white/8'
+          : 'rounded-lg px-2',
+      ]"
       data-testid="add-ticket"
       @click="open"
     >
-      <Plus class="size-4" /> Add
+      <Plus class="size-4" /> Add ticket
     </Button>
   </div>
 </template>

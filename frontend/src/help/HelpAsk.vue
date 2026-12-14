@@ -21,6 +21,8 @@ const search = shallowRef<ReturnType<typeof createHelpSearch> | null>(null);
 let loading: Promise<void> | null = null;
 
 const emit = defineEmits<{ samePage: [] }>();
+/** compact: the smaller box above a topic page; the full one is the hero of the help index. */
+defineProps<{ compact?: boolean }>();
 const failed = ref(false);
 
 function load() {
@@ -69,10 +71,14 @@ async function openFirst(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="mb-6" data-testid="help-ask">
-    <label for="help-ask" class="mb-1.5 block text-sm font-medium">Ask a question</label>
+  <div data-testid="help-ask">
+    <label for="help-ask" :class="compact ? 'sr-only' : 'mb-2 block text-sm font-medium'">Ask a question</label>
     <div class="relative">
-      <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <Search
+        class="pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground"
+        :class="compact ? 'left-3 size-4' : 'left-4 size-5'"
+        aria-hidden="true"
+      />
       <Input
         id="help-ask"
         v-model="question"
@@ -80,7 +86,10 @@ async function openFirst(e: KeyboardEvent) {
         autocomplete="off"
         :maxlength="200"
         placeholder="For example: how do I archive a ticket?"
-        class="h-10 pr-9 pl-9 [&::-webkit-search-cancel-button]:hidden"
+        :class="[
+          '[&::-webkit-search-cancel-button]:hidden',
+          compact ? 'h-10 pr-10 pl-9' : 'h-12 rounded-xl pr-12 pl-12 text-base md:text-base',
+        ]"
         aria-describedby="help-ask-hint"
         data-testid="help-ask-input"
         @keydown.enter.prevent="openFirst($event)"
@@ -89,43 +98,49 @@ async function openFirst(e: KeyboardEvent) {
       <button
         v-if="question"
         type="button"
-        class="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        class="absolute top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:outline-none"
+        :class="compact ? 'right-1' : 'right-2'"
         aria-label="Clear the question"
         @click="question = ''"
       >
         <X class="size-4" aria-hidden="true" />
       </button>
     </div>
-    <p id="help-ask-hint" class="mt-1.5 text-xs text-muted-foreground">Searches these help pages for the parts that answer it.</p>
+    <p id="help-ask-hint" class="mt-2 text-xs text-muted-foreground" :class="compact ? 'sr-only' : ''">
+      Searches these help pages for the parts that answer it.
+    </p>
 
     <!-- Always in the page: screen readers announce changes inside a live region, not a new one. -->
     <div aria-live="polite">
-      <p v-if="failed && asked" class="mt-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground" data-testid="help-ask-failed">
+      <p v-if="failed && asked" class="mt-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground" data-testid="help-ask-failed">
         The help pages couldn't be loaded. Check the connection and type again.
       </p>
       <div v-else-if="asked && search" class="mt-3" data-testid="help-ask-results">
-        <ul v-if="answers.length" class="space-y-2">
-          <li v-for="a in answers" :key="a.passage.section + a.passage.text">
+        <ul v-if="answers.length" class="overflow-hidden rounded-xl border bg-card shadow-lift">
+          <li v-for="a in answers" :key="a.passage.section + a.passage.text" class="border-t first:border-t-0">
             <RouterLink
               :to="linkTo(a.passage)"
-              class="group block rounded-lg border p-3 transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              class="group block p-4 transition-colors outline-none hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:ring-inset"
               data-testid="help-answer"
               @click="onSamePage(a.passage)"
             >
               <span class="mb-1 block text-xs font-medium text-muted-foreground">{{ where(a.passage) }}</span>
-              <span class="block text-sm">
+              <span class="block text-sm leading-relaxed">
                 <template v-for="(part, i) in a.parts" :key="i">
-                  <mark v-if="part.hit" class="rounded-sm bg-primary/15 px-0.5 text-foreground">{{ part.text }}</mark>
+                  <mark
+                    v-if="part.hit"
+                    class="rounded-sm bg-highlight/70 px-0.5 text-highlight-foreground dark:bg-highlight/20 dark:text-highlight"
+                  >{{ part.text }}</mark>
                   <template v-else>{{ part.text }}</template>
                 </template>
               </span>
-              <span class="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary">
-                Read more <ArrowRight class="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+              <span class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-foreground">
+                Read more <ArrowRight class="size-3.5 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
               </span>
             </RouterLink>
           </li>
         </ul>
-        <p v-else class="rounded-lg border border-dashed p-3 text-sm text-muted-foreground" data-testid="help-ask-none">
+        <p v-else class="rounded-xl border border-dashed p-4 text-sm text-muted-foreground" data-testid="help-ask-none">
           Nothing in the help matches that. Try other words, or pick a topic.
         </p>
       </div>

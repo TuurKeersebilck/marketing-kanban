@@ -6,7 +6,10 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import InviteUserDialog from "@/components/settings/InviteUserDialog.vue";
-import SettingsTabs from "@/components/settings/SettingsTabs.vue";
+import SettingsLayout from "@/components/settings/SettingsLayout.vue";
+import BoardMark from "@/components/common/BoardMark.vue";
+import UserAvatar from "@/components/common/UserAvatar.vue";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -134,6 +137,10 @@ async function enable(user: WorkspaceUser) {
   }
 }
 
+const workspace = useWorkspaceStore();
+/** The board's prefix for its monogram, when the sidebar list has it. */
+const prefixOf = (boardId: string) => workspace.allBoards.find((b) => b.id === boardId)?.prefix ?? null;
+
 function boardsLabel(user: WorkspaceUser) {
   if (user.workspaceRole === "Admin") return "All boards";
   if (user.boards.length === 0) return "No boards";
@@ -142,8 +149,13 @@ function boardsLabel(user: WorkspaceUser) {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 sm:p-6">
-    <SettingsTabs />
+  <SettingsLayout>
+    <template v-if="auth.can('WorkspaceManageUsers')" #actions>
+      <Button class="shrink-0" data-testid="invite-user" @click="inviteOpen = true">
+        <UserPlus class="size-4" />
+        Invite
+      </Button>
+    </template>
 
     <EmptyState
       v-if="!auth.can('WorkspaceManageUsers')"
@@ -152,28 +164,28 @@ function boardsLabel(user: WorkspaceUser) {
       description="Only Workspace Admins can manage users."
     />
 
-    <template v-else>
-      <div class="flex items-center justify-between gap-4">
-        <p class="text-sm text-muted-foreground">
+    <section v-else class="flex flex-col gap-5 pt-2">
+      <div class="flex flex-col gap-1">
+        <h3 class="font-display text-[1.0625rem] font-semibold tracking-tight">
+          People
+          <span v-if="loaded" class="count-pill ml-1.5 align-[0.15em] font-sans">{{ users.length }}</span>
+        </h3>
+        <p class="max-w-2xl text-sm text-muted-foreground">
           Everyone who can sign in. Disabled people can't sign in and get no email, but stay on their tickets.
         </p>
-        <Button class="shrink-0" data-testid="invite-user" @click="inviteOpen = true">
-          <UserPlus class="size-4" />
-          Invite
-        </Button>
       </div>
 
       <LoadingState v-if="loading && !loaded" :rows="4" label="Loading users" />
       <ErrorState v-else-if="error && !loaded" :message="error.message" @retry="load" />
 
-      <div v-else class="rounded-xl border">
+      <div v-else class="list-card">
         <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Person</TableHead>
-              <TableHead class="w-36">Workspace role</TableHead>
+          <TableHeader class="bg-muted/40">
+            <TableRow class="hover:bg-transparent">
+              <TableHead class="pl-4 sm:pl-5">Person</TableHead>
+              <TableHead class="w-28 sm:w-40"><span class="sm:hidden">Role</span><span class="hidden sm:inline">Workspace role</span></TableHead>
               <TableHead class="hidden md:table-cell">Boards</TableHead>
-              <TableHead class="w-12"><span class="sr-only">Actions</span></TableHead>
+              <TableHead class="w-12 pr-3 sm:w-14 sm:pr-4"><span class="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -183,13 +195,18 @@ function boardsLabel(user: WorkspaceUser) {
               :class="user.isDisabled ? 'text-muted-foreground' : ''"
               :data-testid="`user-row-${user.email}`"
             >
-              <TableCell class="max-w-0 min-w-40">
-                <div class="flex items-center gap-2">
-                  <span class="truncate font-medium">{{ user.displayName }}</span>
-                  <Badge v-if="isSelf(user)" variant="secondary">You</Badge>
-                  <Badge v-if="user.isDisabled" variant="outline" data-testid="disabled-badge">Disabled</Badge>
+              <TableCell class="max-w-0 min-w-36 pl-4 sm:min-w-48 sm:pl-5">
+                <div class="flex items-center gap-2.5 sm:gap-3">
+                  <UserAvatar :name="user.displayName" :url="user.avatarUrl" class="size-8 text-[11px] sm:size-9 sm:text-xs" :class="user.isDisabled ? 'opacity-50 grayscale' : ''" />
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="truncate font-medium" :class="user.isDisabled ? '' : 'text-foreground'">{{ user.displayName }}</span>
+                      <Badge v-if="isSelf(user)" class="border-transparent bg-highlight px-1.5 py-0 text-[11px] font-semibold text-highlight-foreground">You</Badge>
+                      <Badge v-if="user.isDisabled" variant="outline" class="py-0 text-[11px] text-muted-foreground" data-testid="disabled-badge">Disabled</Badge>
+                    </div>
+                    <div class="truncate text-xs text-muted-foreground">{{ user.email }}</div>
+                  </div>
                 </div>
-                <div class="truncate text-xs text-muted-foreground">{{ user.email }}</div>
               </TableCell>
               <TableCell>
                 <Select
@@ -197,7 +214,7 @@ function boardsLabel(user: WorkspaceUser) {
                   :disabled="busyId === user.id"
                   @update:model-value="(v) => onRoleChange(user, v)"
                 >
-                  <SelectTrigger size="sm" class="w-32" :aria-label="`Workspace role of ${user.displayName}`" data-testid="role-select">
+                  <SelectTrigger size="sm" class="w-[6.5rem] sm:w-32" :aria-label="`Workspace role of ${user.displayName}`" data-testid="role-select">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -206,12 +223,26 @@ function boardsLabel(user: WorkspaceUser) {
                   </SelectContent>
                 </Select>
               </TableCell>
-              <TableCell class="hidden max-w-xs whitespace-normal text-sm md:table-cell">
-                <span :class="user.workspaceRole === 'Admin' || user.boards.length === 0 ? 'text-muted-foreground' : ''">
-                  {{ boardsLabel(user) }}
-                </span>
+              <TableCell class="hidden whitespace-normal text-sm md:table-cell">
+                <span
+                  v-if="user.workspaceRole === 'Admin' || user.boards.length === 0"
+                  class="text-muted-foreground"
+                >{{ boardsLabel(user) }}</span>
+                <span v-else class="sr-only">{{ boardsLabel(user) }}</span>
+                <ul v-if="user.workspaceRole !== 'Admin' && user.boards.length" class="flex flex-wrap gap-1.5" aria-hidden="true">
+                  <li
+                    v-for="b in user.boards"
+                    :key="b.id"
+                    class="inline-flex h-6 items-center gap-1.5 rounded-full bg-muted pr-2.5 pl-0.5 text-xs"
+                  >
+                    <BoardMark v-if="prefixOf(b.id)" :prefix="prefixOf(b.id)!" class="size-5 rounded-full text-[9px]" />
+                    <span v-else class="w-1.5" />
+                    <span class="font-medium">{{ b.name }}</span>
+                    <span v-if="b.role === 'Admin'" class="text-muted-foreground">admin</span>
+                  </li>
+                </ul>
               </TableCell>
-              <TableCell class="text-right">
+              <TableCell class="pr-3 text-right sm:pr-4">
                 <DropdownMenu v-if="!isSelf(user)">
                   <DropdownMenuTrigger as-child>
                     <Button
@@ -244,7 +275,7 @@ function boardsLabel(user: WorkspaceUser) {
           </TableBody>
         </Table>
       </div>
-    </template>
+    </section>
 
     <InviteUserDialog v-model:open="inviteOpen" />
 
@@ -285,5 +316,5 @@ function boardsLabel(user: WorkspaceUser) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </div>
+  </SettingsLayout>
 </template>

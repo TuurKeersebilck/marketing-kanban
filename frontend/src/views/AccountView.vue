@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ImageUp, KeyRound, Loader2, Trash2, UserRound } from "@lucide/vue";
-import SettingsTabs from "@/components/settings/SettingsTabs.vue";
+import { ImageUp, Loader2, Trash2 } from "@lucide/vue";
+import SettingsLayout from "@/components/settings/SettingsLayout.vue";
+import SettingsSection from "@/components/settings/SettingsSection.vue";
 import UserAvatar from "@/components/common/UserAvatar.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -126,18 +127,13 @@ async function changePassword() {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6" data-testid="account">
-    <SettingsTabs />
-
-    <section class="rounded-xl border bg-card p-5" data-testid="account-profile">
-      <div class="mb-5 flex items-start gap-3">
-        <div class="rounded-md bg-muted p-2"><UserRound class="size-4" /></div>
-        <div>
-          <h2 class="font-medium">Profile</h2>
-          <p class="text-sm text-muted-foreground">Your name and picture are shown on tickets and comments, your name also in emails to others.</p>
-        </div>
-      </div>
-      <div class="flex flex-col gap-5">
+  <SettingsLayout data-testid="account">
+    <SettingsSection
+      title="Profile"
+      description="Your name and picture are shown on tickets and comments, your name also in emails to others."
+      data-testid="account-profile"
+    >
+      <div class="flex flex-col gap-6">
         <div class="flex flex-col gap-1.5">
           <span class="text-sm font-medium">Picture</span>
           <div class="flex flex-wrap items-center gap-3">
@@ -178,7 +174,7 @@ async function changePassword() {
               v-model="name"
               maxlength="100"
               autocomplete="name"
-              class="sm:w-72"
+              class="sm:w-80"
               :aria-invalid="!!nameError"
               data-testid="account-name"
               @blur="saveName"
@@ -190,21 +186,18 @@ async function changePassword() {
         </div>
         <div class="flex flex-col gap-1.5">
           <Label for="account-email">Email</Label>
-          <Input id="account-email" :model-value="auth.user?.email" disabled class="sm:w-72" />
+          <Input id="account-email" :model-value="auth.user?.email" disabled class="sm:w-80" />
           <p class="text-xs text-muted-foreground">You sign in with this address. It can't be changed in the app.</p>
         </div>
       </div>
-    </section>
+    </SettingsSection>
 
-    <section class="rounded-xl border bg-card p-5" data-testid="account-password">
-      <div class="mb-5 flex items-start gap-3">
-        <div class="rounded-md bg-muted p-2"><KeyRound class="size-4" /></div>
-        <div>
-          <h2 class="font-medium">Password</h2>
-          <p class="text-sm text-muted-foreground">Changing it signs you out on every other device.</p>
-        </div>
-      </div>
-      <form class="flex flex-col gap-4 sm:w-72" novalidate @submit.prevent="changePassword">
+    <SettingsSection
+      title="Password"
+      description="Changing it signs you out on every other device."
+      data-testid="account-password"
+    >
+      <form class="flex flex-col gap-4 sm:w-80" novalidate @submit.prevent="changePassword">
         <div v-if="formError" role="alert" class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {{ formError }}
         </div>
@@ -231,6 +224,6 @@ async function changePassword() {
           Change password
         </Button>
       </form>
-    </section>
-  </div>
+    </SettingsSection>
+  </SettingsLayout>
 </template>

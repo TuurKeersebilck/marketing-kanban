@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import ErrorState from "@/components/common/ErrorState.vue";
+import SettingsSection from "@/components/settings/SettingsSection.vue";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { boardService, MAX_AUTO_ARCHIVE_DAYS, type AutoArchive } from "@/services/boards";
@@ -89,14 +90,11 @@ async function onSave() {
 </script>
 
 <template>
-  <section class="rounded-xl border bg-card p-5" data-testid="board-auto-archive">
-    <div class="mb-4">
-      <h2 class="font-medium">Auto-archive</h2>
-      <p class="text-sm text-muted-foreground">
-        Archive tickets automatically some days after they're done. Archived tickets stay on the Archived list and can
-        be restored; a restored ticket gets the full number of days again.
-      </p>
-    </div>
+  <SettingsSection
+    title="Auto-archive"
+    description="Archive tickets automatically some days after they're done. Archived tickets stay on the Archived list and can be restored; a restored ticket gets the full number of days again."
+    data-testid="board-auto-archive"
+  >
     <div v-if="loading && !saved" class="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 class="size-4 animate-spin" /> Loading
     </div>
@@ -106,7 +104,7 @@ async function onSave() {
         <div class="flex flex-col gap-1.5">
           <Label for="auto-archive-mode">Archive done tickets</Label>
           <Select v-model="mode">
-            <SelectTrigger id="auto-archive-mode" class="w-40" data-testid="auto-archive-mode">
+            <SelectTrigger id="auto-archive-mode" class="w-44" data-testid="auto-archive-mode">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -138,5 +136,5 @@ async function onSave() {
         {{ previewText }} Runs every hour; counted in whole days in the workspace's timezone.
       </p>
     </form>
-  </section>
+  </SettingsSection>
 </template>

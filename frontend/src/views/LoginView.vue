@@ -1,19 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { storeToRefs } from "pinia";
 import { Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import PasswordInput from "@/components/auth/PasswordInput.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import { useAuthStore } from "@/stores/auth";
-import { useWorkspaceStore } from "@/stores/workspace";
 import { useApiCall } from "@/composables/useApiCall";
 import { safeRedirect } from "@/router/guards";
 
 const auth = useAuthStore();
-const { name } = storeToRefs(useWorkspaceStore());
 const route = useRoute();
 const router = useRouter();
 
@@ -41,8 +38,7 @@ const formError = computed(() =>
 </script>
 
 <template>
-  <AuthCard title="Sign in" :subtitle="`to ${name}`">
-
+  <AuthCard title="Sign in" subtitle="Welcome back. Use the email your invite was sent to.">
     <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
       <p
         v-if="formError"
@@ -89,13 +85,13 @@ const formError = computed(() =>
         </p>
       </div>
 
-      <Button type="submit" class="mt-2 w-full" :disabled="loading" data-testid="login-submit">
+      <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="loading" data-testid="login-submit">
         <Loader2 v-if="loading" class="size-4 animate-spin" />
         Sign in
       </Button>
     </form>
 
-    <p class="mt-6 text-center text-xs text-muted-foreground">
+    <p class="mt-8 border-t pt-5 text-sm text-muted-foreground">
       No account? Ask your workspace admin for an invite.
     </p>
   </AuthCard>

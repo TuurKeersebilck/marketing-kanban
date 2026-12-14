@@ -2,7 +2,7 @@
 import { storeToRefs } from "pinia";
 import { ref } from "vue";
 import { useRoute } from "vue-router";
-import { Archive, Bell, CircleHelp, KanbanSquare, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun, UserRound } from "@lucide/vue";
+import { Archive, Bell, CircleHelp, House, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun, UserRound } from "@lucide/vue";
 import {
   Sidebar,
   SidebarContent,
@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import UserAvatar from "@/components/common/UserAvatar.vue";
+import BoardMark from "@/components/common/BoardMark.vue";
 import WorkspaceLogo from "./WorkspaceLogo.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -58,14 +59,14 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
 </script>
 
 <template>
-  <Sidebar collapsible="icon">
+  <Sidebar collapsible="icon" variant="inset">
     <SidebarHeader>
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton size="lg" as-child>
             <RouterLink to="/">
               <WorkspaceLogo :name="name" :logo-url="logoUrl" />
-              <span class="truncate font-semibold" data-testid="workspace-name">{{ name }}</span>
+              <span class="truncate font-display text-[0.9375rem] font-bold tracking-tight" data-testid="workspace-name">{{ name }}</span>
             </RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -76,6 +77,14 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
       <SidebarGroup>
         <SidebarGroupContent>
           <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton as-child tooltip="Home" :is-active="route.path === '/'">
+                <RouterLink to="/" data-testid="home-link">
+                  <House />
+                  <span>Home</span>
+                </RouterLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton as-child tooltip="My tasks" :is-active="route.path === '/my-tasks'">
                 <RouterLink to="/my-tasks" data-testid="my-tasks-link">
@@ -107,7 +116,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
             <SidebarMenuItem v-for="board in boards" v-else :key="board.id">
               <SidebarMenuButton as-child :tooltip="board.name" :is-active="route.params.prefix === board.prefix">
                 <RouterLink :to="`/b/${board.prefix}`">
-                  <KanbanSquare />
+                  <BoardMark :prefix="board.prefix" class="-mx-0.5 size-5 rounded-[5px] text-[9px]" />
                   <span class="truncate">{{ board.name }}</span>
                 </RouterLink>
               </SidebarMenuButton>
@@ -161,7 +170,16 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
                 </div>
               </SidebarMenuButton>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" class="w-56">
+            <DropdownMenuContent side="top" align="start" class="w-(--reka-dropdown-menu-trigger-width) min-w-56">
+              <!-- Who is signed in: the trigger shows it too, but not in the collapsed (icon) sidebar. -->
+              <div class="flex items-center gap-2.5 px-2 py-2">
+                <UserAvatar :name="auth.user?.displayName ?? ''" :url="auth.user?.avatarUrl" class="size-8 text-xs" aria-hidden="true" />
+                <div class="grid min-w-0 leading-tight">
+                  <span class="truncate text-sm font-medium">{{ auth.user?.displayName }}</span>
+                  <span class="truncate text-xs text-muted-foreground">{{ auth.user?.email }}</span>
+                </div>
+              </div>
+              <DropdownMenuSeparator />
               <DropdownMenuLabel>Theme</DropdownMenuLabel>
               <DropdownMenuRadioGroup :model-value="preference" @update:model-value="onThemeChange">
                 <DropdownMenuRadioItem value="light"><Sun class="size-4" /> Light</DropdownMenuRadioItem>

@@ -16,8 +16,7 @@ const delegatedProps = reactiveOmit(props, "class")
     v-bind="delegatedProps"
     :class="cn(
       buttonVariants({ variant: 'outline' }),
-      'mt-2 sm:mt-0',
-      props.class,
+            props.class,
     )"
   >
     <slot />

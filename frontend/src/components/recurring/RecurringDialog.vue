@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from "vue";
-import { ChevronDown, Loader2 } from "@lucide/vue";
+import { ChevronDown, Loader2, Repeat } from "@lucide/vue";
+import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
@@ -169,8 +170,8 @@ async function submit() {
           <p v-if="titleError" class="text-xs text-destructive">{{ titleError }}</p>
         </div>
 
-        <fieldset class="flex flex-col gap-3 rounded-md border p-3">
-          <legend class="px-1 text-sm font-medium">Repeats</legend>
+        <fieldset class="flex flex-col gap-3 rounded-xl border bg-muted/30 px-4 pt-2 pb-4">
+          <legend class="px-1 font-display text-[15px] font-semibold tracking-tight">Repeats</legend>
           <div class="flex flex-wrap items-end gap-3">
             <div class="flex flex-col gap-1.5">
               <FieldLabel for="recurring-preset">How often</FieldLabel>
@@ -236,7 +237,7 @@ async function submit() {
             </div>
           </div>
           <p v-if="fieldError('endDate')" class="text-xs text-destructive">{{ fieldError("endDate") }}</p>
-          <p class="text-sm text-muted-foreground" data-testid="recurring-summary">{{ summary }}</p>
+          <p class="flex items-center gap-1.5 text-sm text-muted-foreground" data-testid="recurring-summary"><Repeat class="size-3.5 shrink-0" aria-hidden="true" />{{ summary }}</p>
         </fieldset>
 
         <div class="grid gap-3 sm:grid-cols-2">
@@ -245,7 +246,7 @@ async function submit() {
             <Select v-model="columnId">
               <SelectTrigger id="recurring-column" data-testid="recurring-column"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem v-for="c in columns" :key="c.id" :value="c.id">{{ c.name }}</SelectItem>
+                <SelectItem v-for="c in columns" :key="c.id" :value="c.id"><StatusGlyph :category="c.category" />{{ c.name }}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -291,9 +292,7 @@ async function submit() {
 
         <div class="flex flex-col gap-1.5">
           <span class="text-sm font-medium">Description</span>
-          <div class="rounded-md border">
-            <DescriptionEditor :content="description" :revision="revision" :editable="true" @update:content="(html) => (description = html)" />
-          </div>
+          <DescriptionEditor framed :content="description" :revision="revision" :editable="true" @update:content="(html) => (description = html)" />
           <p v-if="fieldError('description')" class="text-xs text-destructive">{{ fieldError("description") }}</p>
         </div>
 

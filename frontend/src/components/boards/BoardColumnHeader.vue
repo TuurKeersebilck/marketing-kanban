@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
-import { ArrowLeft, ArrowRight, EllipsisVertical, Pencil, Tag, Trash2 } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, Ellipsis, Pencil, Tag, Trash2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -95,13 +96,15 @@ const confirmOpen = ref(false);
 </script>
 
 <template>
-  <div class="flex min-h-8 items-center justify-between gap-1 text-sm font-medium">
+  <div class="group/header flex min-h-8 items-center gap-2 text-sm">
+    <!-- The ⋯ menu shows on hover over the column (or this header), on focus and always on touch screens. -->
+    <StatusGlyph :category="column.category" />
     <div v-if="renaming" class="flex min-w-0 flex-1 flex-col gap-1">
       <Input
       ref="input"
       v-model="draft"
       :maxlength="COLUMN_MAX_NAME"
-      class="h-7 bg-background"
+      class="h-7 bg-card"
       :aria-label="`Name of ${column.name}`"
       :aria-invalid="emptyError"
       data-testid="column-rename-input"
@@ -112,19 +115,21 @@ const confirmOpen = ref(false);
     />
     <p v-if="emptyError" class="text-xs font-normal text-destructive" data-testid="column-rename-error">Enter a name.</p>
     </div>
-    <h3 v-else class="min-w-0 truncate" data-testid="column-title">{{ column.name }}</h3>
-    <span class="flex shrink-0 items-center gap-0.5">
-      <span class="px-1 text-xs font-normal text-muted-foreground">{{ count }}</span>
+    <template v-else>
+      <h3 class="min-w-0 truncate font-semibold tracking-[-0.005em]" data-testid="column-title">{{ column.name }}</h3>
+      <span class="count-pill">{{ count }}</span>
+    </template>
+    <span class="ml-auto flex shrink-0 items-center">
       <DropdownMenu v-if="canManage">
         <DropdownMenuTrigger as-child>
           <Button
             variant="ghost"
             size="icon"
-            class="size-7 text-muted-foreground"
+            class="size-7 text-muted-foreground transition-opacity hover:bg-foreground/6 opacity-0 group-hover/header:opacity-100 group-hover/lane:opacity-100 focus-visible:opacity-100 data-[state=open]:bg-foreground/6 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
             :aria-label="`Column actions for ${column.name}`"
             data-testid="column-menu"
           >
-            <EllipsisVertical class="size-4" />
+            <Ellipsis class="size-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" class="w-48" @close-auto-focus="onMenuClosed">

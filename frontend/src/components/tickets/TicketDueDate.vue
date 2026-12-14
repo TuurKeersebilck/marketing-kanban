@@ -18,10 +18,10 @@ const state = computed(() => dueState(props.dueDate, !!props.done, props.timeZon
   <span
     v-if="dueDate"
     :class="[
-      'flex w-fit shrink-0 items-center gap-1 rounded py-0.5 text-xs',
+      'flex h-5 w-fit shrink-0 items-center gap-1 rounded-md text-[11px] leading-4 font-medium tabular-nums',
       state && 'px-1.5',
-      state === 'overdue' && 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300',
-      state === 'soon' && 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+      state === 'overdue' && 'bg-red-500/12 text-red-700 dark:bg-red-400/15 dark:text-red-300',
+      state === 'soon' && 'bg-amber-400/20 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300',
       !state && 'text-muted-foreground',
     ]"
     :data-due="state ?? 'later'"
