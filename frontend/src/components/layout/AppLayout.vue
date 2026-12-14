@@ -16,14 +16,17 @@ void useWorkspaceStore().loadBoards();
 const searching = ref(false);
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /**
- * Pages whose own header already names them in large type (a board with its monogram, settings, help):
- * the bar keeps the title for screen readers only, so it isn't shown twice.
+ * Pages whose own header already names them in large type: the bar keeps the title for screen readers
+ * only, so it isn't shown twice. Settings and help always draw that header. A board page draws it only
+ * once the board has loaded, which is when it sets the title override; while it loads or when the board
+ * isn't found, the bar shows the title.
  */
-const OWN_HEADER_ROUTES = new Set([
-  "board", "board-backlog", "board-archived", "board-recurring", "board-settings",
-  "settings", "settings-account", "settings-users", "settings-notifications", "help",
-]);
-const titleInPage = computed(() => OWN_HEADER_ROUTES.has(String(route.name)));
+const OWN_HEADER_ROUTES = new Set(["settings", "settings-account", "settings-users", "settings-notifications", "help"]);
+const BOARD_HEADER_ROUTES = new Set(["board", "board-backlog", "board-archived", "board-recurring", "board-settings"]);
+const titleInPage = computed(() => {
+  const name = String(route.name);
+  return OWN_HEADER_ROUTES.has(name) || (BOARD_HEADER_ROUTES.has(name) && pageTitleOverride.value !== null);
+});
 const title = computed(() => pageTitleOverride.value ?? (route.meta.title as string | undefined) ?? "");
 </script>
 

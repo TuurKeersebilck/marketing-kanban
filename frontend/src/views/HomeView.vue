@@ -12,6 +12,7 @@ import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { Button } from "@/components/ui/button";
 import { toApiError } from "@/lib/apiError";
 import { boardService, type BoardOverview } from "@/services/boards";
+import { myTasksService } from "@/services/myTasks";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -26,16 +27,23 @@ const loading = ref(true);
 const loaded = ref(false);
 const failed = ref<string | null>(null);
 const createOpen = ref(false);
+/** Open tickets assigned to you, counted like My tasks (the backlog included), which the tile links to. */
+const assignedToYou = ref<number | null>(null);
+/** "Now" for the greeting and the date; moved on at every reload, so a tab left open doesn't go stale. */
+const now = ref(new Date());
 const canCreate = computed(() => auth.can("BoardCreate"));
 
 let latest = 0;
 async function load() {
   const mine = ++latest;
   loading.value = true;
+  now.value = new Date();
   try {
-    const result = await boardService.overview();
+    // My tasks only feeds one number: if it fails, the boards' own count stands in (see `assigned`).
+    const [result, tasks] = await Promise.all([boardService.overview(), myTasksService.get().catch(() => null)]);
     if (mine !== latest) return;
     boards.value = result;
+    assignedToYou.value = tasks ? tasks.tickets.length : null;
     failed.value = null;
     loaded.value = true;
   } catch (err) {
@@ -55,22 +63,22 @@ useEventListener(document, "visibilitychange", () => {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/* The greeting: your first name, the part of the day, and today's date in the workspace timezone. */
+/* The greeting: your first name, the part of the day and today's date, both in the workspace timezone
+   (like due dates), so they never disagree. */
 const firstName = computed(() => auth.user?.displayName?.trim().split(/\s+/)[0] ?? "");
-const now = new Date();
+function inWorkspaceZone(options: Intl.DateTimeFormatOptions): string {
+  try {
+    return now.value.toLocaleString("en-GB", { ...options, timeZone: auth.user?.workspaceTimeZone });
+  } catch {
+    return now.value.toLocaleString("en-GB", options);
+  }
+}
 const greeting = computed(() => {
-  const hour = now.getHours();
+  const hour = Number(inWorkspaceZone({ hour: "numeric", hourCycle: "h23" }));
   const part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return firstName.value ? `${part}, ${firstName.value}` : part;
 });
-const today = (() => {
-  const options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" };
-  try {
-    return now.toLocaleDateString("en-GB", { ...options, timeZone: auth.user?.workspaceTimeZone });
-  } catch {
-    return now.toLocaleDateString("en-GB", options);
-  }
-})();
+const today = computed(() => inWorkspaceZone({ weekday: "long", day: "numeric", month: "long" }));
 
 /* What needs you, summed over the boards the overview already returned. */
 const totals = computed(() =>
@@ -79,8 +87,11 @@ const totals = computed(() =>
     { mine: 0, overdue: 0, open: 0, done: 0 },
   ),
 );
+/** The tile and the summary match My tasks; the per-board chips keep the board's own count (they link to the board). */
+const assigned = computed(() => assignedToYou.value ?? totals.value.mine);
 const summary = computed(() => {
-  const { mine, overdue } = totals.value;
+  const { overdue } = totals.value;
+  const mine = assigned.value;
   if (!mine && !overdue) return "Nothing is waiting on you right now. Here is where your boards stand.";
   const parts = [];
   if (mine) parts.push(`${plural(mine, "open ticket")} ${mine === 1 ? "is" : "are"} assigned to you`);
@@ -132,7 +143,7 @@ const doneShare = (b: BoardOverview) => (b.open + b.done ? Math.round((b.done / 
             <ArrowUpRight class="size-3.5 opacity-0 transition-opacity group-hover/glance:opacity-100 group-focus-visible/glance:opacity-100" aria-hidden="true" />
           </span>
           <span class="font-display text-3xl font-bold tabular-nums">
-            <span :class="totals.mine ? 'rounded-md bg-highlight px-1.5 text-highlight-foreground box-decoration-clone' : ''">{{ totals.mine }}</span>
+            <span :class="assigned ? 'rounded-md bg-highlight px-1.5 text-highlight-foreground box-decoration-clone' : ''">{{ assigned }}</span>
           </span>
         </RouterLink>
         <div class="flex flex-col gap-1 bg-card p-4" data-testid="home-glance-overdue">

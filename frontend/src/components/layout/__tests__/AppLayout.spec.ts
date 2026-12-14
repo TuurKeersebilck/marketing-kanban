@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App.vue";
 import { routes } from "@/router";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { pageTitleOverride } from "@/composables/usePageTitle";
+import type { RouteRecordRaw } from "vue-router";
 
 // The bell (#95) in the layout loads the inbox and opens the live connection: neither exists here.
 vi.mock("@/services/inbox", () => ({
@@ -52,6 +54,27 @@ describe("app shell", () => {
 
     expect(wrapper.text()).toContain("Social Media");
     expect(wrapper.find("[data-testid='no-boards']").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("on a board, shows the title in the bar until the board's own header is there", async () => {
+    // The board view itself is stubbed: this is about the bar. The view sets the override once the board has loaded.
+    const stubBoard = (list: RouteRecordRaw[]): RouteRecordRaw[] =>
+      list.map((r) => ({ ...r, ...(r.name === "board" ? { component: { template: "<div />" } } : {}), children: r.children && stubBoard(r.children) }) as RouteRecordRaw);
+    setActivePinia(createPinia());
+    const router = createRouter({ history: createMemoryHistory(), routes: stubBoard(routes) });
+    await router.push("/b/SOC");
+    await router.isReady();
+    const wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body });
+    await flushPromises();
+    const title = () => wrapper.get("[data-testid='page-title']");
+
+    expect(title().classes()).not.toContain("sr-only");
+    pageTitleOverride.value = "Social Media";
+    await flushPromises();
+    expect(title().text()).toBe("Social Media");
+    expect(title().classes()).toContain("sr-only");
+    pageTitleOverride.value = null;
     wrapper.unmount();
   });
 

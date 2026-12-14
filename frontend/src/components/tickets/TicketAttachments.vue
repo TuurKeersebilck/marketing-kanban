@@ -176,8 +176,9 @@ const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day:
             <span v-if="extension(f.fileName)" class="font-mono text-[10px] font-semibold tracking-wider">{{ extension(f.fileName) }}</span>
           </div>
         </div>
-        <!-- Download first: the first link in a tile is the file itself. Shown on hover and focus with a mouse, always on touch. -->
-        <div class="absolute top-1.5 right-1.5 flex gap-1 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/file:opacity-100 [@media(hover:hover)]:group-focus-within/file:opacity-100">
+        <!-- Download first: the first link in a tile is the file itself. Shown on hover and focus with a mouse, always on touch.
+             z-10: above the preview button's whole-tile click area (its ::after), which comes later and would take these clicks. -->
+        <div class="absolute top-1.5 right-1.5 z-10 flex gap-1 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/file:opacity-100 [@media(hover:hover)]:group-focus-within/file:opacity-100">
           <Button as="a" :href="f.url" :download="f.fileName" variant="outline" size="icon" class="size-8 bg-card/90 backdrop-blur-sm dark:bg-card/90" :aria-label="`Download ${f.fileName}`">
             <Download class="size-4" />
           </Button>
