@@ -2,7 +2,7 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
-## Unreleased
+## 0.8.0 (2026-12-14)
 
 ### Changed
 - A new look for the whole app (#151):
@@ -16,6 +16,8 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ### Fixed
 - Settings → Users and a board's members show profile pictures, not only initials (#151)
+### Upgrade notes
+- No migration and no `.env` changes. The API adds a profile picture link to the user list and board members, so deploy the backend with the frontend
 
 ## 0.7.0 (2026-12-13)
 
