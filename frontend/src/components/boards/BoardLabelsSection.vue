@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsSection from "@/components/settings/SettingsSection.vue";
 import { reactive, ref, watch } from "vue";
 import { Plus, Trash2 } from "@lucide/vue";
 import {
@@ -156,30 +157,30 @@ function remove() {
 </script>
 
 <template>
-  <section class="rounded-xl border bg-card p-5" data-testid="board-labels-settings">
-    <div class="mb-4">
-      <h2 class="font-medium">Labels</h2>
-      <p class="text-sm text-muted-foreground">Everyone on the board can put these on tickets. Names are unique on the board.</p>
-    </div>
-
-    <p v-if="loadError" class="mb-3 text-sm text-destructive" data-testid="labels-error">
+  <SettingsSection
+    title="Labels"
+    description="Everyone on the board can put these on tickets. Names are unique on the board."
+    flush
+    data-testid="board-labels-settings"
+  >
+    <p v-if="loadError" class="px-4 py-4 text-sm text-destructive sm:px-5" data-testid="labels-error">
       {{ loadError }} <button type="button" class="underline" @click="load">Try again</button>
     </p>
-    <p v-else-if="loaded && !labels.length" class="mb-3 text-sm text-muted-foreground" data-testid="no-labels">No labels yet.</p>
-    <ul v-if="labels.length" class="mb-4 flex flex-col divide-y rounded-lg border">
-      <li v-for="label in labels" :key="label.id" class="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap sm:gap-3" :data-testid="`label-row-${label.name}`">
-        <span :class="['w-24 truncate rounded px-1.5 py-0.5 text-xs font-medium', LABEL_CHIP_CLASSES[label.color]]">{{ label.name }}</span>
+    <p v-else-if="loaded && !labels.length" class="px-4 py-5 text-sm text-muted-foreground sm:px-5" data-testid="no-labels">No labels yet.</p>
+    <ul v-if="labels.length" class="flex flex-col divide-y">
+      <li v-for="label in labels" :key="label.id" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5" :data-testid="`label-row-${label.name}`">
+        <span :class="['w-24 shrink-0 truncate rounded-md px-2 py-0.5 text-xs font-medium', LABEL_CHIP_CLASSES[label.color]]">{{ label.name }}</span>
         <Input
           v-model="drafts[label.id]"
           :maxlength="LABEL_MAX_NAME"
-          class="h-8 min-w-32 flex-1"
+          class="h-8 min-w-0 flex-1 basis-32"
           :aria-label="`Name of ${label.name}`"
           data-testid="label-name"
           @blur="saveName(label.id)"
           @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
         />
         <Select :model-value="label.color" @update:model-value="(v) => saveColor(label.id, v as LabelColor)">
-          <SelectTrigger size="sm" class="w-32" :aria-label="`Colour of ${label.name}`" data-testid="label-color">
+          <SelectTrigger size="sm" class="ml-[6.75rem] w-32 sm:ml-0" :aria-label="`Colour of ${label.name}`" data-testid="label-color">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -194,8 +195,16 @@ function remove() {
       </li>
     </ul>
 
-    <form v-if="!loadError" class="flex flex-wrap items-start gap-2 sm:flex-nowrap" novalidate data-testid="add-label-form" @submit.prevent="add">
-      <div class="flex min-w-40 flex-1 flex-col gap-1">
+    <form
+      v-if="!loadError"
+      class="flex flex-wrap items-start gap-x-3 gap-y-2 bg-muted/40 px-4 py-3.5 sm:flex-nowrap sm:px-5"
+      :class="labels.length || loaded ? 'border-t' : ''"
+      novalidate
+      data-testid="add-label-form"
+      @submit.prevent="add"
+    >
+      <Plus class="mt-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div class="flex min-w-0 flex-1 basis-40 flex-col gap-1">
         <Input
           v-model="newName"
           :maxlength="LABEL_MAX_NAME"
@@ -208,7 +217,7 @@ function remove() {
         <p v-if="newError" class="text-xs text-destructive" data-testid="new-label-error">{{ newError }}</p>
       </div>
       <Select v-model="newColor">
-        <SelectTrigger size="sm" class="w-32" aria-label="New label colour" data-testid="new-label-color">
+        <SelectTrigger size="sm" class="ml-7 w-32 sm:ml-0" aria-label="New label colour" data-testid="new-label-color">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -218,7 +227,7 @@ function remove() {
         </SelectContent>
       </Select>
       <Button type="submit" size="sm" variant="outline" :disabled="busy" data-testid="add-label">
-        <Plus class="size-4" /> Add label
+        Add label
       </Button>
     </form>
 
@@ -234,5 +243,5 @@ function remove() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </section>
+  </SettingsSection>
 </template>

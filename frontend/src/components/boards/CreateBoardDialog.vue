@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { Loader2 } from "@lucide/vue";
+import BoardMark from "@/components/common/BoardMark.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,7 +83,17 @@ async function submit() {
         </DialogDescription>
       </DialogHeader>
 
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+      <form class="flex flex-col gap-5" novalidate @submit.prevent="submit">
+        <!-- A preview of the board as the sidebar and ticket keys will show it. -->
+        <div class="flex items-center gap-3 rounded-xl bg-muted/60 px-3.5 py-3" aria-hidden="true" data-testid="create-board-preview">
+          <BoardMark :prefix="isValidPrefix(prefix) ? prefix : '?'" class="size-9 rounded-lg text-xs" />
+          <span class="min-w-0 flex-1 truncate font-display text-base font-semibold" :class="name.trim() ? '' : 'text-muted-foreground'">
+            {{ name.trim() || "New board" }}
+          </span>
+          <span class="shrink-0 rounded-md bg-card px-1.5 py-0.5 font-mono text-xs text-muted-foreground shadow-card">
+            {{ isValidPrefix(prefix) ? prefix : "MKT" }}-001
+          </span>
+        </div>
         <p
           v-if="formError"
           role="alert"
@@ -108,7 +119,7 @@ async function submit() {
             id="board-prefix"
             :model-value="prefix"
             maxlength="6"
-            class="w-32 font-mono uppercase"
+            class="w-32 font-mono tracking-wider uppercase"
             placeholder="SOC"
             :aria-invalid="!!prefixError"
             data-testid="board-prefix"
@@ -120,7 +131,7 @@ async function submit() {
 
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">Cancel</Button>
-          <Button type="submit" :disabled="loading" data-testid="create-board-submit">
+          <Button type="submit" variant="highlight" :disabled="loading" data-testid="create-board-submit">
             <Loader2 v-if="loading" class="size-4 animate-spin" />
             Create board
           </Button>

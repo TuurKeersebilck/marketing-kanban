@@ -64,6 +64,13 @@ const set = (key: Key, value: string, on: boolean) => emit("change", toggleFilte
 const countIn = (key: Key) => (props.filters[key] as string[]).filter((v) => !(key === "assignee" && v === ME)).length;
 const count = computed(() => activeFilterCount(props.filters));
 const mine = computed(() => has("assignee", ME));
+/** A filter chip: quiet text at rest, the highlighter when it is on. */
+const chip = (on: boolean) => [
+  "h-8 rounded-lg px-2.5 font-medium",
+  on
+    ? "bg-highlight text-highlight-foreground hover:bg-highlight/85 hover:text-highlight-foreground dark:hover:bg-highlight/85"
+    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]",
+];
 
 /** The search box: the address follows a moment after typing stops; a change from outside (Clear) shows at once. */
 const text = ref(props.filters.q);
@@ -91,8 +98,9 @@ onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-1.5 px-4 pt-3 sm:px-6" role="group" aria-label="Filters" data-testid="filter-bar">
-    <div class="relative w-full sm:w-56">
+  <div class="flex flex-wrap items-center gap-1 px-4 pt-3 sm:px-6" role="group" aria-label="Filters" data-testid="filter-bar">
+    <!-- Secondary to the board: borderless chips that only take colour (the highlighter) when they filter. -->
+    <div class="relative w-full sm:mr-1 sm:w-56">
       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         :model-value="text"
@@ -100,17 +108,18 @@ onBeforeUnmount(() => clearTimeout(timer));
         placeholder="Search this board"
         aria-label="Search this board"
         :maxlength="MAX_QUERY_LENGTH"
-        class="h-8 pl-8"
+        :class="['h-8 pl-8 shadow-none', text && 'border-ring/70']"
         data-testid="filter-search"
         @update:model-value="onType"
         @keydown.enter.prevent="flush"
       />
     </div>
     <!-- One line that scrolls sideways on a phone (#36), wrapping with the search from sm up. -->
-    <div class="scrollbar-hidden -mx-4 flex w-[calc(100%+2rem)] gap-1.5 overflow-x-auto px-4 *:shrink-0 sm:contents">
+    <div class="scrollbar-hidden -mx-4 flex w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4 pt-1 *:shrink-0 sm:contents">
       <Button
         size="sm"
-        :variant="mine ? 'secondary' : 'outline'"
+        variant="ghost"
+        :class="chip(mine)"
         :aria-pressed="mine"
         data-testid="filter-mine"
         @click="set('assignee', ME, !mine)"
@@ -119,9 +128,12 @@ onBeforeUnmount(() => clearTimeout(timer));
       </Button>
       <DropdownMenu v-for="m in menus" :key="m.key">
         <DropdownMenuTrigger as-child>
-          <Button size="sm" :variant="countIn(m.key) ? 'secondary' : 'outline'" :data-testid="`filter-${m.key}`">
+          <Button size="sm" variant="ghost" :class="chip(countIn(m.key) > 0)" :data-testid="`filter-${m.key}`">
             {{ m.title }}
-            <span v-if="countIn(m.key)" class="rounded bg-primary px-1 text-xs text-primary-foreground tabular-nums">{{ countIn(m.key) }}</span>
+            <span
+              v-if="countIn(m.key)"
+              class="-mr-0.5 rounded-full bg-highlight-foreground px-1.5 text-[11px] leading-[18px] font-semibold text-highlight tabular-nums"
+            >{{ countIn(m.key) }}</span>
             <ChevronDown class="size-3.5 opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -145,6 +157,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         v-if="count"
         size="sm"
         variant="ghost"
+        class="h-8 px-2 text-muted-foreground hover:text-foreground"
         data-testid="filter-clear"
         @click="emit('change', NO_FILTERS)"
       >

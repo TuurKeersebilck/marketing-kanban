@@ -52,7 +52,7 @@ function onFocusOut(event: FocusEvent) {
     <form
       v-if="open"
       ref="form"
-      class="flex flex-col gap-2 rounded-xl bg-muted/50 p-3"
+      class="flex flex-col gap-2 rounded-2xl bg-lane p-2"
       novalidate
       data-testid="board-add-column-form"
       @submit.prevent="submit"
@@ -65,12 +65,12 @@ function onFocusOut(event: FocusEvent) {
         :maxlength="COLUMN_MAX_NAME"
         placeholder="Column name, then Enter"
         aria-label="New column name"
-        class="h-8 bg-background"
+        class="h-8 bg-card"
         data-testid="board-new-column-name"
       />
       <div class="flex items-center gap-2">
         <Select v-model="category">
-          <SelectTrigger size="sm" class="flex-1 bg-background" aria-label="New column category" data-testid="board-new-column-category">
+          <SelectTrigger size="sm" class="flex-1 bg-card" aria-label="New column category" data-testid="board-new-column-category">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -83,7 +83,7 @@ function onFocusOut(event: FocusEvent) {
     <Button
       v-else
       variant="ghost"
-      class="w-full justify-start rounded-xl border border-dashed text-muted-foreground"
+      class="h-10 w-full justify-start rounded-2xl border-2 border-dashed border-foreground/[0.08] text-muted-foreground hover:border-foreground/15 hover:bg-lane hover:text-foreground dark:border-white/[0.07]"
       data-testid="board-add-column"
       @click="start"
     >

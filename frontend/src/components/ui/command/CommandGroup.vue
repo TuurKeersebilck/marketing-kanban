@@ -34,10 +34,10 @@ onUnmounted(() => {
     v-bind="delegatedProps"
     :id="id"
     data-slot="command-group"
-    :class="cn('text-foreground overflow-hidden p-1', props.class)"
+    :class="cn('text-foreground overflow-hidden p-1.5', props.class)"
     :hidden="isRender ? undefined : true"
   >
-    <ListboxGroupLabel v-if="heading" data-slot="command-group-heading" class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+    <ListboxGroupLabel v-if="heading" data-slot="command-group-heading" class="px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
       {{ heading }}
     </ListboxGroupLabel>
     <slot />

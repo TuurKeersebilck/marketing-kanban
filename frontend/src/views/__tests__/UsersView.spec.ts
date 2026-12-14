@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import UsersView from "@/views/UsersView.vue";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import { routes } from "@/router";
 import { useAuthStore } from "@/stores/auth";
 import { authService, type Me } from "@/services/auth";
@@ -19,11 +20,11 @@ const error = vi.fn();
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));
 
 const admin: WorkspaceUser = {
-  id: "1", displayName: "Ann", email: "ann@example.test", workspaceRole: "Admin", isDisabled: false, boards: [], createdAt: "",
+  id: "1", displayName: "Ann", email: "ann@example.test", workspaceRole: "Admin", isDisabled: false, boards: [], createdAt: "", avatarUrl: null,
 };
 const member: WorkspaceUser = {
   id: "2", displayName: "Bob", email: "bob@example.test", workspaceRole: "Member", isDisabled: false,
-  boards: [{ id: "b", name: "Social", role: "Admin" }], createdAt: "",
+  boards: [{ id: "b", name: "Social", role: "Admin" }], createdAt: "", avatarUrl: "/api/users/2/avatar?v=3",
 };
 
 async function mountAs(permissions: Me["workspacePermissions"]) {
@@ -53,6 +54,15 @@ describe("UsersView", () => {
     const wrapper = await mountAs([]);
     expect(userService.list).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("No access");
+    wrapper.unmount();
+  });
+
+  it("shows each person's profile picture, or initials without one", async () => {
+    const wrapper = await mountAs(["WorkspaceManageUsers"]);
+    expect(wrapper.findAllComponents(UserAvatar).map((a) => [a.props("name"), a.props("url")])).toEqual([
+      ["Ann", null],
+      ["Bob", "/api/users/2/avatar?v=3"],
+    ]);
     wrapper.unmount();
   });
 

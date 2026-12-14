@@ -178,4 +178,24 @@ public class ProfilePictureTests(PostgresFixture fixture) : DatabaseTestBase(fix
         Assert.Equal(expected, AvatarUrl(assigned.GetProperty("createdBy")));
         Assert.Equal(expected, AvatarUrl(assignable.EnumerateArray().Single()));
     }
+
+    [Fact]
+    public async Task The_picture_shows_in_the_user_list_and_the_board_members()
+    {
+        var ann = await TestUsers.AddAsync(Db, "ann@example.test", WorkspaceRole.Admin);
+        var bob = await TestUsers.AddAsync(Db, "bob@example.test");
+        var client = As(ann);
+        await client.PutAsync("/api/auth/me/avatar", Form(Png));
+        var board = await Json(await client.PostAsJsonAsync("/api/boards", new { name = "Launch", prefix = "LCH" }));
+        var boardId = board.GetProperty("id").GetString();
+
+        var users = (await Json(await client.GetAsync("/api/users"))).EnumerateArray()
+            .ToDictionary(u => u.GetProperty("id").GetGuid(), AvatarUrl);
+        var members = (await Json(await client.GetAsync($"/api/boards/{boardId}/members"))).EnumerateArray().ToList();
+
+        var expected = $"/api/users/{ann.Id}/avatar?v=1";
+        Assert.Equal(expected, users[ann.Id]);
+        Assert.Null(users[bob.Id]);
+        Assert.Equal(expected, AvatarUrl(Assert.Single(members)));
+    }
 }

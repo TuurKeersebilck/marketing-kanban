@@ -4,6 +4,19 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Changed
+- A new look for the whole app (#151):
+  - **Colours and type:** cool paper backgrounds with a faint lilac tint, deep ink text and one lilac accent that marks what is active, selected or yours. New fonts, bundled with the app: Bricolage Grotesque for headings, Instrument Sans for text, JetBrains Mono for ticket keys. The app now has a favicon
+  - **Navigation:** the content sits in a panel beside the sidebar, the sidebar has a Home link, and each board has its own coloured monogram. People's initials get a stable colour of their own
+  - **Board:** columns are tinted lanes with a status mark (a small square: outline, half filled, filled with a check) next to their name. Cards put the title first. Active filters are marked. The board's settings button reads **Board settings**. An empty column is one **+ Add ticket** box. The ⋯ menu on a column header appears when you point at the column (always on phones)
+  - **Ticket panel:** wider, with the title in large type, the status as a pill and calmer properties. The description has the same box as the comment field. Attachments show as tiles. Delete is less prominent
+  - **Home:** a greeting, the numbers that need you, and board cards with a progress bar
+  - **Other screens:** the sign-in pages are a split screen with the workspace name. Settings pages share one layout, help reads like documentation, and the dialogs and menus are restyled
+  - **Accessibility:** focus outlines and muted text meet WCAG AA contrast
+
+### Fixed
+- Settings → Users and a board's members show profile pictures, not only initials (#151)
+
 ## 0.7.0 (2026-12-13)
 
 ### Added

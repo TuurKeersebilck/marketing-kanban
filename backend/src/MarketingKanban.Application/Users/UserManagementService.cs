@@ -15,7 +15,9 @@ public sealed record UserDto(
     WorkspaceRole WorkspaceRole,
     bool IsDisabled,
     IReadOnlyList<UserBoardDto> Boards,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    /// <summary>The profile picture (#139), null for initials.</summary>
+    string? AvatarUrl);
 
 /// <summary>
 /// Settings → Users, for Workspace Admins: list everyone, change workspace roles, disable and enable.
@@ -116,7 +118,8 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
             u.IsDisabled,
             db.BoardMembers.Where(m => m.UserId == u.Id).OrderBy(m => m.Board.Name)
                 .Select(m => new UserBoardDto(m.BoardId, m.Board.Name, m.Role)).ToList(),
-            u.CreatedAt));
+            u.CreatedAt,
+            Domain.Entities.User.AvatarUrlOf(u.Id, u.HasAvatar, u.AvatarVersion)));
 
     private static NotFoundException UserNotFound() => new("USER_NOT_FOUND", "User not found.");
 }

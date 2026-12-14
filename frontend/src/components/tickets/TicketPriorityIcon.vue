@@ -5,19 +5,23 @@ import type { TicketPriority } from "@/services/tickets";
 
 const props = defineProps<{ priority: TicketPriority | null }>();
 
-const PRIORITY: Record<TicketPriority, { icon: typeof ChevronUp; class: string }> = {
-  Urgent: { icon: OctagonAlert, class: "text-red-600 dark:text-red-400" },
-  High: { icon: ChevronsUp, class: "text-orange-600 dark:text-orange-400" },
-  Medium: { icon: ChevronUp, class: "text-amber-600 dark:text-amber-400" },
-  Low: { icon: ChevronDown, class: "text-sky-600 dark:text-sky-400" },
+/**
+ * The icon carries the colour; the word stays quiet so it doesn't compete with the title. Urgent is the
+ * exception: its word is red and bold too, it should stand out.
+ */
+const PRIORITY: Record<TicketPriority, { icon: typeof ChevronUp; iconClass: string; text: string }> = {
+  Urgent: { icon: OctagonAlert, iconClass: "text-red-600 dark:text-red-400", text: "font-semibold text-red-700 dark:text-red-300" },
+  High: { icon: ChevronsUp, iconClass: "text-orange-600 dark:text-orange-400", text: "font-medium text-muted-foreground" },
+  Medium: { icon: ChevronUp, iconClass: "text-amber-600 dark:text-amber-400", text: "font-medium text-muted-foreground" },
+  Low: { icon: ChevronDown, iconClass: "text-sky-600/80 dark:text-sky-400/80", text: "font-medium text-muted-foreground" },
 };
 const shown = computed(() => (props.priority ? PRIORITY[props.priority] : null));
 </script>
 
 <template>
   <!-- The word is shown, not only the icon: a hover hint is slow to appear and phones have none. -->
-  <span v-if="shown" :class="['flex shrink-0 items-center gap-1 text-xs font-medium', shown.class]" data-testid="ticket-priority-icon">
-    <component :is="shown.icon" class="size-4" aria-hidden="true" />
+  <span v-if="shown" :class="['flex shrink-0 items-center gap-0.5 text-[11px] leading-4', shown.text]" data-testid="ticket-priority-icon">
+    <component :is="shown.icon" :class="['size-3.5', shown.iconClass]" :stroke-width="2.25" aria-hidden="true" />
     {{ priority }}<span class="sr-only"> priority</span>
   </span>
 </template>

@@ -31,6 +31,11 @@ const props = defineProps<{
   editable: boolean;
   /** Uploads an image for the text and gives its address; without it, pasted and dropped files are ignored. */
   uploadImage?: (file: File) => Promise<string | null>;
+  /**
+   * Show the field's box even when not editable. Editable, it always has the comment box's look (border,
+   * toolbar shown): an empty description must look like a field to click into. Read only, it is plain text.
+   */
+  framed?: boolean;
 }>();
 const emit = defineEmits<{
   /** On every change: the editor's HTML, or null when it is empty. */
@@ -66,7 +71,7 @@ const editor = useEditor({
       onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
     }),
   ],
-  editorProps: { attributes: { class: "rich-text min-h-24 px-3 py-2 outline-none", "data-testid": "description-editor" } },
+  editorProps: { attributes: { class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor" } },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: () => emit("blur"),
 });
@@ -137,16 +142,43 @@ const actions: Action[] = [
 </script>
 
 <template>
-  <div class="rounded-md border focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50" :class="{ 'border-transparent focus-within:ring-0': !editable }">
-    <div v-if="editable && editor" class="flex flex-wrap items-center gap-0.5 border-b p-1" role="toolbar" aria-label="Formatting">
+  <!--
+    Editable: the same box as the comment editor (CommentEditor.vue), toolbar always shown under the text,
+    sticky so it stays in reach in a long text. Read only (archived, no permission): plain text, no box.
+  -->
+  <div
+    class="group/editor relative rounded-xl border transition-[border-color,box-shadow]"
+    :class="editable || framed
+      ? 'border-input bg-card shadow-card focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/20'
+      : '-mx-3 border-transparent'"
+  >
+    <EditorContent :editor="editor" />
+    <form
+      v-if="linkOpen && editable"
+      class="flex items-center gap-2 border-t p-2"
+      data-testid="description-link-form"
+      @submit.prevent="applyLink"
+    >
+      <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.esc.prevent="linkOpen = false" />
+      <Button type="submit" size="sm">Apply</Button>
+      <Button v-if="editor?.isActive('link')" type="button" variant="ghost" size="icon" class="size-8" aria-label="Remove link" @click="removeLink">
+        <Unlink class="size-4" />
+      </Button>
+    </form>
+    <div
+      v-if="editable && editor"
+      class="sticky bottom-0 flex flex-wrap items-center gap-0.5 rounded-b-xl bg-card/95 px-1.5 pt-0.5 pb-1.5 backdrop-blur-sm"
+      role="toolbar"
+      aria-label="Formatting"
+    >
       <Button
         v-for="a in actions"
         :key="a.label"
         type="button"
         variant="ghost"
         size="icon"
-        class="size-7"
-        :class="{ 'bg-accent text-accent-foreground': a.active() }"
+        class="size-8 text-muted-foreground hover:text-foreground"
+        :class="{ 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight': a.active() }"
         :aria-label="a.label"
         :aria-pressed="a.active()"
         :title="a.label"
@@ -155,12 +187,13 @@ const actions: Action[] = [
       >
         <component :is="a.icon" class="size-4" />
       </Button>
+      <span class="mx-1 h-4 w-px bg-border" aria-hidden="true" />
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        class="size-7"
-        :class="{ 'bg-accent text-accent-foreground': editor.isActive('link') }"
+        class="size-8 text-muted-foreground hover:text-foreground"
+        :class="{ 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight': editor.isActive('link') }"
         aria-label="Link"
         title="Link"
         data-testid="description-link"
@@ -170,13 +203,5 @@ const actions: Action[] = [
         <LinkIcon class="size-4" />
       </Button>
     </div>
-    <form v-if="linkOpen && editable" class="flex items-center gap-2 border-b p-2" data-testid="description-link-form" @submit.prevent="applyLink">
-      <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.esc.prevent="linkOpen = false" />
-      <Button type="submit" size="sm">Apply</Button>
-      <Button v-if="editor?.isActive('link')" type="button" variant="ghost" size="icon" class="size-8" aria-label="Remove link" @click="removeLink">
-        <Unlink class="size-4" />
-      </Button>
-    </form>
-    <EditorContent :editor="editor" />
   </div>
 </template>

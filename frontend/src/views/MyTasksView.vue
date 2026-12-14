@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
-import { CircleCheck, Loader2 } from "@lucide/vue";
+import { CalendarDays, CircleCheck, Loader2 } from "@lucide/vue";
+import BoardMark from "@/components/common/BoardMark.vue";
+import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
@@ -88,12 +90,19 @@ async function onStatus(ticket: Ticket, value: unknown) {
 }
 
 const dueClass = (groupId: string) =>
-  groupId === "overdue" ? "text-destructive" : groupId === "today" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground";
+  groupId === "overdue"
+    ? "bg-red-500/12 text-red-700 dark:bg-red-400/15 dark:text-red-300"
+    : groupId === "today"
+      ? "bg-amber-400/20 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300"
+      : "text-muted-foreground";
+
+const boardCount = computed(() => new Set(tickets.value.map((t) => t.boardId)).size);
+const overdueCount = computed(() => groups.value.find((g) => g.id === "overdue")?.tickets.length ?? 0);
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6" data-testid="my-tasks">
-    <LoadingState v-if="loading && !loaded" />
+  <div class="page-container gap-8" data-testid="my-tasks">
+    <LoadingState v-if="loading && !loaded" :rows="5" />
     <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load" />
     <EmptyState
       v-else-if="!tickets.length"
@@ -102,29 +111,50 @@ const dueClass = (groupId: string) =>
       description="Open tickets assigned to you on any board show up here, soonest due first."
     />
     <template v-else>
-      <section v-for="g in groups" :key="g.id" :data-testid="`tasks-${g.id}`">
-        <h2 class="mb-2 flex items-center gap-2 text-sm font-semibold">
-          {{ g.title }}
-          <span class="rounded-full bg-muted px-2 text-xs font-normal text-muted-foreground">{{ g.tickets.length }}</span>
+      <header class="flex flex-col gap-1">
+        <h2 class="page-title">
+          {{ tickets.length }} open {{ tickets.length === 1 ? "ticket" : "tickets" }}
         </h2>
-        <ul class="divide-y rounded-xl border bg-card">
+        <p class="text-sm text-muted-foreground">
+          Assigned to you on {{ boardCount }} {{ boardCount === 1 ? "board" : "boards" }}<template v-if="overdueCount">,
+            <span class="font-medium text-destructive">{{ overdueCount }} overdue</span></template>.
+        </p>
+      </header>
+      <section v-for="g in groups" :key="g.id" class="flex flex-col gap-2" :data-testid="`tasks-${g.id}`">
+        <h3 class="flex items-center gap-2 px-1 font-display text-sm font-semibold" :class="g.id === 'overdue' ? 'text-destructive' : ''">
+          {{ g.title }}
+          <span class="count-pill font-sans">{{ g.tickets.length }}</span>
+        </h3>
+        <ul class="list-card">
           <li
             v-for="t in g.tickets"
             :key="t.id"
-            class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
+            class="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-foreground/2.5 dark:hover:bg-white/3 sm:flex-row sm:items-center sm:gap-4"
             :data-testid="`task-${t.key}`"
           >
-            <RouterLink :to="`/b/${boardOf(t)?.prefix}/${t.key}`" class="group min-w-0 flex-1">
-              <div class="flex min-w-0 items-baseline gap-2">
-                <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ t.key }}</span>
-                <span class="truncate text-sm font-medium group-hover:underline">{{ t.title }}</span>
-              </div>
-              <div class="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-                <span>{{ boardOf(t)?.name }}</span>
-                <span v-if="t.dueDate" :class="dueClass(g.id)" data-testid="task-due">· Due {{ formatDueDate(t.dueDate) }}</span>
+            <RouterLink
+              :to="`/b/${boardOf(t)?.prefix}/${t.key}`"
+              class="group flex min-w-0 flex-1 items-start gap-3 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/80"
+            >
+              <StatusGlyph v-if="columnOf(t)" :category="columnOf(t)!.category" class="mt-0.5 size-4" />
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-medium group-hover:underline group-hover:decoration-ring group-hover:decoration-2 group-hover:underline-offset-2">{{ t.title }}</p>
+                <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span class="font-mono">{{ t.key }}</span>
+                  <span class="flex min-w-0 items-center gap-1.5">
+                    <BoardMark v-if="boardOf(t)" :prefix="boardOf(t)!.prefix" class="size-4 rounded-[4px] text-[7px]" />
+                    <span class="truncate">{{ boardOf(t)?.name }}</span>
+                  </span>
+                  <span
+                    v-if="t.dueDate"
+                    class="inline-flex items-center gap-1 rounded-md font-medium"
+                    :class="[dueClass(g.id), g.id === 'overdue' || g.id === 'today' ? 'px-1.5 py-0.5' : '']"
+                    data-testid="task-due"
+                  ><CalendarDays class="size-3" aria-hidden="true" /> Due {{ formatDueDate(t.dueDate) }}</span>
+                </div>
               </div>
             </RouterLink>
-            <div class="flex shrink-0 items-center gap-2">
+            <div class="flex shrink-0 items-center gap-2 pl-7 sm:pl-0">
               <Loader2 v-if="busy.has(t.id)" class="size-4 animate-spin text-muted-foreground" />
               <Select
                 :model-value="t.columnId"
@@ -135,7 +165,9 @@ const dueClass = (groupId: string) =>
                   <SelectValue :placeholder="columnOf(t)?.name" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem v-for="c in boardOf(t)?.columns ?? []" :key="c.id" :value="c.id">{{ c.name }}</SelectItem>
+                  <SelectItem v-for="c in boardOf(t)?.columns ?? []" :key="c.id" :value="c.id">
+                    <StatusGlyph :category="c.category" />{{ c.name }}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>

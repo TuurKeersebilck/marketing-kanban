@@ -4,7 +4,7 @@ import HelpLink from "../HelpLink.vue";
 
 <template>
   <h3>Creating tickets</h3>
-  <p>Click <strong>+ Add</strong> at the bottom of a column, type a title and press <kbd>Enter</kbd>. The box stays open, so you can type the next one straight away. A new ticket goes to the bottom of its column.</p>
+  <p>Click <strong>+ Add ticket</strong> at the bottom of a column (in an empty column it fills the column), type a title and press <kbd>Enter</kbd>. The box stays open, so you can type the next one straight away. A new ticket goes to the bottom of its column.</p>
 
   <h3>The side panel</h3>
   <p>Click a card to open the ticket in the side panel. The address changes to the ticket's key (for example <code>/b/SOC/SOC-012</code>), so you can send it to someone: <strong>Copy link</strong> at the top of the panel copies it for you. <kbd>Esc</kbd> or the close button closes the panel.</p>

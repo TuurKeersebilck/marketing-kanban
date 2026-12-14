@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, markRaw, nextTick, ref, shallowRef, watch, type Component } from "vue";
 import { useRoute } from "vue-router";
-import { ArrowLeft, ArrowRight } from "@lucide/vue";
+import { ArrowLeft, ArrowRight, BookOpen } from "@lucide/vue";
 import HelpAsk from "@/help/HelpAsk.vue";
 import { HELP_PAGES, HELP_TOPICS, helpTopic } from "@/help/topics";
 import { headingAnchor } from "@/help/search";
@@ -69,64 +69,107 @@ watch(
     if (scroller) scroller.scrollTop = 0;
   },
 );
-const next = computed(() => {
-  const i = HELP_TOPICS.findIndex((t) => t.slug === topic.value?.slug);
-  return i >= 0 ? HELP_TOPICS[i + 1] : undefined;
-});
+const index = computed(() => HELP_TOPICS.findIndex((t) => t.slug === topic.value?.slug));
+const next = computed(() => (index.value >= 0 ? HELP_TOPICS[index.value + 1] : undefined));
+/** Topic numbers in reading order, as on a contents page: 01, 02, ... */
+const number = (i: number) => String(i + 1).padStart(2, "0");
 usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Help")));
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-5xl gap-8 p-4 sm:p-6">
-    <nav class="hidden w-56 shrink-0 xl:block" aria-label="Help topics">
-      <RouterLink to="/help" class="mb-2 block text-sm font-semibold">Help</RouterLink>
-      <ul class="space-y-0.5 text-sm">
-        <li v-for="t in HELP_TOPICS" :key="t.slug">
-          <RouterLink
-            :to="`/help/${t.slug}`"
-            :class="['block rounded-md px-2 py-1.5', t.slug === topic?.slug ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground']"
-          >
-            {{ t.title }}
-          </RouterLink>
-        </li>
-      </ul>
+  <!-- A documentation layout: the topics as a contents list on the left (wide screens), the page on the
+       right at a readable measure. No h1 here: the layout's top bar has it. -->
+  <div class="mx-auto flex w-full gap-12 px-4 pt-6 pb-16 sm:px-8 sm:pt-10" :class="topic || unknown ? 'max-w-6xl' : 'max-w-5xl'">
+    <nav v-if="topic || unknown" class="hidden w-60 shrink-0 xl:block" aria-label="Help topics">
+      <div class="sticky top-0">
+        <RouterLink
+          to="/help"
+          class="mb-3 flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80"
+        >
+          <BookOpen class="size-4 text-muted-foreground" aria-hidden="true" /> Help
+        </RouterLink>
+        <ul class="space-y-0.5 text-sm">
+          <li v-for="(t, i) in HELP_TOPICS" :key="t.slug">
+            <RouterLink
+              :to="`/help/${t.slug}`"
+              :class="[
+                'relative flex gap-2.5 rounded-lg px-2 py-1.5 leading-snug transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/80',
+                t.slug === topic?.slug
+                  ? 'bg-card font-medium text-foreground shadow-card'
+                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+              ]"
+              :aria-current="t.slug === topic?.slug ? 'page' : undefined"
+            >
+              <span
+                class="mt-px w-5 shrink-0 font-mono text-[11px] leading-5"
+                :class="t.slug === topic?.slug ? 'text-foreground' : 'text-muted-foreground'"
+                aria-hidden="true"
+              >{{ number(i) }}</span>
+              {{ t.title }}
+              <span v-if="t.slug === topic?.slug" class="absolute inset-y-2 -left-px w-0.75 rounded-full bg-ring" aria-hidden="true" />
+            </RouterLink>
+          </li>
+        </ul>
+      </div>
     </nav>
 
     <section ref="root" class="min-w-0 flex-1" data-testid="help">
       <template v-if="unknown">
-        <h2 class="text-xl font-semibold" data-testid="help-title">There is no help page here</h2>
-        <p class="mt-2 text-sm text-muted-foreground"><RouterLink to="/help" class="underline">See all help topics</RouterLink></p>
+        <h2 class="page-title" data-testid="help-title">There is no help page here</h2>
+        <p class="mt-3 text-sm text-muted-foreground"><RouterLink to="/help" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">See all help topics</RouterLink></p>
       </template>
 
       <template v-else-if="topic">
-        <HelpAsk class="max-w-prose" @same-page="showHash" />
-        <RouterLink to="/help" class="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground xl:hidden">
-          <ArrowLeft class="size-4" /> All help topics
-        </RouterLink>
-        <h2 class="mb-4 text-xl font-semibold" data-testid="help-title">{{ topic.title }}</h2>
-        <ErrorState v-if="pageFailed" message="This help page couldn't be loaded." @retry="loadPage" />
-        <article v-else ref="article" class="rich-text help-page max-w-prose">
-          <component :is="page" />
-        </article>
-        <RouterLink
-          v-if="next"
-          :to="`/help/${next.slug}`"
-          class="mt-8 inline-flex items-center gap-1 text-sm font-medium text-primary"
-          data-testid="help-next"
-        >
-          Next: {{ next.title }} <ArrowRight class="size-4" />
-        </RouterLink>
+        <div class="max-w-[70ch]">
+          <RouterLink
+            to="/help"
+            class="-ml-2 mb-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80 xl:hidden"
+          >
+            <ArrowLeft class="size-4" /> All help topics
+          </RouterLink>
+          <HelpAsk compact @same-page="showHash" />
+          <p class="mt-8 font-mono text-xs text-muted-foreground" aria-hidden="true">{{ number(index) }} / {{ number(HELP_TOPICS.length - 1) }}</p>
+          <h2 class="page-title mt-1" data-testid="help-title">{{ topic.title }}</h2>
+          <p class="mt-2 text-base text-muted-foreground">{{ topic.summary }}</p>
+          <div class="mt-6 mb-8 h-px bg-border" />
+          <ErrorState v-if="pageFailed" message="This help page couldn't be loaded." @retry="loadPage" />
+          <!-- Sized up from the comment-sized .rich-text default: this is reading text. -->
+          <article v-else ref="article" class="rich-text help-page">
+            <component :is="page" />
+          </article>
+          <RouterLink
+            v-if="next"
+            :to="`/help/${next.slug}`"
+            class="group mt-12 flex items-center justify-between gap-4 rounded-xl border bg-card p-5 shadow-card transition-shadow outline-none hover:shadow-lift focus-visible:ring-3 focus-visible:ring-ring/80"
+            data-testid="help-next"
+          >
+            <span class="min-w-0">
+              <span class="block text-xs font-medium text-muted-foreground">Next</span>
+              <span class="mt-0.5 block font-display text-lg font-semibold">{{ next.title }}</span>
+            </span>
+            <ArrowRight class="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none" aria-hidden="true" />
+          </RouterLink>
+        </div>
       </template>
 
       <template v-else>
-        <h2 class="text-xl font-semibold" data-testid="help-title">Help</h2>
-        <p class="mt-1 mb-5 text-sm text-muted-foreground">What the app can do and how to use it. Ask a question, or pick a topic.</p>
-        <HelpAsk class="max-w-prose" @same-page="showHash" />
-        <ul class="grid gap-3 sm:grid-cols-2" data-testid="help-topics">
-          <li v-for="t in HELP_TOPICS" :key="t.slug">
-            <RouterLink :to="`/help/${t.slug}`" class="block h-full rounded-lg border p-4 transition-colors hover:bg-muted/50">
-              <span class="block font-medium">{{ t.title }}</span>
-              <span class="mt-1 block text-sm text-muted-foreground">{{ t.summary }}</span>
+        <div class="max-w-3xl">
+          <h2 class="page-title" data-testid="help-title">Help</h2>
+          <p class="mt-2 text-base text-muted-foreground">What the app can do and how to use it. Ask a question, or pick a topic.</p>
+          <HelpAsk class="mt-8" @same-page="showHash" />
+        </div>
+        <ul class="mt-10 grid gap-3 sm:grid-cols-2" data-testid="help-topics">
+          <li v-for="(t, i) in HELP_TOPICS" :key="t.slug">
+            <RouterLink
+              :to="`/help/${t.slug}`"
+              class="group flex h-full gap-4 rounded-xl border bg-card p-5 shadow-card transition-shadow outline-none hover:shadow-lift focus-visible:ring-3 focus-visible:ring-ring/80"
+            >
+              <span class="mt-1 font-mono text-xs text-muted-foreground" aria-hidden="true">{{ number(i) }}</span>
+              <span class="min-w-0 flex-1">
+                <span class="block font-display text-base font-semibold">{{ t.title }}</span>
+                <span class="mt-1 block text-sm text-muted-foreground">{{ t.summary }}</span>
+              </span>
+              <ArrowRight class="mt-1 size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" aria-hidden="true" />
             </RouterLink>
           </li>
         </ul>
