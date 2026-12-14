@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useEventListener } from "@vueuse/core";
 import { ListboxFilter } from "reka-ui";
-import { Loader2, Search } from "@lucide/vue";
+import { CornerDownLeft, Loader2, Search } from "@lucide/vue";
 import { Badge } from "@/components/ui/badge";
+import BoardMark from "@/components/common/BoardMark.vue";
 import { CommandDialog, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 import { resultPath, searchService, type SearchResult } from "@/services/search";
 import { toApiError } from "@/lib/apiError";
@@ -84,45 +85,70 @@ const empty = computed(() => !loading.value && !failed.value && searched.value &
 
 <template>
   <CommandDialog v-model:open="open" title="Search tickets" description="Find a ticket by key, title or description">
-    <div class="flex h-11 items-center gap-2 border-b px-3">
-      <Loader2 v-if="loading" class="size-4 shrink-0 animate-spin opacity-50" />
-      <Search v-else class="size-4 shrink-0 opacity-50" />
+    <div class="flex h-14 items-center gap-3 border-b pr-12 pl-4">
+      <Loader2 v-if="loading" class="size-5 shrink-0 animate-spin text-muted-foreground" />
+      <Search v-else class="size-5 shrink-0 text-muted-foreground" />
       <ListboxFilter
         v-model="query"
         auto-focus
         placeholder="Search tickets: SOC-12, a title, words from a description"
         aria-label="Search tickets"
-        class="flex h-10 w-full bg-transparent py-3 text-sm outline-hidden placeholder:text-muted-foreground"
+        class="flex h-12 w-full min-w-0 bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:text-[0.9375rem]"
         data-testid="quick-jump-input"
       />
     </div>
-    <CommandList class="max-h-[min(60vh,420px)]">
-      <CommandGroup v-if="results.length">
+    <CommandList class="max-h-[min(60vh,440px)]">
+      <CommandGroup v-if="results.length" heading="Tickets">
       <CommandItem
         v-for="r in results"
         :key="r.id"
         :value="r.id"
-        class="flex flex-col items-start gap-0.5 py-2"
+        class="group/result items-start py-2"
         :data-testid="`quick-jump-${r.key}`"
         @select="go(r)"
       >
-        <div class="flex w-full min-w-0 items-center gap-2">
-          <span class="shrink-0 font-mono text-xs text-muted-foreground">{{ r.key }}</span>
-          <span class="truncate font-medium">{{ r.title }}</span>
-          <Badge v-if="r.isArchived" variant="secondary" class="ml-auto shrink-0">Archived</Badge>
+        <BoardMark :prefix="r.boardPrefix" class="mt-0.5 size-7 rounded-lg text-[10px]" />
+        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div class="flex w-full min-w-0 items-center gap-2">
+            <span class="truncate font-medium">{{ r.title }}</span>
+            <Badge v-if="r.isArchived" variant="secondary" class="ml-auto shrink-0">Archived</Badge>
+          </div>
+          <span class="flex w-full min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
+            <span class="shrink-0 font-mono text-foreground/80">{{ r.key }}</span>
+            <span aria-hidden="true">·</span>
+            <span class="shrink-0">{{ r.boardName }}</span>
+            <span aria-hidden="true">·</span>
+            <span class="shrink-0">{{ r.columnName }}</span>
+            <template v-if="r.snippet"><span aria-hidden="true">·</span> <span class="truncate italic">{{ r.snippet }}</span></template>
+          </span>
         </div>
-        <span class="w-full truncate text-xs text-muted-foreground">
-          {{ r.boardName }} · {{ r.columnName }}<template v-if="r.snippet"> · {{ r.snippet }}</template>
-        </span>
+        <CornerDownLeft class="mt-1.5 size-3.5 shrink-0 opacity-0 group-data-[highlighted]/result:opacity-100" aria-hidden="true" />
       </CommandItem>
       </CommandGroup>
     </CommandList>
-    <p v-if="!query.trim()" class="px-4 py-6 text-center text-sm text-muted-foreground">
-      Type a ticket key or words to search the boards you can see.
-    </p>
-    <p v-else-if="failed" class="px-4 py-6 text-center text-sm text-destructive" role="alert">{{ failed }}</p>
-    <p v-else-if="empty" class="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="quick-jump-empty">
-      No tickets match “{{ searched }}”.
-    </p>
+    <div v-if="!query.trim()" class="flex flex-col items-center gap-3 px-6 py-8 text-center">
+      <p class="text-sm text-muted-foreground">Type a ticket key or words to search the boards you can see.</p>
+      <p class="flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground" aria-hidden="true">
+        Try
+        <span class="rounded-md border bg-card px-1.5 py-0.5 font-mono text-foreground shadow-card">SOC-12</span>
+        <span class="rounded-md border bg-card px-1.5 py-0.5 font-mono text-foreground shadow-card">soc12</span>
+        <span class="rounded-md border bg-card px-1.5 py-0.5 text-foreground shadow-card">launch video</span>
+      </p>
+    </div>
+    <p v-else-if="failed" class="px-4 py-8 text-center text-sm text-destructive" role="alert">{{ failed }}</p>
+    <div v-else-if="empty" class="flex flex-col items-center gap-3 px-6 py-8 text-center" data-testid="quick-jump-empty">
+      <svg viewBox="0 0 16 16" class="size-8 text-status-unstarted" aria-hidden="true">
+        <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.25" stroke-dasharray="1.9 1.7" />
+        <path d="M10.8 10.8 14.5 14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+      <p class="text-sm text-muted-foreground">
+        No tickets match <span class="font-medium text-foreground">“{{ searched }}”</span>.
+      </p>
+    </div>
+    <div class="hidden items-center gap-4 border-t bg-muted/40 px-4 py-2 text-[11px] text-muted-foreground sm:flex" aria-hidden="true">
+      <span class="flex items-center gap-1.5"><kbd class="rounded border bg-card px-1 font-mono">↑</kbd><kbd class="rounded border bg-card px-1 font-mono">↓</kbd> to move</span>
+      <span class="flex items-center gap-1.5"><kbd class="rounded border bg-card px-1 font-mono">↵</kbd> to open</span>
+      <span class="flex items-center gap-1.5"><kbd class="rounded border bg-card px-1 font-mono">esc</kbd> to close</span>
+    </div>
   </CommandDialog>
 </template>

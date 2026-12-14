@@ -27,12 +27,14 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
 
 <template>
   <AuthCard title="Forgot your password?" subtitle="We'll email you a link to choose a new one.">
-    <div v-if="sent" class="flex flex-col items-center gap-4 text-center" data-testid="forgot-sent">
-      <MailCheck class="size-8 text-primary" />
+    <div v-if="sent" class="flex flex-col gap-5" data-testid="forgot-sent">
+      <span class="flex size-12 items-center justify-center rounded-2xl bg-highlight text-highlight-foreground">
+        <MailCheck class="size-6" aria-hidden="true" />
+      </span>
       <p class="text-sm text-muted-foreground">
         If {{ email.trim() }} has an account, a link is on its way. It works for one hour.
       </p>
-      <Button variant="outline" as-child class="w-full"><RouterLink to="/login">Back to sign in</RouterLink></Button>
+      <Button variant="outline" size="lg" as-child class="w-full"><RouterLink to="/login">Back to sign in</RouterLink></Button>
     </div>
 
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
@@ -57,11 +59,11 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
           {{ emailError ?? fieldError }}
         </p>
       </div>
-      <Button type="submit" class="w-full" :disabled="loading" data-testid="forgot-submit">
+      <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="loading" data-testid="forgot-submit">
         <Loader2 v-if="loading" class="size-4 animate-spin" />
         Send link
       </Button>
-      <RouterLink to="/login" class="text-center text-xs text-muted-foreground hover:text-foreground hover:underline">
+      <RouterLink to="/login" class="self-center text-sm text-muted-foreground hover:text-foreground hover:underline">
         Back to sign in
       </RouterLink>
     </form>

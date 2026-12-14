@@ -92,7 +92,7 @@ function onKeydown(event: KeyboardEvent) {
         :maxlength="LABEL_MAX_NAME"
         :placeholder="canCreate ? 'Find or create a label' : 'Find a label'"
         aria-label="Find or create a label"
-        class="mx-1 mb-1 h-8 w-[calc(100%-0.5rem)] rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        class="mx-1 mb-1 h-8 w-[calc(100%-0.5rem)] rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/80"
         data-testid="label-search"
         @keydown="onKeydown"
       />

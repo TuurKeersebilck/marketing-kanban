@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import type { Assignee, UserRef } from "@/services/tickets";
 
 const props = withDefaults(defineProps<{
@@ -35,7 +36,7 @@ const assigned = (id: string) => props.assignees.some((a) => a.id === id);
     <DropdownMenuTrigger as-child :disabled="disabled">
       <slot />
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" class="w-60" :data-testid="`${testid}-menu`">
+    <DropdownMenuContent align="start" class="w-60" :data-testid="`${testid}-menu`">
       <DropdownMenuLabel>{{ label }}</DropdownMenuLabel>
       <DropdownMenuSeparator />
       <p v-if="!items.length" class="px-2 py-1.5 text-sm text-muted-foreground">{{ emptyText }}</p>
@@ -47,6 +48,7 @@ const assigned = (id: string) => props.assignees.some((a) => a.id === id);
         @select.prevent
         @update:model-value="(on: boolean) => emit('toggle', user.id, on)"
       >
+        <UserAvatar :name="user.displayName" :url="user.avatarUrl" :class="['size-5 text-[9px]', user.isDisabled && 'opacity-50']" aria-hidden="true" />
         <span class="truncate">{{ user.displayName }}</span>
         <span v-if="user.isDisabled" class="ml-auto text-xs text-muted-foreground">disabled</span>
       </DropdownMenuCheckboxItem>

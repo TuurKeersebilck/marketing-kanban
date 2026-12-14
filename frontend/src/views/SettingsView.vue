@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Loader2, Mail } from "@lucide/vue";
-import SettingsTabs from "@/components/settings/SettingsTabs.vue";
+import { Loader2, Send } from "@lucide/vue";
+import SettingsLayout from "@/components/settings/SettingsLayout.vue";
+import SettingsSection from "@/components/settings/SettingsSection.vue";
 import WorkspaceSettingsSection from "@/components/settings/WorkspaceSettingsSection.vue";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/auth";
@@ -20,30 +21,25 @@ async function sendTestEmail() {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
-    <SettingsTabs />
+  <SettingsLayout>
     <WorkspaceSettingsSection v-if="auth.can('WorkspaceManageSettings')" />
-    <section
+    <SettingsSection
       v-if="auth.can('WorkspaceManageSettings')"
-      class="rounded-xl border bg-card p-5"
+      title="Email"
+      description="Sent through the SMTP server set on the server."
       data-testid="email-settings"
     >
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex items-start gap-3">
-          <div class="rounded-md bg-muted p-2"><Mail class="size-4" /></div>
-          <div>
-            <h2 class="font-medium">Email</h2>
-            <p class="text-sm text-muted-foreground">
-              Sent through the SMTP server set on the server. Send yourself a test to check it works.
-            </p>
-          </div>
+        <div>
+          <p class="text-sm font-medium">Test the connection</p>
+          <p class="text-sm text-muted-foreground">Send yourself a test email to check it works.</p>
         </div>
-        <Button variant="outline" :disabled="sending" data-testid="send-test-email" @click="sendTestEmail">
+        <Button variant="outline" class="shrink-0 self-start sm:self-auto" :disabled="sending" data-testid="send-test-email" @click="sendTestEmail">
           <Loader2 v-if="sending" class="size-4 animate-spin" />
+          <Send v-else class="size-4" />
           Send test email
         </Button>
       </div>
-    </section>
-
-  </div>
+    </SettingsSection>
+  </SettingsLayout>
 </template>

@@ -34,9 +34,9 @@ const matches = computed(() => {
 
 <template>
   <Combobox v-model="model" :ignore-filter="true" :disabled="disabled">
-    <ComboboxAnchor as-child class="w-full sm:w-72">
+    <ComboboxAnchor as-child class="w-full sm:w-80">
       <ComboboxTrigger as-child>
-        <Button :id="id" variant="outline" class="w-full justify-between font-normal sm:w-72" data-testid="timezone-trigger">
+        <Button :id="id" variant="outline" class="w-full justify-between font-normal sm:w-80" data-testid="timezone-trigger">
           <span class="truncate">{{ label(model) }}</span>
           <ChevronsUpDown class="size-4 opacity-50" />
         </Button>

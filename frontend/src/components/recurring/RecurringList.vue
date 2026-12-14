@@ -113,9 +113,9 @@ const empty = computed(() => !loading.value && !error.value && tasks.value.lengt
 
 <template>
   <div class="flex flex-col gap-3" data-testid="recurring">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex items-center justify-between gap-x-4 gap-y-3 max-sm:flex-col max-sm:items-start">
       <p class="text-sm text-muted-foreground">Tickets created for you on a schedule, at 06:00 on each date.</p>
-      <Button v-if="canManage" size="sm" data-testid="recurring-new" @click="openNew"><Plus class="size-4" /> New recurring ticket</Button>
+      <Button v-if="canManage" size="sm" class="shrink-0" data-testid="recurring-new" @click="openNew"><Plus class="size-4" /> New recurring ticket</Button>
     </div>
 
     <LoadingState v-if="loading && !tasks.length" />
@@ -127,29 +127,46 @@ const empty = computed(() => !loading.value && !error.value && tasks.value.lengt
       :description="canManage ? 'Create one here, or use Repeat on a ticket.' : 'Board members can create them.'"
     />
 
-    <ul v-else class="divide-y rounded-md border">
+    <!-- One card, rows divided by rules: a repeat icon (dimmed when it won't run), the title and its rhythm,
+         then who gets it and when it runs next. -->
+    <ul v-else class="list-card">
       <li
         v-for="task in tasks"
         :key="task.id"
-        class="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-4"
+        class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
         :class="task.isPaused || !task.nextRunDate ? 'text-muted-foreground' : ''"
         :data-testid="`recurring-row-${task.id}`"
       >
-        <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="truncate font-medium" :class="task.isPaused || !task.nextRunDate ? '' : 'text-foreground'">{{ task.title }}</span>
-            <Badge v-if="task.isPaused" variant="secondary">Paused</Badge>
-            <Badge v-else-if="!task.nextRunDate" variant="outline">Ended</Badge>
-            <LabelChips :labels="labelsOf(task)" />
+        <div class="flex min-w-0 flex-1 items-start gap-3">
+          <span
+            :class="[
+              'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg',
+              task.isPaused || !task.nextRunDate ? 'bg-muted text-muted-foreground' : 'bg-highlight/60 text-highlight-foreground dark:bg-highlight/15 dark:text-highlight',
+            ]"
+            aria-hidden="true"
+          >
+            <Repeat class="size-4" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="truncate font-medium" :class="task.isPaused || !task.nextRunDate ? '' : 'text-foreground'">{{ task.title }}</span>
+              <Badge v-if="task.isPaused" variant="secondary">Paused</Badge>
+              <Badge v-else-if="!task.nextRunDate" variant="outline">Ended</Badge>
+              <LabelChips :labels="labelsOf(task)" />
+            </div>
+            <p class="mt-0.5 text-[13px] text-muted-foreground">
+              {{ describeRecurrence(task) }} · {{ columnName(task.columnId) }}
+            </p>
           </div>
-          <p class="text-sm text-muted-foreground">
-            {{ describeRecurrence(task) }} · {{ columnName(task.columnId) }}
-          </p>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 max-sm:pl-11">
           <AssigneeAvatars :assignees="task.assignees.map((a) => ({ ...a, isDisabled: false }))" />
-          <span class="w-36 text-sm whitespace-nowrap tabular-nums" data-testid="recurring-next">{{ nextText(task) }}</span>
-          <div v-if="canManage" class="flex items-center">
+          <span
+            class="w-28 text-[13px] font-medium whitespace-nowrap tabular-nums"
+            :class="task.isPaused || !task.nextRunDate ? 'text-muted-foreground' : 'text-foreground'"
+            data-testid="recurring-next"
+          >{{ nextText(task) }}</span>
+          <div v-if="canManage" class="ml-auto flex items-center text-muted-foreground">
             <Button size="icon-sm" variant="ghost" :aria-label="`Edit ${task.title}`" data-testid="recurring-edit" @click="openEdit(task)">
               <Pencil class="size-4" />
             </Button>

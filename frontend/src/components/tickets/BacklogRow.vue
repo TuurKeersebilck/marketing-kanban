@@ -30,31 +30,43 @@ function onContextMenu(event: MouseEvent) {
 
 <template>
   <div
-    class="group flex items-center gap-1 rounded-lg border bg-card pr-2 text-sm shadow-xs"
+    class="group flex items-center gap-1 pr-2 text-sm transition-colors hover:bg-foreground/[0.025] dark:hover:bg-white/[0.03]"
     :data-testid="`backlog-${ticket.key}`"
     @contextmenu="onContextMenu"
   >
-    <span v-if="canMove" class="backlog-handle flex cursor-grab self-stretch items-center pl-1.5 text-muted-foreground" aria-hidden="true">
+    <!-- A row in the backlog's list (the list is the card, rows are divided by rules). On a phone the
+      details wrap under the title instead of squeezing it. -->
+    <span
+      v-if="canMove"
+      class="backlog-handle flex cursor-grab items-center self-stretch pl-2 text-muted-foreground/60 transition-colors group-hover:text-muted-foreground"
+      aria-hidden="true"
+    >
       <GripVertical class="size-4" />
     </span>
     <button
       type="button"
-      class="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2.5 text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      :class="[
+        'flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md py-3 text-left focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:outline-none sm:flex-nowrap',
+        canMove ? 'pr-2 pl-1' : 'px-3',
+      ]"
       @click="emit('open')"
     >
-      <span class="w-16 shrink-0 font-mono text-xs text-muted-foreground">{{ ticket.key }}</span>
-      <span class="min-w-0 flex-1 truncate">{{ ticket.title }}</span>
-      <!-- Hidden on small screens by a wrapper: LabelChips' own display classes would fight these. -->
-      <span class="hidden max-w-60 overflow-hidden md:block"><LabelChips :labels="ticket.labels" /></span>
-      <span class="hidden md:block"><TicketBadges :badges="ticket.badges" /></span>
-      <TicketDueDate :due-date="ticket.dueDate" :time-zone="timeZone" />
-      <TicketPriorityIcon :priority="ticket.priority" />
-      <AssigneeAvatars :assignees="ticket.assignees" />
+      <span class="w-16 shrink-0 font-mono text-[11px] tracking-tight text-muted-foreground">{{ ticket.key }}</span>
+      <span class="min-w-0 flex-1 truncate font-medium max-sm:basis-[calc(100%-4.75rem)]">{{ ticket.title }}</span>
+      <span class="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:pl-[4.75rem]">
+        <!-- Hidden on small screens by a wrapper: LabelChips' own display classes would fight these. -->
+        <span class="hidden max-w-60 overflow-hidden md:block"><LabelChips :labels="ticket.labels" /></span>
+        <span class="hidden md:block"><TicketBadges :badges="ticket.badges" /></span>
+        <TicketDueDate :due-date="ticket.dueDate" :time-zone="timeZone" />
+        <TicketPriorityIcon :priority="ticket.priority" />
+        <AssigneeAvatars :assignees="ticket.assignees" />
+      </span>
     </button>
     <Button
       v-if="canMove"
       variant="ghost"
       size="sm"
+      class="text-muted-foreground hover:text-foreground"
       :disabled="moving || archiving"
       :aria-label="`Move ${ticket.key} to the board`"
       data-testid="move-to-board"

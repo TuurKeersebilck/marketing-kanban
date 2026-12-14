@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from "@lucide/vue";
-import { Badge } from "@/components/ui/badge";
+import StatusGlyph from "@/components/common/StatusGlyph.vue";
+import SettingsSection from "@/components/settings/SettingsSection.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -104,16 +105,15 @@ async function add() {
 </script>
 
 <template>
-  <section class="rounded-xl border bg-card p-5" data-testid="board-columns-settings">
-    <div class="mb-4">
-      <h2 class="font-medium">Columns</h2>
-      <p class="text-sm text-muted-foreground">
-        The category decides what a column means: tickets entering a Done column count as completed.
-      </p>
-    </div>
-
-    <ul class="flex flex-col divide-y rounded-lg border">
-      <li v-if="backlog" class="flex items-center gap-3 px-3 py-2.5" data-testid="column-row-backlog">
+  <SettingsSection
+    title="Columns"
+    description="The category decides what a column means: tickets entering a Done column count as completed. The Backlog column always comes first and is shown as the Backlog tab."
+    flush
+    data-testid="board-columns-settings"
+  >
+    <ul class="flex flex-col divide-y">
+      <li v-if="backlog" class="flex items-center gap-3 px-4 py-3 sm:px-5" data-testid="column-row-backlog">
+        <StatusGlyph category="Backlog" class="size-4" />
         <Input
           v-model="drafts[backlog.id]"
           :maxlength="MAX_NAME"
@@ -123,16 +123,19 @@ async function add() {
           @blur="rename(backlog)"
           @keydown.enter.prevent="rename(backlog)"
         />
-        <Badge variant="secondary" class="gap-1"><Lock class="size-3" /> Backlog</Badge>
-        <span class="hidden text-xs text-muted-foreground sm:inline">Always first, shown as the Backlog tab</span>
+        <span
+          class="inline-flex h-8 w-36 shrink-0 items-center gap-1.5 rounded-lg bg-muted px-3 text-sm text-muted-foreground"
+        ><Lock class="size-3.5" /> Backlog</span>
+        <span class="hidden lg:block lg:w-24" aria-hidden="true" />
       </li>
       <li
         v-for="(column, index) in columns"
         :key="column.id"
-        class="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap sm:gap-3"
+        class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5"
         :data-testid="`column-row-${column.name}`"
       >
-        <div class="flex min-w-40 flex-1 flex-col gap-1">
+        <StatusGlyph :category="column.category" class="size-4" />
+        <div class="flex min-w-0 flex-1 basis-40 flex-col gap-1">
           <Input
             v-model="drafts[column.id]"
             :maxlength="MAX_NAME"
@@ -146,14 +149,16 @@ async function add() {
           <p v-if="nameError(column.id)" class="text-xs text-destructive">{{ nameError(column.id) }}</p>
         </div>
         <Select :model-value="column.category" @update:model-value="(v) => recategorise(column, v)">
-          <SelectTrigger size="sm" class="w-36" :aria-label="`Category of ${column.name}`" data-testid="column-category">
+          <SelectTrigger size="sm" class="ml-7 w-36 sm:ml-0" :aria-label="`Category of ${column.name}`" data-testid="column-category">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem v-for="[value, label] in categories" :key="value" :value="value">{{ label }}</SelectItem>
+            <SelectItem v-for="[value, label] in categories" :key="value" :value="value">
+              <StatusGlyph :category="value" />{{ label }}
+            </SelectItem>
           </SelectContent>
         </Select>
-        <div class="flex items-center">
+        <div class="ml-auto flex items-center lg:w-24 lg:justify-end">
           <Button
             variant="ghost"
             size="icon"
@@ -190,8 +195,14 @@ async function add() {
       </li>
     </ul>
 
-    <form class="mt-4 flex flex-wrap items-start gap-2 sm:flex-nowrap" novalidate data-testid="add-column-form" @submit.prevent="add">
-      <div class="flex min-w-40 flex-1 flex-col gap-1">
+    <form
+      class="flex flex-wrap items-start gap-x-3 gap-y-2 border-t bg-muted/40 px-4 py-3.5 sm:flex-nowrap sm:px-5"
+      novalidate
+      data-testid="add-column-form"
+      @submit.prevent="add"
+    >
+      <Plus class="mt-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div class="flex min-w-0 flex-1 basis-40 flex-col gap-1">
         <Input
           v-model="newName"
           :maxlength="MAX_NAME"
@@ -204,15 +215,17 @@ async function add() {
         <p v-if="newError" class="text-xs text-destructive">{{ newError }}</p>
       </div>
       <Select v-model="newCategory">
-        <SelectTrigger size="sm" class="w-36" aria-label="New column category" data-testid="new-column-category">
+        <SelectTrigger size="sm" class="ml-7 w-36 sm:ml-0" aria-label="New column category" data-testid="new-column-category">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem v-for="[value, label] in categories" :key="value" :value="value">{{ label }}</SelectItem>
+          <SelectItem v-for="[value, label] in categories" :key="value" :value="value">
+            <StatusGlyph :category="value" />{{ label }}
+          </SelectItem>
         </SelectContent>
       </Select>
-      <Button type="submit" size="sm" variant="outline" :disabled="pending > 0" data-testid="add-column">
-        <Plus class="size-4" /> Add column
+      <Button type="submit" size="sm" variant="outline" class="lg:w-24" :disabled="pending > 0" data-testid="add-column">
+        Add column
       </Button>
     </form>
 
@@ -230,5 +243,5 @@ async function add() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </section>
+  </SettingsSection>
 </template>

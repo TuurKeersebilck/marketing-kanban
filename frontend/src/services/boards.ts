@@ -60,6 +60,8 @@ export interface BoardMember {
   role: BoardRole;
   isDisabled: boolean;
   addedAt: string;
+  /** The profile picture (#139), null for initials. */
+  avatarUrl: string | null;
 }
 
 /** Board settings → Members. Adding someone goes through inviteService.inviteToBoard. */

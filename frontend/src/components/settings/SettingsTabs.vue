@@ -14,13 +14,20 @@ const tabs = computed(() => all.filter((t) => !t.needs || auth.can(t.needs)));
 </script>
 
 <template>
-  <nav v-if="tabs.length > 1" class="flex gap-1 border-b" aria-label="Settings sections" data-testid="settings-tabs">
+  <!-- Same tab style as the board's views: the active tab is bold, with the highlighter stroke under it.
+       Scrolls sideways on a phone. The divider is an inset shadow so the stroke covers it in full. -->
+  <nav
+    v-if="tabs.length > 1"
+    class="scrollbar-hidden -mx-4 flex items-end gap-5 overflow-x-auto overflow-y-hidden px-4 shadow-[inset_0_-1px_0_var(--color-border)] sm:mx-0 sm:px-0"
+    aria-label="Settings sections"
+    data-testid="settings-tabs"
+  >
     <RouterLink
       v-for="tab in tabs"
       :key="tab.to"
       :to="tab.to"
-      class="-mb-px border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
-      exact-active-class="!border-primary font-medium !text-foreground"
+      class="relative flex h-10 shrink-0 items-center text-sm font-medium text-muted-foreground transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.75 after:rounded-t-full after:transition-colors hover:text-foreground hover:after:bg-border focus-visible:outline-none focus-visible:after:!bg-ring"
+      exact-active-class="!font-semibold !text-foreground after:!bg-highlight"
     >
       {{ tab.label }}
     </RouterLink>

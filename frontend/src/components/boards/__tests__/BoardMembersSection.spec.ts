@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import BoardMembersSection from "@/components/boards/BoardMembersSection.vue";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import { useAuthStore } from "@/stores/auth";
 import { authService } from "@/services/auth";
 import { boardMemberService, type BoardMember } from "@/services/boards";
@@ -14,8 +15,8 @@ const success = vi.fn();
 const error = vi.fn();
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));
 
-const ann: BoardMember = { userId: "1", displayName: "Ann", email: "ann@example.test", role: "Admin", isDisabled: false, addedAt: "" };
-const bob: BoardMember = { userId: "2", displayName: "Bob", email: "bob@example.test", role: "Member", isDisabled: false, addedAt: "" };
+const ann: BoardMember = { userId: "1", displayName: "Ann", email: "ann@example.test", role: "Admin", isDisabled: false, addedAt: "", avatarUrl: null };
+const bob: BoardMember = { userId: "2", displayName: "Bob", email: "bob@example.test", role: "Member", isDisabled: false, addedAt: "", avatarUrl: "/api/users/2/avatar?v=3" };
 
 async function mountSection() {
   const pinia = createPinia();
@@ -39,6 +40,16 @@ describe("BoardMembersSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(boardMemberService.list).mockResolvedValue([ann, bob]);
+  });
+
+  it("shows each member's profile picture, or initials without one", async () => {
+    vi.mocked(boardMemberService.list).mockResolvedValue([ann, bob]);
+    const wrapper = await mountSection();
+    expect(wrapper.findAllComponents(UserAvatar).map((a) => [a.props("name"), a.props("url")])).toEqual([
+      ["Ann", null],
+      ["Bob", "/api/users/2/avatar?v=3"],
+    ]);
+    wrapper.unmount();
   });
 
   it("lists the members and marks yourself", async () => {

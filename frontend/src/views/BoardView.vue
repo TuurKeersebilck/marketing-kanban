@@ -3,11 +3,12 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, Loader2, Settings, SearchX } from "@lucide/vue";
+import { Archive, Inbox, Loader2, Settings, SearchX, UserRound } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
 import BoardAddColumn from "@/components/boards/BoardAddColumn.vue";
 import BoardColumnHeader from "@/components/boards/BoardColumnHeader.vue";
+import BoardSkeleton from "@/components/boards/BoardSkeleton.vue";
 import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
@@ -30,7 +31,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
+import BoardMark from "@/components/common/BoardMark.vue";
 import { Button } from "@/components/ui/button";
 import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -339,6 +340,8 @@ watch(groupByKey, (key) => {
 
 /** Column header counts: tickets, not cards (a shared ticket shows in several lanes); only those the filters show. */
 const columnCount = (columnId: string) => visible.value.filter((t) => t.columnId === columnId).length;
+/** Grouped by assignee: how many tickets a lane shows, for its header. */
+const laneCount = (laneId: string) => boardColumns.value.reduce((n, c) => n + (lists.value[listKey(laneId, c.id)]?.length ?? 0), 0);
 
 /** A ticket created while filters hide it would just vanish: say where it went. */
 function onCreated(ticket: Ticket) {
@@ -762,7 +765,7 @@ async function onRestore() {
 
 <template>
   <div class="flex h-full flex-col">
-    <LoadingState v-if="loading && !board" :rows="3" label="Loading board" />
+    <BoardSkeleton v-if="loading && !board" />
     <EmptyState
       v-else-if="notFound"
       :icon="SearchX"
@@ -784,19 +787,23 @@ async function onRestore() {
         </Button>
       </div>
 
-      <div class="flex items-center justify-between gap-3 px-4 pt-4 sm:px-6">
-        <div class="flex min-w-0 items-center gap-2">
-          <h2 class="truncate text-lg font-semibold">{{ board.name }}</h2>
-          <Badge variant="outline" class="font-mono">{{ board.prefix }}</Badge>
+      <!-- The board's identity: its monogram, its name in the display face, its ticket prefix. -->
+      <div class="flex items-center justify-between gap-3 px-4 pt-3 sm:px-6 sm:pt-4">
+        <div class="flex min-w-0 items-center gap-3">
+          <BoardMark :prefix="board.prefix" class="size-8 rounded-[0.625rem] text-[11px] sm:size-9 sm:text-xs" />
+          <div class="flex min-w-0 items-baseline gap-2">
+            <h2 class="truncate text-xl leading-tight font-semibold sm:text-2xl" data-testid="board-name">{{ board.name }}</h2>
+            <span class="shrink-0 font-mono text-xs font-medium text-muted-foreground">{{ board.prefix }}</span>
+          </div>
         </div>
-        <Button v-if="showSettings" variant="ghost" size="sm" as-child data-testid="board-settings-link">
-          <RouterLink :to="`/b/${board.prefix}/settings`"><Settings class="size-4" /> Settings</RouterLink>
+        <Button v-if="showSettings" variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" as-child data-testid="board-settings-link">
+          <RouterLink :to="`/b/${board.prefix}/settings`"><Settings class="size-4" /> <span class="max-sm:sr-only">Board settings</span></RouterLink>
         </Button>
       </div>
 
       <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
       <nav
-        class="scrollbar-hidden flex items-end gap-1 overflow-x-auto overflow-y-hidden px-4 pt-3 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
+        class="scrollbar-hidden flex items-end gap-5 overflow-x-auto overflow-y-hidden px-4 pt-2 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
         aria-label="Board views"
         @focusin="(e: FocusEvent) => (e.target as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })"
       >
@@ -810,30 +817,42 @@ async function onRestore() {
           :key="t.id"
           :to="{ path: t.to, query: filtersToQuery(filters) }"
           :class="[
-            'flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 text-sm font-medium transition-colors',
-            tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+            'relative flex h-10 shrink-0 items-center gap-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:after:bg-ring',
+            'after:absolute after:inset-x-0 after:bottom-0 after:h-0.75 after:rounded-t-full after:transition-colors',
+            tab === t.id
+              ? 'font-semibold text-foreground after:bg-highlight'
+              : 'font-medium text-muted-foreground hover:text-foreground hover:after:bg-border',
           ]"
           :aria-current="tab === t.id ? 'page' : undefined"
           :data-testid="`tab-${t.id}`"
         >
           {{ t.label }}
-          <span v-if="t.id === 'backlog' && backlogColumn" class="text-xs font-normal text-muted-foreground">
+          <span
+            v-if="t.id === 'backlog' && backlogColumn"
+            class="count-pill"
+          >
             {{ lists[listKey(ALL, backlogColumn.id)]?.length ?? 0 }}
           </span>
         </RouterLink>
-        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-1 pb-1.5 text-sm" role="group" aria-label="Group by">
-          <span class="hidden pr-1 text-muted-foreground sm:inline">Group by</span>
-          <Button
-            v-for="g in (['status', 'assignee'] as const)"
-            :key="g"
-            size="sm"
-            :variant="groupBy === g ? 'secondary' : 'ghost'"
-            :aria-pressed="groupBy === g"
-            :data-testid="`group-by-${g}`"
-            @click="setGroupBy(g)"
-          >
-            {{ g === "status" ? "Status" : "Assignee" }}
-          </Button>
+        <!-- A segmented control: the chosen grouping is a raised card on a sunken track. -->
+        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-2 self-center pl-2 text-xs" role="group" aria-label="Group by">
+          <span class="hidden font-medium text-muted-foreground sm:inline">Group by</span>
+          <span class="flex rounded-lg bg-foreground/5 p-0.5 dark:bg-white/6">
+            <button
+              v-for="g in (['status', 'assignee'] as const)"
+              :key="g"
+              type="button"
+              :class="[
+                'h-7 rounded-md px-2.5 font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:outline-none',
+                groupBy === g ? 'bg-card text-foreground shadow-card dark:bg-accent' : 'text-muted-foreground hover:text-foreground',
+              ]"
+              :aria-pressed="groupBy === g"
+              :data-testid="`group-by-${g}`"
+              @click="setGroupBy(g)"
+            >
+              {{ g === "status" ? "Status" : "Assignee" }}
+            </button>
+          </span>
         </div>
       </nav>
 
@@ -847,7 +866,7 @@ async function onRestore() {
       </p>
 
       <div v-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
-        <div class="mx-auto max-w-4xl">
+        <div class="max-w-5xl">
           <RecurringList
             ref="recurringList"
             :board-id="board.id"
@@ -861,7 +880,7 @@ async function onRestore() {
       </div>
 
       <div v-else-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
-        <div class="mx-auto flex max-w-3xl flex-col gap-2">
+        <div class="flex max-w-5xl flex-col gap-3">
           <p v-if="filterCount" class="text-sm text-muted-foreground" data-testid="archived-filters-note">
             Filters don't apply to archived tickets; they stay on for the board.
             <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
@@ -871,11 +890,12 @@ async function onRestore() {
           </p>
           <LoadingState v-if="!archived && !archivedError" />
           <template v-else-if="archived">
-            <ul v-if="archived.length" class="flex flex-col gap-2">
+            <ul v-if="archived.length" class="list-card flex flex-col">
               <li v-for="ticket in archived" :key="ticket.id">
                 <ArchivedRow
                   :ticket="ticket"
                   :column-name="columnName(ticket.columnId)"
+                  :column-category="board.columns.find((c) => c.id === ticket.columnId)?.category"
                   :can-restore="can('TicketEdit')"
                   :can-delete="can('TicketDelete')"
                   :busy="archivedBusy.has(ticket.id)"
@@ -885,9 +905,13 @@ async function onRestore() {
                 />
               </li>
             </ul>
-            <p v-else class="py-6 text-center text-sm text-muted-foreground" data-testid="archived-empty">
-              No archived tickets. Archiving a ticket hides it from the board; it shows here and can be restored.
-            </p>
+            <div v-else data-testid="archived-empty">
+              <EmptyState
+                :icon="Archive"
+                title="No archived tickets"
+                description="Archiving a ticket hides it from the board; it shows here and can be restored."
+              />
+            </div>
             <Button
               v-if="archived.length && archivedMore"
               variant="outline"
@@ -924,7 +948,7 @@ async function onRestore() {
       </div>
 
       <div v-else-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
-        <div v-if="backlogColumn" class="mx-auto flex max-w-3xl flex-col gap-2">
+        <div v-if="backlogColumn" class="flex max-w-5xl flex-col gap-1">
           <VueDraggable
             v-if="lists[listKey(ALL, backlogColumn.id)]"
             v-model="lists[listKey(ALL, backlogColumn.id)]!"
@@ -932,11 +956,11 @@ async function onRestore() {
             tag="ol"
             group="backlog"
             handle=".backlog-handle"
-            class="flex flex-col gap-2"
+            :class="['flex flex-col', lists[listKey(ALL, backlogColumn.id)]!.length && 'list-card']"
             :data-column-id="backlogColumn.id"
             :disabled="!canMove"
             :animation="150"
-            ghost-class="opacity-40"
+            ghost-class="backlog-drop-slot"
             data-testid="column-tickets"
             @start="dragging = true"
             @end="onDragEnd"
@@ -954,9 +978,9 @@ async function onRestore() {
               />
             </li>
           </VueDraggable>
-          <p v-if="!lists[listKey(ALL, backlogColumn.id)]?.length && !filtersHideAll" class="py-6 text-center text-sm text-muted-foreground" data-testid="backlog-empty">
-            The backlog is empty. Ideas that aren't planned yet go here.
-          </p>
+          <div v-if="!lists[listKey(ALL, backlogColumn.id)]?.length && !filtersHideAll" data-testid="backlog-empty">
+            <EmptyState :icon="Inbox" title="The backlog is empty" description="Ideas that aren't planned yet go here." />
+          </div>
           <ColumnAddTicket
             v-if="can('TicketCreate')"
             :board-id="board.id"
@@ -970,7 +994,7 @@ async function onRestore() {
       <!-- Phones snap one column at a time, but not during a drag: a snap would undo the drag's autoscroll. -->
       <div
         v-else-if="groupBy === 'status'"
-        :class="['flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 max-sm:scroll-px-4 sm:px-6', !dragging && !draggingColumn && 'max-sm:snap-x max-sm:snap-mandatory']"
+        :class="['flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 max-sm:scroll-px-4 max-sm:overscroll-x-contain sm:px-6', !dragging && !draggingColumn && 'max-sm:snap-x max-sm:snap-mandatory']"
         data-testid="board-columns"
       >
         <!-- Headers drag to reorder columns (#91); cards have their own lists inside, in another group. -->
@@ -994,13 +1018,13 @@ async function onRestore() {
           <section
             v-for="(column, index) in columnOrder"
             :key="column.id"
-            class="flex max-h-full w-72 shrink-0 snap-start flex-col rounded-xl bg-muted/50 p-3 max-sm:w-[calc(100vw-4rem)]"
+            class="group/lane flex max-h-full w-72 shrink-0 snap-start flex-col rounded-2xl bg-lane p-2 max-sm:w-[calc(100vw-3.5rem)]"
             :data-column-id="column.id"
             :data-testid="`column-${column.name}`"
             data-drop-zone
           >
             <BoardColumnHeader
-              :class="['mb-2', canManageColumns && 'column-drag-handle cursor-grab active:cursor-grabbing']"
+              :class="['mb-1 px-1.5 py-0.5', canManageColumns && 'column-drag-handle cursor-grab active:cursor-grabbing']"
               :column="column"
               :count="columnCount(column.id)"
               :can-manage="canManageColumns"
@@ -1011,12 +1035,18 @@ async function onRestore() {
               @move="(direction) => columnActions.moveBy(column.id, direction)"
               @delete="deleteColumn(column)"
             />
-            <div class="min-h-0 overflow-y-auto">
+            <!-- A scroll box clips at its padding edge: the padding leaves room for a hovered card's shadow, which
+                 fades out within it (the Add ticket button gets no top margin instead). No negative bottom margin:
+                 the button would then cover the last card of a column that scrolls.
+                 Never sideways: a card dropped from a column to the right slides in from outside the box for
+                 ~150ms, which flashed a horizontal scrollbar where scrollbars are always shown (macOS with a mouse). -->
+            <div class="-mx-3 min-h-0 overflow-x-hidden overflow-y-auto px-3 pt-1 pb-4">
               <TicketColumnList
                 v-if="lists[listKey(ALL, column.id)]"
                 v-model="lists[listKey(ALL, column.id)]!"
                 :column-id="column.id"
                 :lane-id="ALL"
+                :no-empty-slot="can('TicketCreate')"
                 :done="column.category === 'Done'"
                 :can-move="canMove"
                 :can-assign="canMove"
@@ -1037,6 +1067,7 @@ async function onRestore() {
               :board-id="board.id"
               :column-id="column.id"
               :column-name="column.name"
+              :empty="!dragging && lists[listKey(ALL, column.id)]?.length === 0"
               @created="onCreated"
             />
             <p v-else-if="!columnCount(column.id)" class="py-6 text-center text-xs text-muted-foreground">No tickets</p>
@@ -1048,12 +1079,12 @@ async function onRestore() {
       <!-- Grouped by assignee: one row of columns per lane; new tickets are added in the status view. -->
       <div v-else class="min-h-0 flex-1 overflow-auto px-4 pb-4 sm:px-6" data-testid="board-lanes">
         <!-- The top padding is on the sticky header row, so no strip of cards shows above it while scrolling. -->
-        <div class="flex w-max flex-col gap-3">
-          <div class="sticky top-0 z-10 flex gap-3 bg-background pt-4 pb-1">
+        <div class="flex w-max flex-col gap-2">
+          <div class="sticky top-0 z-10 flex gap-3 bg-background pt-4 pb-2 shadow-[0_1px_0_var(--color-border)]">
             <BoardColumnHeader
               v-for="(column, index) in boardColumns"
               :key="column.id"
-              class="w-72 px-3"
+              class="group/lane w-72 px-2.5"
               :column="column"
               :count="columnCount(column.id)"
               :can-manage="canManageColumns"
@@ -1066,17 +1097,25 @@ async function onRestore() {
               @delete="deleteColumn(column)"
             />
           </div>
-          <section v-for="lane in lanes" :key="lane.id" class="flex flex-col gap-2" :data-testid="`lane-${lane.name}`">
-            <h4 class="sticky left-0 flex w-fit items-center gap-2 px-1 text-sm font-medium">
+          <!-- A lane: the person, then a row of cells, one per column. The header stays put while scrolling sideways. -->
+          <section v-for="lane in lanes" :key="lane.id" class="flex flex-col gap-2 pt-3" :data-testid="`lane-${lane.name}`">
+            <h4 class="sticky left-0 flex w-fit items-center gap-2.5 px-1 text-sm font-semibold">
               <AssigneeAvatars
                 v-if="lane.id !== UNASSIGNED"
+                class="[&_[data-slot=avatar]]:size-7 [&_[data-slot=avatar]]:text-[11px]"
                 :assignees="[{ id: lane.id, displayName: lane.name, isDisabled: lane.isDisabled, avatarUrl: lane.avatarUrl }]"
               />
+              <span v-else class="flex size-7 items-center justify-center rounded-full border border-dashed border-muted-foreground/50 text-muted-foreground" aria-hidden="true">
+                <UserRound class="size-3.5" />
+              </span>
               <span :class="lane.isDisabled && 'text-muted-foreground line-through'">{{ lane.name }}</span>
-              <span v-if="lane.isDisabled" class="text-xs text-muted-foreground">(disabled)</span>
+              <span v-if="lane.isDisabled" class="text-xs font-normal text-muted-foreground">(disabled)</span>
+              <span class="count-pill">
+                {{ laneCount(lane.id) }}<span class="sr-only"> tickets</span>
+              </span>
             </h4>
             <div class="flex gap-3">
-              <div v-for="column in boardColumns" :key="column.id" class="w-72 shrink-0 rounded-xl bg-muted/50 p-2" data-drop-zone>
+              <div v-for="column in boardColumns" :key="column.id" class="w-72 shrink-0 rounded-2xl bg-lane p-2" data-drop-zone>
                 <TicketColumnList
                   v-if="lists[listKey(lane.id, column.id)]"
                   v-model="lists[listKey(lane.id, column.id)]!"
@@ -1129,3 +1168,14 @@ async function onRestore() {
     </template>
   </div>
 </template>
+
+<style scoped>
+/* Where a dragged backlog row will land: an empty tinted row, instead of a faded copy of it. */
+.backlog-drop-slot {
+  background: var(--color-lane);
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-foreground) 10%, transparent);
+}
+.backlog-drop-slot > * {
+  visibility: hidden;
+}
+</style>

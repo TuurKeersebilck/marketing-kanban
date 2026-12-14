@@ -29,12 +29,12 @@ const items = computed(() => {
 </script>
 
 <template>
-  <span v-if="items.length" class="flex items-center gap-2 text-xs text-muted-foreground" data-testid="ticket-badges">
+  <span v-if="items.length" class="flex items-center gap-2 text-[11px] leading-4 font-medium text-muted-foreground tabular-nums" data-testid="ticket-badges">
     <span
       v-for="item in items"
       :key="item.key"
-      class="flex items-center gap-0.5"
-      :class="item.complete && 'rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-400'"
+      class="flex h-5 items-center gap-0.5"
+      :class="item.complete && 'rounded-md bg-emerald-500/15 px-1.5 text-emerald-700 dark:text-emerald-400'"
       :title="item.label"
       :data-testid="`badge-${item.key}`"
     >

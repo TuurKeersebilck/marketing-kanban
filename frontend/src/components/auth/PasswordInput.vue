@@ -41,7 +41,7 @@ onBeforeUnmount(() => form?.removeEventListener("submit", hide));
          pressed" means it is shown. -->
     <button
       type="button"
-      class="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      class="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80"
       aria-label="Show password"
       :aria-pressed="visible"
       :title="visible ? 'Hide password' : 'Show password'"

@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MarketingKanban.Application.Boards;
 
-public sealed record BoardMemberDto(Guid UserId, string DisplayName, string Email, BoardRole Role, bool IsDisabled, DateTimeOffset AddedAt);
+/// <summary><paramref name="AvatarUrl"/>: the profile picture (#139), null for initials.</summary>
+public sealed record BoardMemberDto(Guid UserId, string DisplayName, string Email, BoardRole Role, bool IsDisabled, DateTimeOffset AddedAt, string? AvatarUrl);
 
 public sealed record UserLookupDto(Guid Id, string DisplayName, string Email);
 
@@ -29,7 +30,8 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         return await db.BoardMembers.AsNoTracking()
             .Where(m => m.BoardId == boardId)
             .OrderBy(m => m.User.IsDisabled).ThenBy(m => m.User.DisplayName).ThenBy(m => m.User.Email)
-            .Select(m => new BoardMemberDto(m.UserId, m.User.DisplayName, m.User.Email!, m.Role, m.User.IsDisabled, m.AddedAt))
+            .Select(m => new BoardMemberDto(m.UserId, m.User.DisplayName, m.User.Email!, m.Role, m.User.IsDisabled, m.AddedAt,
+                User.AvatarUrlOf(m.UserId, m.User.HasAvatar, m.User.AvatarVersion)))
             .ToListAsync(ct);
     }
 
@@ -156,7 +158,8 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
     private async Task<BoardMemberDto> GetAsync(Guid boardId, Guid userId, CancellationToken ct) =>
         await db.BoardMembers.AsNoTracking()
             .Where(m => m.BoardId == boardId && m.UserId == userId)
-            .Select(m => new BoardMemberDto(m.UserId, m.User.DisplayName, m.User.Email!, m.Role, m.User.IsDisabled, m.AddedAt))
+            .Select(m => new BoardMemberDto(m.UserId, m.User.DisplayName, m.User.Email!, m.Role, m.User.IsDisabled, m.AddedAt,
+                User.AvatarUrlOf(m.UserId, m.User.HasAvatar, m.User.AvatarVersion)))
             .SingleAsync(ct);
 
     /// <summary>The JSON enum converter also accepts numbers, so {"role": 99} would bind.</summary>

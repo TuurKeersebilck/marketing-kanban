@@ -60,17 +60,17 @@ const formError = computed(() =>
 
     <div
       v-else-if="!token || lookupError || !details"
-      class="flex flex-col gap-4 text-center"
+      class="flex flex-col gap-5"
       data-testid="invite-invalid"
     >
       <p class="text-sm text-muted-foreground">
         {{ lookupError?.message ?? "This invitation link is incomplete. Open it again from the email." }}
       </p>
-      <Button variant="outline" as-child><RouterLink to="/login">Go to sign in</RouterLink></Button>
+      <Button variant="outline" size="lg" as-child><RouterLink to="/login">Go to sign in</RouterLink></Button>
     </div>
 
     <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <p class="text-center text-sm text-muted-foreground" data-testid="invite-boards">
+      <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
         <template v-if="details.boards.length">You'll get access to {{ details.boards.join(", ") }}.</template>
         <template v-else>Choose your name and a password to get started.</template>
       </p>
@@ -124,7 +124,7 @@ const formError = computed(() =>
         </p>
       </div>
 
-      <Button type="submit" class="mt-2 w-full" :disabled="accepting" data-testid="accept-submit">
+      <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="accepting" data-testid="accept-submit">
         <Loader2 v-if="accepting" class="size-4 animate-spin" />
         Create account
       </Button>

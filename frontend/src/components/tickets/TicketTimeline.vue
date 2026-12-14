@@ -188,8 +188,8 @@ async function remove() {
 </script>
 
 <template>
-  <section class="space-y-3" data-testid="ticket-timeline">
-    <h3 class="text-sm text-muted-foreground">Activity</h3>
+  <section class="flex flex-col gap-4" data-testid="ticket-timeline">
+    <h3 class="flex items-center gap-3 font-display text-[15px] font-semibold tracking-tight after:h-px after:flex-1 after:bg-border">Activity</h3>
 
     <div v-if="canComment" class="space-y-1">
       <CommentEditor :key="ticketId" ref="composer" :people="people" @update:content="(html) => (draft = html)" @submit="post">
@@ -202,33 +202,42 @@ async function remove() {
       <p v-if="tooLong(draft)" class="text-sm text-destructive">This comment is too long.</p>
     </div>
 
-    <ul v-if="entries.length" class="space-y-4">
+    <!--
+      One rail down the left: comments hang off it with their author's avatar and sit on a card (they are
+      what people come to read), changes are quiet one-liners with a dot on the rail.
+    -->
+    <ul
+      v-if="entries.length"
+      class="relative flex flex-col gap-3 before:absolute before:top-3 before:bottom-3 before:left-[13.5px] before:w-px before:bg-border"
+    >
       <template v-for="entry in entries" :key="entry.key">
-      <li v-if="entry.kind === 'change'" class="flex items-baseline gap-3 text-sm text-muted-foreground" :data-testid="`change-${entry.key}`">
-        <span class="flex w-7 shrink-0 justify-center" aria-hidden="true"><span class="size-1.5 translate-y-[-1px] rounded-full bg-muted-foreground/50" /></span>
+      <li v-if="entry.kind === 'change'" class="relative flex items-baseline gap-3 text-[13px] leading-5 text-muted-foreground" :data-testid="`change-${entry.key}`">
+        <span class="flex w-7 shrink-0 justify-center self-stretch pt-1.75" aria-hidden="true">
+          <span class="size-1.5 rounded-full bg-muted-foreground/60 ring-4 ring-background" />
+        </span>
         <p class="min-w-0 flex-1">
           <span class="font-medium text-foreground">{{ entry.activity.actor?.displayName ?? AUTOMATION }}</span>
           {{ entry.text }}
-          <time class="whitespace-nowrap text-xs" :datetime="entry.activity.createdAt" :title="fullDateTime(entry.activity.createdAt)">
+          <time class="whitespace-nowrap text-xs text-muted-foreground" :datetime="entry.activity.createdAt" :title="fullDateTime(entry.activity.createdAt)">
             · {{ relativeTime(entry.activity.createdAt) }}
           </time>
         </p>
       </li>
-      <li v-else-if="entry.kind === 'fold'" class="flex gap-3">
+      <li v-else-if="entry.kind === 'fold'" class="relative flex gap-3">
         <span class="w-7 shrink-0" aria-hidden="true" />
-        <Button variant="ghost" size="sm" class="-ml-3 h-7 text-muted-foreground" data-testid="timeline-fold" @click="expand(entry.key)">
+        <Button variant="ghost" size="sm" class="-ml-2.5 h-7 px-2.5 text-[13px] text-muted-foreground hover:text-foreground" data-testid="timeline-fold" @click="expand(entry.key)">
           <ChevronDown class="size-4" /> {{ entry.count }} more changes
         </Button>
       </li>
-      <li v-else class="flex gap-3" :data-testid="`comment-${entry.comment.id}`">
+      <li v-else class="group/comment relative flex gap-3 py-1" :data-testid="`comment-${entry.comment.id}`">
         <UserAvatar
           :name="entry.comment.author.displayName"
           :url="entry.comment.author.avatarUrl"
-          :class="['size-7 text-[11px]', entry.comment.author.isDisabled && 'opacity-50']"
+          :class="['mt-0.5 size-7 text-[11px] ring-4 ring-background', entry.comment.author.isDisabled && 'opacity-50']"
           aria-hidden="true"
         />
-        <div class="min-w-0 flex-1 space-y-1">
-          <div class="flex items-center gap-2 text-sm">
+        <div class="min-w-0 flex-1 rounded-xl border bg-card px-3.5 pt-2 pb-2.5 dark:bg-card/70">
+          <div class="flex min-h-7 items-center gap-2 text-sm">
             <span class="truncate font-medium" :class="{ 'line-through opacity-60': entry.comment.author.isDisabled }">
               {{ entry.comment.author.displayName }}<span v-if="entry.comment.author.isDisabled" class="sr-only"> (disabled)</span>
             </span>
@@ -236,12 +245,13 @@ async function remove() {
               {{ relativeTime(entry.comment.createdAt) }}
             </time>
             <span v-if="entry.comment.editedAt" class="shrink-0 text-xs text-muted-foreground" :title="`Edited ${fullDateTime(entry.comment.editedAt)}`">(edited)</span>
-            <span class="ml-auto flex shrink-0 items-center">
+            <!-- Shown on hover and focus where there is a mouse; always on touch screens, which have no hover. -->
+            <span class="-mr-2 ml-auto flex shrink-0 items-center transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/comment:opacity-100 [@media(hover:hover)]:group-focus-within/comment:opacity-100">
               <Button
                 v-if="entry.comment.canEdit && editing !== entry.comment.id"
                 variant="ghost"
                 size="icon"
-                class="size-7"
+                class="size-7 text-muted-foreground hover:text-foreground"
                 aria-label="Edit comment"
                 data-testid="comment-edit"
                 @click="startEdit(entry.comment)"
@@ -252,7 +262,7 @@ async function remove() {
                 v-if="entry.comment.canDelete"
                 variant="ghost"
                 size="icon"
-                class="size-7"
+                class="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 aria-label="Delete comment"
                 data-testid="comment-delete"
                 @click="askDelete(entry.comment)"
@@ -263,6 +273,7 @@ async function remove() {
           </div>
           <CommentEditor
             v-if="editing === entry.comment.id"
+            class="mt-1"
             :people="people"
             :content="entry.comment.body"
             cancellable

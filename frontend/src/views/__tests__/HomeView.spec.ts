@@ -50,6 +50,20 @@ describe("HomeView", () => {
     expect(wrapper.find("[data-testid=home-create-board]").exists()).toBe(false);
   });
 
+  it("greets you and sums what needs you over the boards", async () => {
+    vi.mocked(boardService.overview).mockResolvedValue([
+      board({ open: 5, done: 2, mine: 2, overdue: 1 }),
+      board({ id: "b2", name: "Website", prefix: "WEB", open: 1, mine: 1 }),
+    ]);
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.get("[data-testid=home-greeting]").text()).toContain("Ann");
+    expect(wrapper.get("[data-testid=home-glance-mine]").text()).toContain("3");
+    expect(wrapper.get("[data-testid=home-glance-mine]").attributes("data-to")).toBe("/my-tasks");
+    expect(wrapper.get("[data-testid=home-glance-overdue]").text()).toContain("1");
+  });
+
   it("without boards, someone who may create one gets the button", async () => {
     useAuthStore().user = { id: "ann", workspacePermissions: ["BoardCreate"] } as never;
     vi.mocked(boardService.overview).mockResolvedValue([]);

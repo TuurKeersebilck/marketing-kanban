@@ -1,78 +1,112 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design tokens. Linear-like: neutral surfaces, one accent (indigo), little decoration.
- * Neutral values are shadcn-vue's "neutral" base. Change the accent only through --primary/--ring.
+ * Design tokens: "studio". Warm paper surfaces and deep ink text, with one signature accent: a lilac
+ * highlighter (--highlight) used like a marker on what is active or selected, never as a large fill. Lilac
+ * because no meaning colour uses its hue (status blue, done green, priority and due red/orange/amber). In light mode
+ * the primary action is ink; in dark mode it is the highlighter. Change colours here, not in components.
+ *
+ *   --shell      the frame around the content panel (sidebar and the gap around the inset panel)
+ *   --background the content panel; --card sits on it (cards, popovers, inputs)
+ *   --lane       a board column: a step darker than the panel, so white cards lift off it
+ *   --ring       focus rings (used at /80: 3:1 against the panel, WCAG 1.4.11) and thin accent lines
+ *   --status-*   column categories: Unstarted, Started, Done (always paired with a glyph, never colour alone)
  */
 :root {
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --radius: 0.625rem;
+  --shell: oklch(0.962 0.009 84);
+  --background: oklch(0.992 0.004 84);
+  --foreground: oklch(0.225 0.022 265);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.225 0.022 265);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.511 0.262 276.966);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.511 0.262 276.966);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.511 0.262 276.966);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.95 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.511 0.262 276.966);
+  --popover-foreground: oklch(0.225 0.022 265);
+  --primary: oklch(0.245 0.028 265);
+  --primary-foreground: oklch(0.985 0.005 84);
+  --secondary: oklch(0.948 0.009 84);
+  --secondary-foreground: oklch(0.245 0.028 265);
+  --muted: oklch(0.955 0.008 84);
+  --muted-foreground: oklch(0.505 0.016 265);
+  --accent: oklch(0.945 0.01 84);
+  --accent-foreground: oklch(0.225 0.022 265);
+  --destructive: oklch(0.545 0.21 27);
+  --border: oklch(0.9 0.01 84);
+  --input: oklch(0.88 0.011 84);
+  --ring: oklch(0.5 0.16 300);
+  --highlight: oklch(0.86 0.09 300);
+  --highlight-foreground: oklch(0.3 0.09 300);
+  --lane: oklch(0.958 0.009 84);
+  --status-unstarted: oklch(0.6 0.014 265);
+  --status-started: oklch(0.6 0.16 252);
+  --status-done: oklch(0.6 0.14 158);
+  --sidebar: var(--shell);
+  --sidebar-foreground: oklch(0.225 0.022 265);
+  --sidebar-primary: oklch(0.245 0.028 265);
+  --sidebar-primary-foreground: oklch(0.985 0.005 84);
+  --sidebar-accent: oklch(0.925 0.011 84);
+  --sidebar-accent-foreground: oklch(0.225 0.022 265);
+  --sidebar-border: oklch(0.9 0.01 84);
+  --sidebar-ring: oklch(0.5 0.16 300);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.673 0.182 276.935);
-  --primary-foreground: oklch(0.145 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.673 0.182 276.935);
-  --sidebar: oklch(0.18 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.673 0.182 276.935);
-  --sidebar-primary-foreground: oklch(0.145 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.673 0.182 276.935);
+  --shell: oklch(0.158 0.008 265);
+  --background: oklch(0.192 0.009 265);
+  --foreground: oklch(0.955 0.006 84);
+  --card: oklch(0.232 0.011 265);
+  --card-foreground: oklch(0.955 0.006 84);
+  --popover: oklch(0.232 0.011 265);
+  --popover-foreground: oklch(0.955 0.006 84);
+  --primary: oklch(0.8 0.11 300);
+  --primary-foreground: oklch(0.22 0.05 300);
+  --secondary: oklch(0.262 0.011 265);
+  --secondary-foreground: oklch(0.955 0.006 84);
+  --muted: oklch(0.255 0.01 265);
+  --muted-foreground: oklch(0.71 0.012 84);
+  --accent: oklch(0.27 0.012 265);
+  --accent-foreground: oklch(0.955 0.006 84);
+  --destructive: oklch(0.68 0.19 24);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.78 0.12 300);
+  --highlight: oklch(0.8 0.11 300);
+  --highlight-foreground: oklch(0.22 0.05 300);
+  --lane: oklch(0.17 0.008 265);
+  --status-unstarted: oklch(0.66 0.012 265);
+  --status-started: oklch(0.7 0.14 252);
+  --status-done: oklch(0.72 0.14 158);
+  --sidebar: var(--shell);
+  --sidebar-foreground: oklch(0.955 0.006 84);
+  --sidebar-primary: oklch(0.8 0.11 300);
+  --sidebar-primary-foreground: oklch(0.22 0.05 300);
+  --sidebar-accent: oklch(0.235 0.011 265);
+  --sidebar-accent-foreground: oklch(0.955 0.006 84);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.78 0.12 300);
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --color-shell: var(--shell);
+  --color-lane: var(--lane);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-status-unstarted: var(--status-unstarted);
+  --color-status-started: var(--status-started);
+  --color-status-done: var(--status-done);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -99,15 +133,25 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --shadow-card: 0 1px 0 0 oklch(0.2 0.02 265 / 0.04), 0 1px 3px 0 oklch(0.2 0.02 265 / 0.06);
+  --shadow-lift: 0 2px 4px -1px oklch(0.2 0.02 265 / 0.06), 0 10px 24px -6px oklch(0.2 0.02 265 / 0.14);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring/80;
   }
   body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: "cv11", "ss01";
+    @apply bg-shell text-foreground antialiased;
+  }
+  /* Display face for page and section headings; components opt in with font-display. */
+  h1, h2 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--highlight) 70%, transparent);
+    color: var(--highlight-foreground);
   }
   /* Tailwind 4's preflight gives buttons the default arrow; clickable things should show a pointer. */
   button:not(:disabled, [aria-disabled="true"]),
@@ -136,16 +180,24 @@ html.is-dragging * {
 .sortable-fallback {
   list-style: none;
   opacity: 1 !important;
-  filter: drop-shadow(0 8px 16px rgb(0 0 0 / 0.15));
+  filter: drop-shadow(0 10px 24px rgb(0 0 0 / 0.16));
+  rotate: 1deg;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sortable-fallback { rotate: 0deg; }
 }
 
 /* Rich text (descriptions and comments): in the editors and where the server's HTML is shown. */
 .rich-text { font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
-/* Mentions in comments (#94): a chip, in the editor and in the posted comment. */
-.rich-text span[data-type="mention"] { border-radius: 0.25rem; background: color-mix(in oklab, var(--color-primary) 12%, transparent); color: var(--color-primary); padding: 0 0.2rem; font-weight: 500; white-space: nowrap; }
+/* Mentions in comments (#94): a highlighter chip, in the editor and in the posted comment. */
+.rich-text span[data-type="mention"] { border-radius: 0.25rem; background: color-mix(in oklab, var(--color-highlight) 55%, transparent); color: var(--color-highlight-foreground); padding: 0 0.2rem; font-weight: 600; white-space: nowrap; }
+.dark .rich-text span[data-type="mention"] { background: color-mix(in oklab, var(--color-highlight) 18%, transparent); color: var(--color-highlight); }
 .rich-text > * + * { margin-top: 0.5rem; }
-.rich-text h1 { font-size: 1.25rem; font-weight: 600; }
-.rich-text h2 { font-size: 1.125rem; font-weight: 600; }
+/* The description is read more than written: a size up from comments. */
+[data-testid="description-editor"].rich-text, [data-testid="description-editor"] .rich-text { font-size: 0.9375rem; line-height: 1.6; }
+.rich-text input[type="checkbox"] { accent-color: var(--primary); }
+.rich-text h1 { font-size: 1.25rem; font-weight: 600; font-family: var(--font-display); }
+.rich-text h2 { font-size: 1.125rem; font-weight: 600; font-family: var(--font-display); }
 .rich-text h3 { font-size: 1rem; font-weight: 600; }
 .rich-text ul { list-style: disc; padding-left: 1.25rem; }
 .rich-text ol { list-style: decimal; padding-left: 1.25rem; }
@@ -154,11 +206,11 @@ html.is-dragging * {
 .rich-text ul[data-type="taskList"] li > label { margin-top: 0.2rem; }
 .rich-text ul[data-type="taskList"] li > div { flex: 1; }
 .rich-text ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; color: var(--muted-foreground); }
-.rich-text a { color: var(--primary); text-decoration: underline; }
+.rich-text a { color: inherit; text-decoration: underline; text-decoration-color: var(--ring); text-decoration-thickness: 2px; text-underline-offset: 2px; }
 .rich-text code { border-radius: 0.25rem; background: var(--muted); padding: 0.1rem 0.25rem; font-size: 0.8125rem; }
 .rich-text pre { border-radius: 0.375rem; background: var(--muted); padding: 0.5rem 0.75rem; overflow-x: auto; }
 .rich-text pre code { background: none; padding: 0; }
-.rich-text blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
+.rich-text blockquote { border-left: 3px solid var(--highlight); padding-left: 0.75rem; color: var(--muted-foreground); }
 .rich-text hr { border-color: var(--border); }
 .rich-text img { max-width: 100%; height: auto; border-radius: 0.375rem; }
 .rich-text img.ProseMirror-selectednode { outline: 2px solid var(--ring); }
@@ -178,16 +230,35 @@ html.is-dragging * {
   }
 }
 
+/* Shared patterns (design QA): one definition each, used by every area. */
+/* A count next to a heading or tab ("Backlog 3", a column's ticket count). */
+@utility count-pill {
+  @apply rounded-full bg-foreground/6 px-1.5 text-[11px] leading-4.5 font-semibold text-muted-foreground tabular-nums dark:bg-white/7;
+}
+/* A card of rows (backlog, archived, recurring, my tasks, people): one soft edge, hairlines between rows. */
+@utility list-card {
+  @apply divide-y divide-border/70 overflow-hidden rounded-xl bg-card shadow-card ring-1 ring-foreground/6 dark:ring-white/7;
+}
+/* The column a full page sits in (home, my tasks, settings, help, board settings): same width and margins. */
+@utility page-container {
+  @apply mx-auto flex w-full max-w-5xl flex-col px-4 pt-6 pb-16 sm:px-8 sm:pt-10;
+}
+/* The subject of a page, in the display face. */
+@utility page-title {
+  @apply text-3xl font-semibold tracking-tight text-balance sm:text-4xl;
+}
+
 /* Help pages (#65): the rich-text look, with room between sections. */
-.help-page h3 { margin-top: 1.5rem; font-size: 1.0625rem; }
+.help-page { font-size: 0.9375rem; line-height: 1.75; }
+.help-page h3 { margin-top: 1.5rem; font-size: 1.0625rem; font-family: var(--font-display); }
 .help-page kbd { border-radius: 0.25rem; border: 1px solid var(--border); padding: 0 0.3rem; font-size: 0.75rem; }
 /* A section opened from an answer of the Ask box (#125): marked for two seconds, a little room above it. */
 .help-page h3 { scroll-margin-top: 1rem; border-radius: 0.25rem; transition: background-color 0.6s; }
-.help-page h3.help-target { background: color-mix(in oklab, var(--color-primary) 15%, transparent); }
+.help-page h3.help-target { background: color-mix(in oklab, var(--color-highlight) 45%, transparent); }
 
 /* Toasts sit bottom right, where the ticket panel has its footer (Archive, Restore, Delete). While the
    panel is open they sit above that footer instead of on it (#89). !important beats sonner's inline offsets. */
 body:has([data-testid="ticket-panel"]) [data-sonner-toaster] {
   --offset-bottom: 84px !important;
-  --mobile-offset-bottom: 84px !important;
+  --mobile-offset-bottom: calc(84px + env(safe-area-inset-bottom)) !important;
 }

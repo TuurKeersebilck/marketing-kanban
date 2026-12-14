@@ -17,6 +17,8 @@ export interface WorkspaceUser {
   isDisabled: boolean;
   boards: UserBoard[];
   createdAt: string;
+  /** The profile picture (#139), null for initials. */
+  avatarUrl: string | null;
 }
 
 /** Settings → Users (Workspace Admins). Inviting goes through inviteService.inviteToWorkspace. */
