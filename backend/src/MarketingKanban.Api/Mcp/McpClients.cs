@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
@@ -25,7 +26,7 @@ public sealed class McpClients(IDataProtectionProvider protection)
     {
         if (redirectUris is null || redirectUris.Count is 0 or > MaxRedirectUris || !redirectUris.All(IsAllowed))
             return null;
-        name = new string((name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        name = new string((name ?? "").Where(IsVisible).ToArray()).Trim();
         if (name.Length == 0) name = "Unnamed app";
         if (name.Length > MaxNameLength) name = name[..MaxNameLength];
         return _protector.Protect(JsonSerializer.Serialize(new McpClient(name, redirectUris)));
@@ -53,11 +54,25 @@ public sealed class McpClients(IDataProtectionProvider protection)
         redirectUri is not null && IsAllowed(redirectUri)
         && client.RedirectUris.Any(r => r == redirectUri || (IsLoopback(new Uri(r)) && WithoutPort(r) == WithoutPort(redirectUri)));
 
-    /// <summary>https anywhere, or http on the user's own computer. Never another scheme (javascript:, custom apps).</summary>
+    /// <summary>
+    /// https anywhere, or http on the user's own computer. Never another scheme (javascript:, custom apps). The user
+    /// decides by this address, so it must be written plainly: ASCII only (a Cyrillic letter can look just like a
+    /// Latin one; the xn-- form is fine) and starting with exactly the host we show, so that a browser can't read
+    /// another host in it than we do.
+    /// </summary>
     public static bool IsAllowed(string uri) =>
         uri.Length <= MaxUriLength && Uri.TryCreate(uri, UriKind.Absolute, out var u)
         && u.UserInfo.Length == 0 && u.Fragment.Length == 0 && !uri.Contains('#')
+        && uri.All(c => c is > ' ' and <= '~' and not '\\')
+        && uri.StartsWith($"{u.Scheme}://{u.Host}", StringComparison.OrdinalIgnoreCase)
+        && (uri.Length == $"{u.Scheme}://{u.Host}".Length || uri[$"{u.Scheme}://{u.Host}".Length] is ':' or '/' or '?')
         && (u.Scheme == Uri.UriSchemeHttps || IsLoopback(u));
+
+    /// <summary>Not control characters, nor invisible ones that turn text around or hide in it.</summary>
+    private static bool IsVisible(char c) =>
+        char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
+
+    public static string HostOf(string uri) => new Uri(uri).Host;
 
     public static bool IsLoopback(Uri u) => u.Scheme == Uri.UriSchemeHttp && u.Host is ("localhost" or "127.0.0.1" or "[::1]");
 

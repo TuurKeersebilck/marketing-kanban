@@ -11,6 +11,7 @@ using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -447,6 +448,81 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         Assert.Equal(HttpStatusCode.NoContent, (await As(_ann).DeleteAsync($"/api/me/mcp/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(token));
+    }
+
+    [Fact]
+    public async Task With_one_users_session_and_anothers_token_only_the_token_counts()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+        var browser = CreateApi().CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        (await browser.PostAsJsonAsync("/api/auth/login", new { email = "admin@example.test", password = TestUsers.Password })).EnsureSuccessStatusCode();
+        browser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        await using var client = await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri("https://localhost/api/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, browser));
+
+        // The admin sees both boards, Ann one.
+        Assert.Equal("SOC", Assert.Single((await OkAsync(client, "list_boards")).EnumerateArray()).GetProperty("prefix").GetString());
+    }
+
+    [Fact]
+    public async Task Many_calls_in_one_request_are_not_accepted_so_the_limit_counts_every_call()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+
+        var response = await PingAsync(token, r => r.Content = JsonContent.Create(
+            Enumerable.Range(1, 50).Select(i => new { jsonrpc = "2.0", id = i, method = "tools/list", @params = new { } })));
+
+        Assert.False(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_connection_is_limited_per_minute()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+
+        var answers = new List<HttpStatusCode>();
+        for (var i = 0; i < 125; i++)
+            answers.Add(await StatusOfAsync(token));
+
+        Assert.Contains(HttpStatusCode.TooManyRequests, answers);
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync((await ConnectAsync(_bob)).Access)); // someone else isn't affected
+    }
+
+    [Fact]
+    public async Task Cleanup_leaves_an_approval_that_is_still_being_finished()
+    {
+        await SetUpAsync();
+        var clientId = await RegisterAsync();
+        string code = (await DecideAsync(_ann, Decision(clientId)))["code"]!;
+
+        using var scope = Api.Services.CreateScope();
+        Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<Application.Mcp.McpConnectionService>().CleanupAsync(CancellationToken.None));
+
+        Assert.Equal(HttpStatusCode.OK, (await ExchangeAsync(clientId, code)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cleanup_removes_old_records_and_dead_connections_and_keeps_the_rest()
+    {
+        await SetUpAsync();
+        await ConnectAsync(_ann);
+        await ConnectAsync(_bob);
+        await DecideAsync(_admin, Decision(await RegisterAsync())); // approved, never finished
+        var now = DateTimeOffset.UtcNow;
+        await Db.McpConnections.Where(c => c.UserId == _bob.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.RefreshExpiresAt, now.AddSeconds(-1)));
+        await Db.McpConnections.Where(c => c.UserId == _admin.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.CodeExpiresAt, now.AddSeconds(-1)));
+        var ann = await Db.McpConnections.Where(c => c.UserId == _ann.Id).Select(c => c.Id).SingleAsync();
+        Db.McpCalls.AddRange(new McpCall { Id = Guid.NewGuid(), ConnectionId = ann, At = now.AddDays(-31), Tool = "old" }, new McpCall { Id = Guid.NewGuid(), ConnectionId = ann, At = now.AddDays(-29), Tool = "recent" });
+        await Db.SaveChangesAsync();
+
+        using var scope = Api.Services.CreateScope();
+        Assert.Equal(3, await scope.ServiceProvider.GetRequiredService<Application.Mcp.McpConnectionService>().CleanupAsync(CancellationToken.None));
+
+        Assert.Equal(ann, (await NewContext().McpConnections.SingleAsync()).Id);
+        Assert.Equal("recent", (await NewContext().McpCalls.SingleAsync()).Tool);
     }
 
     // ---- Tools ----

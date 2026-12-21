@@ -27,7 +27,7 @@ import HelpLink from "../HelpLink.vue";
   <h3>Privacy and safety</h3>
   <ul>
     <li>What the assistant reads is sent to the company behind it. Don't connect one if your tickets may not leave your organisation.</li>
-    <li>Ticket text can come from anyone on the board and may try to mislead an assistant. Keep it asking you before it changes something.</li>
+    <li>Ticket text can come from anyone on the board and may try to mislead an assistant. Keep it asking you before it changes something. If you share boards with people outside your organisation, <strong>Only read</strong> is the safest choice: an assistant that can also write could be tricked into copying text to a board they see.</li>
     <li>Only approve a connection you started yourself, just now.</li>
   </ul>
 
