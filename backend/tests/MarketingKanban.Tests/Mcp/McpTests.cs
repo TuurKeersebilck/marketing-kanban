@@ -451,6 +451,30 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_workspace_admin_sees_who_has_connected_and_can_end_it_but_not_what_it_did()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann, canWrite: false)).Access;
+        await ConnectAsync(_bob);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await As(_ann).GetAsync("/api/settings/mcp/connections")).StatusCode);
+        var body = await (await As(_admin).GetAsync("/api/settings/mcp/connections")).Content.ReadAsStringAsync();
+        var all = JsonDocument.Parse(body).RootElement.EnumerateArray().ToList();
+        Assert.Equal(["bob@example.test", "ann@example.test"], all.Select(c => c.GetProperty("userEmail").GetString()));
+        Assert.False(all[1].GetProperty("canWrite").GetBoolean());
+        Assert.DoesNotContain("calls", body);
+        Assert.DoesNotContain(token, body);
+
+        var id = all[1].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Forbidden, (await As(_bob).DeleteAsync($"/api/settings/mcp/connections/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(token));
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_admin).DeleteAsync($"/api/settings/mcp/connections/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(token));
+        Assert.Equal(HttpStatusCode.NotFound, (await As(_admin).DeleteAsync($"/api/settings/mcp/connections/{id}")).StatusCode);
+        Assert.Single((await Json(await As(_admin).GetAsync("/api/settings/mcp/connections"))).EnumerateArray());
+    }
+
+    [Fact]
     public async Task With_one_users_session_and_anothers_token_only_the_token_counts()
     {
         await SetUpAsync();

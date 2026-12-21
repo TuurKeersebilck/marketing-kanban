@@ -25,6 +25,19 @@ export interface McpOverview {
   connections: McpConnection[];
 }
 
+/** Someone's connection as a Workspace Admin sees it: whose, not what it did (#164). */
+export interface McpWorkspaceConnection {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string | null;
+  clientName: string;
+  redirectHost: string;
+  canWrite: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 /** What an assistant sends the browser to /connect with (OAuth names in the address, ours in the API). */
 export interface ConnectRequest {
   responseType?: string;
@@ -49,6 +62,13 @@ export const mcpService = {
   },
   async disconnect(id: string): Promise<void> {
     await api.delete(`/me/mcp/${id}`);
+  },
+  /** Everyone's connections, for Workspace Admins. */
+  async all(): Promise<McpWorkspaceConnection[]> {
+    return (await api.get<McpWorkspaceConnection[]>("/settings/mcp/connections")).data;
+  },
+  async disconnectAny(id: string): Promise<void> {
+    await api.delete(`/settings/mcp/connections/${id}`);
   },
   async consent(request: ConnectRequest): Promise<Consent> {
     return (await api.get<Consent>("/oauth/authorize", { params: request })).data;

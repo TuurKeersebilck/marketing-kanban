@@ -10,7 +10,7 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { workspaceService } from "@/services/workspace";
 
-/** The workspace-wide switch for AI assistants (#156). Everyone connects their own under Account. */
+/** The workspace-wide switch for AI assistants (#156). Everyone connects their own under Your account, AI assistants. */
 const toast = useAppToast();
 const enabled = ref<boolean | null>(null);
 const { execute: fetchSettings, error: loadError } = useApiCall(() => workspaceService.settings());
