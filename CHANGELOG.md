@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Added
+- The version this installation runs, at the bottom of the profile menu and on the Help page. Images built in CI add the commit (`0.9.0 · 57db927`), because a rebuild of `main` without a version bump keeps the number (#167)
+
 ## 0.9.0 (2026-12-21)
 
 ### Added

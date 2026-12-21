@@ -72,6 +72,9 @@ jobs:
         with:
           context: ./frontend
           push: true
+          # Shown next to the version in the app (#167).
+          build-args: |
+            APP_COMMIT=${{ github.event.workflow_run.head_sha }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.OWNER }}/marketing-kanban-frontend:latest
             ${{ env.VERSION_TAG_FRONTEND }}

@@ -57,6 +57,8 @@ describe("profile menu", () => {
     await flushPromises();
     const item = document.querySelector<HTMLElement>("[data-testid=sign-out]");
     expect(item).not.toBeNull();
+    // The version this installation runs, under Sign out (#167).
+    expect(document.querySelector("[data-testid=app-version]")?.textContent).toBe(`Version ${__APP_VERSION__}`);
     item!.click();
     await flushPromises();
 
