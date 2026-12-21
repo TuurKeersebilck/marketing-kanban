@@ -148,7 +148,11 @@ public class BoardDeleteTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         await using var tx = await other.Database.BeginTransactionAsync();
         await other.Boards.Where(b => b.Id == board).ExecuteUpdateAsync(u => u.SetProperty(b => b.IsArchived, false));
         var delete = client.DeleteAsync($"/api/boards/{board}");
-        await Task.Delay(500);
+        // Until Postgres reports the delete waiting for that lock: no fixed delay that a slow machine could outrun.
+        var waits = NewContext();
+        for (var i = 0; i < 200 && await waits.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync() == 0; i++)
+            await Task.Delay(50);
+        Assert.Equal(1, await waits.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync());
         Assert.False(delete.IsCompleted);
         await tx.CommitAsync();
 

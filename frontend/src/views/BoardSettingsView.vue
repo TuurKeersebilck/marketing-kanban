@@ -121,7 +121,8 @@ async function onSelfChanged() {
 
 async function onDelete() {
   const b = board.value;
-  if (!b || !nameMatches.value) return;
+  // Enter in the name field submits too: one request at a time.
+  if (!b || !nameMatches.value || deleting.value) return;
   if (!(await remove(b.id))) return;
   confirmDelete.value = false;
   workspace.removeBoard(b.id);
@@ -277,7 +278,8 @@ async function onArchive() {
       </div>
     </template>
 
-    <AlertDialog v-model:open="confirmDelete">
+    <!-- Not closable while it runs (Escape included): the result, or the error, shows in it. -->
+    <AlertDialog :open="confirmDelete" @update:open="(open: boolean) => deleting || (confirmDelete = open)">
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ board?.name }} for good?</AlertDialogTitle>

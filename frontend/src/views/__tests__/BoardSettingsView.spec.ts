@@ -78,6 +78,25 @@ describe("BoardSettingsView delete (#172)", () => {
     wrapper.unmount();
   });
 
+  it("sends one request when Enter and the button come together, and can't be closed meanwhile", async () => {
+    let finish: () => void = () => {};
+    vi.mocked(boardService.remove).mockReset().mockReturnValue(new Promise<void>((r) => (finish = r)));
+    const wrapper = mountWith(["BoardView", "BoardArchive", "BoardDelete"], false, true);
+
+    await wrapper.get("[data-testid=delete-board]").trigger("click");
+    await flushPromises();
+    await type("[data-testid=delete-board-name]", "Social");
+    inBody("[data-testid=confirm-delete]")!.click();
+    inBody("[data-testid=delete-board-name]")!.closest("form")!.dispatchEvent(new Event("submit"));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flushPromises();
+    expect(boardService.remove).toHaveBeenCalledOnce();
+    expect(inBody("[data-testid=confirm-delete]")).not.toBeNull();
+    finish();
+    await flushPromises();
+    wrapper.unmount();
+  });
+
   it("keeps the dialog open when it fails, so it can be tried again", async () => {
     vi.mocked(boardService.remove).mockRejectedValue(new Error("down"));
     push.mockClear();
