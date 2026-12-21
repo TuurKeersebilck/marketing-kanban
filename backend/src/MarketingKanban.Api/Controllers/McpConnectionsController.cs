@@ -4,6 +4,7 @@ using MarketingKanban.Api.Authorization;
 using MarketingKanban.Api.Mcp;
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Mcp;
+using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -160,7 +161,7 @@ public sealed class McpConnectionsController(
         return Ok(new { access_token = tokens.AccessToken, token_type = "Bearer", expires_in = tokens.ExpiresInSeconds, refresh_token = tokens.RefreshToken });
     }
 
-    /// <summary>The caller's own connections, for Settings → Account.</summary>
+    /// <summary>The caller's own connections, for Settings → Your account → AI assistants.</summary>
     [HttpGet("api/me/mcp")]
     [Authorize]
     public Task<McpOverviewDto> Mine(CancellationToken ct) => connections.MineAsync(ct);
@@ -170,6 +171,19 @@ public sealed class McpConnectionsController(
     public async Task<IActionResult> Disconnect(Guid id, CancellationToken ct)
     {
         await connections.DisconnectAsync(id, ct);
+        return NoContent();
+    }
+
+    /// <summary>Everyone's connections, for Workspace Admins. The service checks the permission.</summary>
+    [HttpGet("api/settings/mcp/connections")]
+    [RequiresPermission(Permission.WorkspaceManageUsers)]
+    public Task<IReadOnlyList<McpWorkspaceConnectionDto>> All(CancellationToken ct) => connections.AllAsync(ct);
+
+    [HttpDelete("api/settings/mcp/connections/{id:guid}")]
+    [RequiresPermission(Permission.WorkspaceManageUsers)]
+    public async Task<IActionResult> DisconnectAny(Guid id, CancellationToken ct)
+    {
+        await connections.DisconnectAnyAsync(id, ct);
         return NoContent();
     }
 
