@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { useAuthStore } from "@/stores/auth";
 import { authService, type Me } from "@/services/auth";
+import { nextTick } from "vue";
+import { queryClient } from "@/lib/queryClient";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 
@@ -47,5 +49,23 @@ describe("auth store", () => {
     await auth.login("a@example.test", "pw");
     expect(auth.can("BoardCreate")).toBe(true);
     expect(auth.can("WorkspaceManageUsers")).toBe(false);
+  });
+
+  it("forgets everything loaded for the previous user when someone else signs in or nobody is (#166)", async () => {
+    const auth = useAuthStore();
+    vi.mocked(authService.login).mockResolvedValueOnce(me);
+    await auth.login("a@example.test", "pw");
+    await nextTick();
+    queryClient.setQueryData(["me", "tasks"], { boards: [], tickets: [{ key: "ANN-001" }] });
+
+    vi.mocked(authService.login).mockResolvedValueOnce({ ...me, id: "2", email: "b@example.test" });
+    await auth.login("b@example.test", "pw");
+    await nextTick();
+    expect(queryClient.getQueryData(["me", "tasks"])).toBeUndefined();
+
+    queryClient.setQueryData(["me", "tasks"], { boards: [], tickets: [] });
+    auth.clear();
+    await nextTick();
+    expect(queryClient.getQueryData(["me", "tasks"])).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetPageData, loadPageData } from "@/lib/pageData";
+import { queryClient } from "@/lib/queryClient";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import HomeView from "@/views/HomeView.vue";
@@ -8,25 +8,27 @@ import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { myTasksService } from "@/services/myTasks";
 
-vi.mock("@/services/boards", async (orig) => ({
-  ...(await orig<typeof import("@/services/boards")>()),
-  boardService: (() => {
-    const service = { overview: vi.fn(), list: vi.fn(), loadOverview: () => loadPageData("boards/overview", () => service.overview()) };
-    return service;
-  })(),
-}));
-// load() goes through the real shared store (#166), on top of the mocked request.
-vi.mock("@/services/myTasks", async () => {
-  const { loadPageData } = await import("@/lib/pageData");
-  const service = { get: vi.fn(), load: () => loadPageData("me/tasks", () => service.get()) };
-  return { myTasksService: service };
+vi.mock("@/services/boards", async (orig) => {
+  const service = { overview: vi.fn(), list: vi.fn() };
+  return {
+    ...(await orig<typeof import("@/services/boards")>()),
+    boardService: service,
+    boardOverviewQuery: { queryKey: ["boards", "overview"], queryFn: () => service.overview() },
+  };
+});
+// The real TanStack client (#166) on top of the mocked requests.
+vi.mock("@/services/myTasks", () => {
+  const service = { get: vi.fn() };
+  return { myTasksService: service, myTasksQuery: { queryKey: ["me", "tasks"], queryFn: () => service.get() } };
 });
 
 const href = (to: string | { path: string; query: Record<string, string> }) =>
   typeof to === "string" ? to : `${to.path}?${Object.entries(to.query).map(([k, v]) => `${k}=${v}`).join("&")}`;
 const RouterLink = { props: ["to"], setup: () => ({ href }), template: `<a :data-to="href(to)"><slot /></a>` };
 const mountView = () =>
-  mount(HomeView, { global: { stubs: { RouterLink, CreateBoardDialog: { template: "<div data-testid=create-dialog />" } } } });
+  mount(HomeView, {
+    global: { stubs: { RouterLink, CreateBoardDialog: { template: "<div data-testid=create-dialog />" } } },
+  });
 
 const board = (over: Partial<BoardOverview>): BoardOverview => ({
   id: "b1", name: "Social Media", prefix: "SOC", backlog: 0, open: 0, done: 0, mine: 0, overdue: 0, ...over,
@@ -35,7 +37,7 @@ const board = (over: Partial<BoardOverview>): BoardOverview => ({
 describe("HomeView", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    forgetPageData();
+    queryClient.clear();
     setActivePinia(createPinia());
     useAuthStore().user = { id: "ann", displayName: "Ann", workspacePermissions: [] } as never;
     // My tasks failing: the tile falls back to the boards' own count (most tests are about the boards).
@@ -135,9 +137,11 @@ describe("HomeView", () => {
   });
 
   it("coming back shows the last copy at once and swaps in the fresh one when it arrives (#166)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.mocked(boardService.overview).mockResolvedValue([board({ open: 2 })]);
     mountView().unmount();
     await flushPromises();
+    vi.setSystemTime(Date.now() + 6_000); // a while later: no longer fresh
 
     let fresh!: (b: BoardOverview[]) => void;
     vi.mocked(boardService.overview).mockReturnValue(new Promise((r) => (fresh = r)));
@@ -149,6 +153,7 @@ describe("HomeView", () => {
     fresh([board({ open: 7 })]);
     await flushPromises();
     expect(wrapper.get("[data-testid=home-board-counts]").text()).toContain("7 open");
+    vi.useRealTimers();
   });
 
   it("the sidebar's first board list doesn't load Home a second time; a board changed later does (#166)", async () => {

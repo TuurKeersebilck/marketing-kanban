@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetPageData } from "@/lib/pageData";
+import { queryClient } from "@/lib/queryClient";
+import { focusManager } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import MyTasksView from "@/views/MyTasksView.vue";
-import { myTasksService } from "@/services/myTasks";
+import { myTasksQuery, myTasksService } from "@/services/myTasks";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { useAuthStore } from "@/stores/auth";
 
-// load() goes through the real shared store (#166), on top of the mocked request.
-vi.mock("@/services/myTasks", async () => {
-  const { loadPageData } = await import("@/lib/pageData");
-  const service = { get: vi.fn(), load: () => loadPageData("me/tasks", () => service.get()) };
-  return { myTasksService: service };
+// The real TanStack client (#166) on top of the mocked request.
+vi.mock("@/services/myTasks", () => {
+  const service = { get: vi.fn() };
+  return { myTasksService: service, myTasksQuery: { queryKey: ["me", "tasks"], queryFn: () => service.get() } };
 });
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
@@ -35,7 +35,7 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
 describe("MyTasksView", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    forgetPageData();
+    queryClient.clear();
     setActivePinia(createPinia());
     // Friday 11 December 2026 in Brussels.
     vi.useFakeTimers({ now: new Date("2026-12-11T09:00:00Z"), toFake: ["Date"] });
@@ -93,6 +93,66 @@ describe("MyTasksView", () => {
     await flushPromises();
     expect(again.find("[data-testid=task-SOC-001]").exists()).toBe(true);
     expect(again.find("[data-testid=task-SOC-002]").exists()).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("refreshes when you come back to the tab, but not while a status is being saved (#166)", async () => {
+    // The plugin mounts the client in the app; that is what listens for the tab coming back.
+    queryClient.mount();
+    vi.mocked(myTasksService.get).mockResolvedValue({
+      boards: [{ id: "b1", name: "Social", prefix: "SOC", columns: columns as never, canEdit: true }],
+      tickets: [ticket({ id: "1", key: "SOC-001" })],
+    });
+    let finishMove: (t: Ticket) => void = () => {};
+    vi.mocked(ticketService.move).mockReturnValue(new Promise((resolve) => (finishMove = resolve)));
+    const wrapper = mountView();
+    await flushPromises();
+    const backToTab = async () => {
+      vi.setSystemTime(Date.now() + 6_000); // a while later: no longer fresh
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await flushPromises();
+    };
+
+    wrapper.findComponent({ name: "Select" }).vm.$emit("update:modelValue", "doing");
+    await flushPromises();
+    await backToTab();
+    expect(myTasksService.get).toHaveBeenCalledOnce();
+
+    finishMove(ticket({ id: "1", key: "SOC-001", columnId: "doing" }));
+    await flushPromises();
+    await backToTab();
+    expect(myTasksService.get).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+    queryClient.unmount();
+    focusManager.setFocused(undefined);
+    vi.useRealTimers();
+  });
+
+  it("a refresh that started before a status change doesn't put the old status back (#166)", async () => {
+    const before = { boards: [{ id: "b1", name: "Social", prefix: "SOC", columns: columns as never, canEdit: true }], tickets: [ticket({ id: "1", key: "SOC-001" })] };
+    vi.mocked(myTasksService.get).mockResolvedValueOnce(before);
+    const wrapper = mountView();
+    await flushPromises();
+    let oldAnswer: (v: typeof before) => void = () => {};
+    vi.mocked(myTasksService.get).mockReturnValueOnce(new Promise((resolve) => (oldAnswer = resolve)));
+    void queryClient.refetchQueries({ queryKey: ["me", "tasks"] });
+    vi.mocked(ticketService.move).mockResolvedValueOnce(ticket({ id: "1", key: "SOC-001", columnId: "done" }));
+
+    wrapper.findComponent({ name: "Select" }).vm.$emit("update:modelValue", "done");
+    await flushPromises();
+    oldAnswer(before);
+    await flushPromises();
+    expect(wrapper.find("[data-testid=task-SOC-001]").exists()).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("uses what the router just loaded instead of asking again (#166)", async () => {
+    vi.mocked(myTasksService.get).mockResolvedValue({ boards: [], tickets: [] });
+    await queryClient.prefetchQuery(myTasksQuery);
+    mountView();
+    await flushPromises();
+    expect(myTasksService.get).toHaveBeenCalledOnce();
     vi.useRealTimers();
   });
 

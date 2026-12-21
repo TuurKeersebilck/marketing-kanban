@@ -1,5 +1,4 @@
 import { api } from "./api";
-import { loadPageData, PAGE_KEYS } from "@/lib/pageData";
 import type { Column } from "./boards";
 import type { Ticket } from "./tickets";
 
@@ -22,8 +21,7 @@ export const myTasksService = {
   async get(): Promise<MyTasks> {
     return (await api.get<MyTasks>("/me/tasks")).data;
   },
-  /** The same, shared with a request already running for it (the router may have started one, #166). */
-  load(options: { fresh?: boolean } = {}): Promise<MyTasks> {
-    return loadPageData(PAGE_KEYS.myTasks, () => myTasksService.get(), options);
-  },
 };
+
+/** My tasks for TanStack Query (#166): the page, Home's count and the router's early request share it. */
+export const myTasksQuery = { queryKey: ["me", "tasks"] as const, queryFn: () => myTasksService.get() };

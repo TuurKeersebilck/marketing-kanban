@@ -9,11 +9,22 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios
 import { useAuthStore } from "@/stores/auth";
 import { boardService } from "@/services/boards";
 import { myTasksService } from "@/services/myTasks";
+import { queryClient } from "@/lib/queryClient";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 // The early data requests of Home and My tasks (#166).
-vi.mock("@/services/boards", async (orig) => ({ ...(await orig<typeof import("@/services/boards")>()), boardService: { loadOverview: vi.fn() } }));
-vi.mock("@/services/myTasks", () => ({ myTasksService: { load: vi.fn() } }));
+vi.mock("@/services/boards", async (orig) => {
+  const service = { overview: vi.fn() };
+  return {
+    ...(await orig<typeof import("@/services/boards")>()),
+    boardService: service,
+    boardOverviewQuery: { queryKey: ["boards", "overview"], queryFn: () => service.overview() },
+  };
+});
+vi.mock("@/services/myTasks", () => {
+  const service = { get: vi.fn() };
+  return { myTasksService: service, myTasksQuery: { queryKey: ["me", "tasks"], queryFn: () => service.get() } };
+});
 
 const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
 
@@ -28,28 +39,29 @@ describe("auth guard", () => {
     setActivePinia(createPinia());
     vi.resetAllMocks();
     resetUnauthorizedHandler();
-    vi.mocked(boardService.loadOverview).mockResolvedValue([]);
-    vi.mocked(myTasksService.load).mockResolvedValue({ boards: [], tickets: [] });
+    queryClient.clear();
+    vi.mocked(boardService.overview).mockResolvedValue([]);
+    vi.mocked(myTasksService.get).mockResolvedValue({ boards: [], tickets: [] });
   });
 
   it("starts Home's data as soon as the user is known, and nothing for someone signed out (#166)", async () => {
     vi.mocked(authService.me).mockRejectedValueOnce(new Error("401"));
     const signedOut = makeRouter();
     await signedOut.push("/");
-    expect(boardService.loadOverview).not.toHaveBeenCalled();
-    expect(myTasksService.load).not.toHaveBeenCalled();
+    expect(boardService.overview).not.toHaveBeenCalled();
+    expect(myTasksService.get).not.toHaveBeenCalled();
 
     setActivePinia(createPinia());
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
     await router.push("/");
-    expect(boardService.loadOverview).toHaveBeenCalledOnce();
-    expect(myTasksService.load).toHaveBeenCalledOnce();
+    expect(boardService.overview).toHaveBeenCalledOnce();
+    expect(myTasksService.get).toHaveBeenCalledOnce();
   });
 
   it("a failing early request doesn't stop the navigation: the page shows the error itself (#166)", async () => {
     vi.mocked(authService.me).mockResolvedValue(me);
-    vi.mocked(myTasksService.load).mockRejectedValue(new Error("down"));
+    vi.mocked(myTasksService.get).mockRejectedValue(new Error("down"));
     const router = makeRouter();
     await router.push("/my-tasks");
     expect(router.currentRoute.value.path).toBe("/my-tasks");

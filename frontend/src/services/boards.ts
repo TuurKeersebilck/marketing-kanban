@@ -1,5 +1,4 @@
 import { api } from "./api";
-import { loadPageData, PAGE_KEYS } from "@/lib/pageData";
 import type { BoardRole } from "./users";
 
 export type ColumnCategory = "Backlog" | "Unstarted" | "Started" | "Done";
@@ -111,10 +110,6 @@ export const boardService = {
   async overview(): Promise<BoardOverview[]> {
     return (await api.get<BoardOverview[]>("/boards/overview")).data;
   },
-  /** The same, shared with a request already running for it (the router may have started one, #166). */
-  loadOverview(options: { fresh?: boolean } = {}): Promise<BoardOverview[]> {
-    return loadPageData(PAGE_KEYS.overview, () => boardService.overview(), options);
-  },
   async get(id: string): Promise<Board> {
     return (await api.get<Board>(`/boards/${id}`)).data;
   },
@@ -159,3 +154,6 @@ export function suggestPrefix(name: string): string {
 }
 
 export const isValidPrefix = (prefix: string) => /^[A-Z]{2,6}$/.test(prefix);
+
+/** Home's boards for TanStack Query (#166): the page and the router's early request share it. */
+export const boardOverviewQuery = { queryKey: ["boards", "overview"] as const, queryFn: () => boardService.overview() };

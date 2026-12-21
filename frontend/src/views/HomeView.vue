@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { useEventListener } from "@vueuse/core";
+import { useQuery } from "@tanstack/vue-query";
+import { queryClient } from "@/lib/queryClient";
 import { ArrowRight, ArrowUpRight, KanbanSquare, Plus } from "@lucide/vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
@@ -11,9 +12,8 @@ import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { Button } from "@/components/ui/button";
 import { toApiError } from "@/lib/apiError";
-import { lastLoaded, PAGE_KEYS } from "@/lib/pageData";
-import { boardService, type BoardOverview } from "@/services/boards";
-import { myTasksService, type MyTasks } from "@/services/myTasks";
+import { boardOverviewQuery, type BoardOverview } from "@/services/boards";
+import { myTasksQuery } from "@/services/myTasks";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -23,58 +23,37 @@ import { useWorkspaceStore } from "@/stores/workspace";
  */
 const auth = useAuthStore();
 const { boards: sidebarBoards, boardsLoaded: sidebarLoaded } = storeToRefs(useWorkspaceStore());
-const boards = ref<BoardOverview[]>([]);
-const loading = ref(true);
-const loaded = ref(false);
-const failed = ref<string | null>(null);
 const createOpen = ref(false);
-/** Open tickets assigned to you, counted like My tasks (the backlog included), which the tile links to. */
-const assignedToYou = ref<number | null>(null);
-/** "Now" for the greeting and the date; moved on at every reload, so a tab left open doesn't go stale. */
-const now = ref(new Date());
 const canCreate = computed(() => auth.can("BoardCreate"));
 
-// Back on Home: what it showed last time at once, while a fresh copy loads (#166).
-const previous = lastLoaded<BoardOverview[]>(PAGE_KEYS.overview);
-if (previous) {
-  boards.value = previous;
-  assignedToYou.value = lastLoaded<MyTasks>(PAGE_KEYS.myTasks)?.tickets.length ?? null;
-  loaded.value = true;
-}
+// TanStack Query (#166): what Home showed last time shows at once while a fresh copy loads; the router may
+// already have started both requests, and coming back to the tab refreshes them.
+const overview = useQuery(boardOverviewQuery, queryClient);
+const tasks = useQuery(myTasksQuery, queryClient);
+const boards = computed<BoardOverview[]>(() => overview.data.value ?? []);
+const loading = computed(() => overview.isPending.value);
+const loaded = computed(() => overview.data.value !== undefined);
+const failed = computed(() => (overview.error.value ? toApiError(overview.error.value).message : null));
+/** Open tickets assigned to you, counted like My tasks (the backlog included), which the tile links to. If My
+ *  tasks fails, the boards' own count stands in (see `assigned`). */
+const assignedToYou = computed(() => (tasks.isError.value ? null : (tasks.data.value?.tickets.length ?? null)));
+/** "Now" for the greeting and the date; moved on at every refresh, so a tab left open doesn't go stale. */
+const now = ref(new Date());
+watch(() => overview.dataUpdatedAt.value, () => (now.value = new Date()));
 
-let latest = 0;
-/** `fresh`: something changed, so a request still running from before can't be used (#166). */
-async function load(fresh = true) {
-  const mine = ++latest;
-  loading.value = true;
-  now.value = new Date();
-  try {
-    // My tasks only feeds one number: if it fails, the boards' own count stands in (see `assigned`).
-    const [result, tasks] = await Promise.all([boardService.loadOverview({ fresh }), myTasksService.load({ fresh }).catch(() => null)]);
-    if (mine !== latest) return;
-    boards.value = result;
-    assignedToYou.value = tasks ? tasks.tickets.length : null;
-    failed.value = null;
-    loaded.value = true;
-  } catch (err) {
-    if (mine === latest) failed.value = toApiError(err).message;
-  } finally {
-    if (mine === latest) loading.value = false;
-  }
+function load() {
+  void overview.refetch();
+  void tasks.refetch();
 }
-
-// Just opened: joins the request the router started for this page.
-onMounted(() => load(false));
-// A board created, renamed, archived or restored elsewhere in the app (the sidebar list follows those).
-// Not the sidebar's own first load: Home has just asked for the same (#166).
+// A board created, renamed, archived or restored elsewhere in the app (the sidebar list follows those): a new
+// request, also when one from before the change is still running. Not the sidebar's own first load.
 let sidebarWasLoaded = sidebarLoaded.value;
 watch(sidebarBoards, () => {
-  if (sidebarWasLoaded && loaded.value) void load();
+  if (sidebarWasLoaded && loaded.value) {
+    void queryClient.invalidateQueries({ queryKey: boardOverviewQuery.queryKey });
+    void queryClient.invalidateQueries({ queryKey: myTasksQuery.queryKey });
+  }
   sidebarWasLoaded = sidebarLoaded.value;
-});
-// Coming back to the tab: others may have moved tickets meanwhile.
-useEventListener(document, "visibilitychange", () => {
-  if (document.visibilityState === "visible" && loaded.value) void load();
 });
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

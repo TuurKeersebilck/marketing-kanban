@@ -3,8 +3,9 @@ import AppLayout from "@/components/layout/AppLayout.vue";
 import { installAuthGuard, loadComponents } from "./guards";
 import { APP_NAME } from "./title";
 import { useAuthStore } from "@/stores/auth";
-import { boardService } from "@/services/boards";
-import { myTasksService } from "@/services/myTasks";
+import { queryClient } from "@/lib/queryClient";
+import { boardOverviewQuery } from "@/services/boards";
+import { myTasksQuery } from "@/services/myTasks";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -50,13 +51,13 @@ export const routes: RouteRecordRaw[] = [
         path: "",
         name: "home",
         component: () => import("@/views/HomeView.vue"),
-        meta: { title: "Home", prefetch: () => Promise.all([boardService.loadOverview(), myTasksService.load()]) },
+        meta: { title: "Home", prefetch: () => Promise.all([queryClient.prefetchQuery(boardOverviewQuery), queryClient.prefetchQuery(myTasksQuery)]) },
       },
       {
         path: "my-tasks",
         name: "my-tasks",
         component: () => import("@/views/MyTasksView.vue"),
-        meta: { title: "My tasks", prefetch: () => myTasksService.load() },
+        meta: { title: "My tasks", prefetch: () => queryClient.prefetchQuery(myTasksQuery) },
       },
       { path: "help/:topic?", name: "help", component: () => import("@/views/HelpView.vue"), meta: { title: "Help" } },
       // Settings (#164): your own pages for everyone, the workspace's for those allowed to change them.
