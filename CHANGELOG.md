@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Added
+- **Add to calendar** next to a ticket's due date: opens Google Calendar or Outlook with an all-day event filled in, or downloads an `.ics` file for Apple Calendar and other apps. A one-time copy: a due date changed later doesn't move the event. Nothing to set up on the server (#155)
+
 ## 0.8.0 (2026-12-14)
 
 ### Changed
