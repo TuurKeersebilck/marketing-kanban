@@ -79,7 +79,7 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
 <template>
   <!-- A documentation layout: the topics as a contents list on the left (wide screens), the page on the
        right at a readable measure. No h1 here: the layout's top bar has it. -->
-  <div class="mx-auto flex w-full gap-12 px-4 pt-6 pb-16 sm:px-8 sm:pt-10" :class="topic || unknown ? 'max-w-6xl' : 'max-w-5xl'">
+  <div class="enter-children mx-auto flex w-full gap-12 px-4 pt-6 pb-16 sm:px-8 sm:pt-10" :class="topic || unknown ? 'max-w-6xl' : 'max-w-5xl'">
     <nav v-if="topic || unknown" class="hidden w-60 shrink-0 xl:block" aria-label="Help topics">
       <div class="sticky top-0">
         <RouterLink
