@@ -94,7 +94,7 @@ public sealed partial class KanbanTools(
     public async Task<McpTicket> CreateTicket(
         [Description("Prefix (MKT) or name")] string board,
         [Description("At most 200 characters")] string title,
-        [Description("Column name; without it the first column after the backlog")] string? column = null,
+        [Description("Column name; without it the first column for work not started yet (To Do), or else the backlog")] string? column = null,
         [Description("Plain text or simple HTML")] string? description = null,
         [Description("yyyy-MM-dd")] string? dueDate = null,
         [Description("Low, Medium, High or Urgent")] string? priority = null,
@@ -102,12 +102,21 @@ public sealed partial class KanbanTools(
     {
         var b = await BoardAsync(board, ct);
         var target = column is not null ? ColumnOf(b, column)
-            : b.Columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted) ?? b.Columns.First(c => c.Category != ColumnCategory.Backlog);
+            : b.Columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted) ?? b.Columns.First(c => c.Category == ColumnCategory.Backlog); // every board has one
         var due = Date(dueDate, "dueDate");
         var level = Priority(priority);
         var t = await tickets.CreateAsync(b.Id, target.Id, title, due, level, ct);
         if (!string.IsNullOrWhiteSpace(description))
-            t = await tickets.UpdateAsync(b.Id, t.Id, t.Title, Html(description), due, level, t.Version, ct);
+            try
+            {
+                t = await tickets.UpdateAsync(b.Id, t.Id, t.Title, Html(description), due, level, t.Version, ct);
+            }
+            catch (DomainException ex)
+            {
+                // The ticket exists: a plain error would make the assistant create it a second time.
+                throw new ConflictException("DESCRIPTION_NOT_SAVED",
+                    $"{t.Key} was created, but without its description: {ex.Message} Add it with update_ticket, don't create the ticket again.");
+            }
         return await DetailsAsync(b, t, ct);
     }
 

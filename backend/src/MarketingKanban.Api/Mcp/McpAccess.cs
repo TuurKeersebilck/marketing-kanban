@@ -71,7 +71,7 @@ public sealed class McpSwitchMiddleware(RequestDelegate next, AppLinks links, IL
     {
         var path = context.Request.Path;
         var endpoint = path.StartsWithSegments(McpConnectionService.EndpointPath);
-        if (!endpoint && !path.StartsWithSegments("/api/oauth") && !path.StartsWithSegments("/.well-known"))
+        if (!endpoint && !path.StartsWithSegments("/api/oauth") && path.Value?.StartsWith("/.well-known/oauth-", StringComparison.OrdinalIgnoreCase) != true)
         {
             await next(context);
             return;

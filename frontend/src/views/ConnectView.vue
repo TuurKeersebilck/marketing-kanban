@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { Loader2 } from "@lucide/vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
@@ -28,6 +28,8 @@ const request: ConnectRequest = {
 };
 
 const consent = ref<Consent | null>(null);
+/** The one thing here the asker can't make up, so it is the title; the name is only quoted. */
+const where = computed(() => (consent.value?.isThisComputer ? "a program on this computer" : (consent.value?.redirectHost ?? "")));
 const canWrite = ref(false);
 const done = ref(false);
 const { execute: load, error: loadError } = useApiCall(() => mcpService.consent(request));
@@ -50,7 +52,7 @@ async function answer(approve: boolean) {
 
 <template>
   <AuthCard
-    :title="consent ? `Connect ${consent.clientName}?` : 'Connect an AI assistant'"
+    :title="consent ? `Give ${where} access?` : 'Connect an AI assistant'"
     :subtitle="auth.user ? `You are signed in as ${auth.user.displayName} (${auth.user.email}).` : undefined"
   >
     <div v-if="loadError" class="flex flex-col gap-4" data-testid="connect-error">
@@ -62,8 +64,8 @@ async function answer(approve: boolean) {
     <form v-else class="flex flex-col gap-6" data-testid="connect" @submit.prevent="answer(true)">
       <div class="rounded-lg border bg-muted/50 p-4 text-sm">
         <p class="text-muted-foreground">Access goes to</p>
-        <p class="mt-0.5 font-mono font-medium break-all" data-testid="connect-host">{{ consent.isThisComputer ? "a program on this computer" : consent.redirectHost }}</p>
-        <p class="mt-2 text-muted-foreground">Only continue if you just started this yourself, and this is where your assistant lives.</p>
+        <p class="mt-0.5 font-mono font-medium break-all" data-testid="connect-host">{{ where }}</p>
+        <p class="mt-2 break-words text-muted-foreground" data-testid="connect-name">It calls itself "{{ consent.clientName }}". Anyone can use any name, so check the address: Claude's is claude.ai. Only continue if you just started this yourself.</p>
       </div>
 
       <fieldset class="flex flex-col gap-2">
@@ -85,7 +87,7 @@ async function answer(approve: boolean) {
       </ul>
 
       <p v-if="decideError" role="alert" class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ decideError.message }}</p>
-      <p v-if="done" role="status" class="text-sm text-muted-foreground" data-testid="connect-done">Going back to {{ consent.clientName }}. You can close this page if nothing happens.</p>
+      <p v-if="done" role="status" class="text-sm text-muted-foreground" data-testid="connect-done">Going back to {{ where }}. You can close this page if nothing happens.</p>
       <div v-else class="flex flex-wrap gap-2">
         <Button type="submit" :disabled="deciding" data-testid="connect-approve"><Loader2 v-if="deciding" class="size-4 animate-spin" /> Connect</Button>
         <Button type="button" variant="outline" :disabled="deciding" data-testid="connect-deny" @click="answer(false)">Cancel</Button>

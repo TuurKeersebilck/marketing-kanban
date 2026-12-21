@@ -568,6 +568,30 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_refused_description_says_the_ticket_exists_so_it_is_not_created_twice()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        var error = await ErrorAsync(client, "create_ticket", new { board = "SOC", title = "Long", description = new string('x', 200_000) });
+
+        Assert.Contains("SOC-001 was created", error);
+        Assert.Equal("Long", (await NewContext().Tickets.SingleAsync()).Title);
+    }
+
+    [Fact]
+    public async Task Without_a_not_started_column_a_new_ticket_goes_to_the_backlog_not_to_done()
+    {
+        await SetUpAsync();
+        await Db.Columns.Where(c => c.BoardId == _soc.Id && c.Category != ColumnCategory.Backlog && c.Category != ColumnCategory.Done).ExecuteDeleteAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        var created = await OkAsync(client, "create_ticket", new { board = "SOC", title = "x" });
+
+        Assert.Equal("Backlog", created.GetProperty("ticket").GetProperty("column").GetString());
+    }
+
+    [Fact]
     public async Task The_owner_sees_changes_and_errors_but_not_successful_reads()
     {
         await SetUpAsync();

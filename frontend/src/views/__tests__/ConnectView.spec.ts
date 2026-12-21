@@ -34,7 +34,8 @@ describe("connecting an AI assistant (#156)", () => {
     const wrapper = await open();
 
     expect(mcpService.consent).toHaveBeenCalledWith(REQUEST);
-    expect(wrapper.text()).toContain("Connect Claude?");
+    expect(wrapper.get("h1").text()).toBe("Give claude.ai access?"); // the address, not the name it claims
+    expect(wrapper.get("[data-testid=connect-name]").text()).toContain('calls itself "Claude"');
     expect(wrapper.get("[data-testid=connect-host]").text()).toBe("claude.ai");
 
     await wrapper.get("[data-testid=connect]").trigger("submit");
