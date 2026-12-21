@@ -115,14 +115,15 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
       </div>
     </nav>
 
-    <section ref="root" class="min-w-0 flex-1" data-testid="help">
+    <!-- enter-children (#168): the index, and each topic (keyed), fade in when they open. -->
+    <section ref="root" class="enter-children min-w-0 flex-1" data-testid="help">
       <template v-if="unknown">
         <h2 class="page-title" data-testid="help-title">There is no help page here</h2>
         <p class="mt-3 text-sm text-muted-foreground"><RouterLink to="/help" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">See all help topics</RouterLink></p>
       </template>
 
       <template v-else-if="topic">
-        <div class="max-w-[70ch]">
+        <div :key="topic.slug" class="max-w-[70ch]">
           <RouterLink
             to="/help"
             class="-ml-2 mb-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80 xl:hidden"

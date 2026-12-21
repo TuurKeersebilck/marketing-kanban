@@ -239,9 +239,34 @@ html.is-dragging * {
 @utility list-card {
   @apply divide-y divide-border/70 overflow-hidden rounded-xl bg-card shadow-card ring-1 ring-foreground/6 dark:ring-white/7;
 }
+/* #168: what appears in a page (the page itself, or its content after the loading state) fades in and rises a
+   few pixels instead of popping in. Only opacity and transform, so the browser composites it without new layout;
+   only when it is inserted, never on updates; none for people who ask for reduced motion. Not named "enter":
+   tw-animate-css has that one for dialogs and sheets. "backwards": once it
+   ends no transform stays behind (it would become the containing block of fixed children). */
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(0.25rem); }
+}
+/* Not loading placeholders: they are there to fill the space at once. */
+@utility enter-children {
+  & > :not([aria-busy="true"]) { animation: page-enter 180ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
+  @media (prefers-reduced-motion: reduce) {
+    & > * { animation: none; }
+  }
+}
+/* The board: only the fade. A transform, however short, would move the lanes under a card being picked up. */
+@keyframes page-fade {
+  from { opacity: 0; }
+}
+@utility enter-children-fade {
+  & > :not([aria-busy="true"]) { animation: page-fade 180ms ease-out backwards; }
+  @media (prefers-reduced-motion: reduce) {
+    & > * { animation: none; }
+  }
+}
 /* The column a full page sits in (home, my tasks, settings, help, board settings): same width and margins. */
 @utility page-container {
-  @apply mx-auto flex w-full max-w-5xl flex-col px-4 pt-6 pb-16 sm:px-8 sm:pt-10;
+  @apply mx-auto flex w-full max-w-5xl flex-col px-4 pt-6 pb-16 sm:px-8 sm:pt-10 enter-children;
 }
 /* The subject of a page, in the display face. */
 @utility page-title {
