@@ -59,6 +59,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      // Where AI assistants look up how to sign in (#156).
+      "/.well-known/oauth-": { target: process.env.API_PROXY_TARGET ?? "http://localhost:5080", changeOrigin: true },
       "/api": {
         target: process.env.API_PROXY_TARGET ?? "http://localhost:5080",
         changeOrigin: true,

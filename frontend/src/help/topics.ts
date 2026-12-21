@@ -14,6 +14,7 @@ export const HELP_TOPICS = [
   { slug: "archive", title: "Archive or delete", summary: "Archiving, restoring, deleting, auto-archive and archived boards." },
   { slug: "recurring", title: "Recurring tickets", summary: "Tickets that create themselves on a schedule." },
   { slug: "notifications", title: "Notifications and reminders", summary: "Which emails you get and how to change them." },
+  { slug: "assistants", title: "AI assistants", summary: "Letting Claude or another assistant read and update tickets for you." },
   { slug: "roles", title: "Roles and permissions", summary: "Who can do what, inviting people, and your own account." },
 ] as const;
 
@@ -30,6 +31,7 @@ export const HELP_PAGES: Record<HelpTopic, () => Promise<{ default: Component }>
   archive: () => import("./topics/ArchiveTopic.vue"),
   recurring: () => import("./topics/RecurringTopic.vue"),
   notifications: () => import("./topics/NotificationsTopic.vue"),
+  assistants: () => import("./topics/AssistantsTopic.vue"),
   roles: () => import("./topics/RolesTopic.vue"),
 };
 
@@ -49,5 +51,6 @@ export const HELP_SOURCES: Record<HelpTopic, () => Promise<{ default: string }>>
   archive: () => import("./topics/ArchiveTopic.vue?raw"),
   recurring: () => import("./topics/RecurringTopic.vue?raw"),
   notifications: () => import("./topics/NotificationsTopic.vue?raw"),
+  assistants: () => import("./topics/AssistantsTopic.vue?raw"),
   roles: () => import("./topics/RolesTopic.vue?raw"),
 };

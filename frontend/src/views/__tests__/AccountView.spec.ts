@@ -16,6 +16,7 @@ vi.mock("@/lib/avatarImage", async (orig) => ({
   toAvatar: vi.fn(),
 }));
 import { toAvatar } from "@/lib/avatarImage";
+vi.mock("@/services/mcp", () => ({ mcpService: { mine: vi.fn() } })); // its own section, tested apart
 const success = vi.fn();
 const error = vi.fn();
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));

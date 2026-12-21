@@ -17,7 +17,8 @@ public sealed class RequireAjaxHeaderMiddleware(RequestDelegate next, ILogger<Re
     public async Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
-        if (request.Path.StartsWithSegments("/api") && !IsSafe(request.Method) && !request.Headers.ContainsKey(HeaderName))
+        if (request.Path.StartsWithSegments("/api") && !IsSafe(request.Method) && !request.Headers.ContainsKey(HeaderName)
+            && !Mcp.McpPaths.IsCalledByAssistants(request.Path))
         {
             // Tells this 403 apart from a permission 403, e.g. when a proxy starts dropping the header.
             logger.LogWarning("Refused {Method} {Path}: no {Header} header", request.Method, request.Path.Value, HeaderName);

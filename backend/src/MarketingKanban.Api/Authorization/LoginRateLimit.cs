@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using MarketingKanban.Api.Contracts;
 using Microsoft.AspNetCore.RateLimiting;
@@ -15,18 +16,27 @@ public static class LoginRateLimit
     public const string Policy = "login";
     public const string EmailLinkPolicy = "email-link";
     public const int PermitsPerMinute = 10;
+    /// <summary>AI assistants registering and getting tokens (#156), per IP: one provider's servers sign in many people.</summary>
+    public const string McpSignInPolicy = "mcp-sign-in";
+    public const int McpSignInsPerMinute = 60;
+    /// <summary>Calls of one connected assistant.</summary>
+    public const string McpPolicy = "mcp";
+    public const int McpCallsPerMinute = 120;
 
     public static void Configure(RateLimiterOptions o)
     {
-        foreach (var policy in new[] { Policy, EmailLinkPolicy })
-            o.AddPolicy(policy, ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = PermitsPerMinute,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0,
-                }));
+        static string Ip(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        void PerMinute(string policy, int permits, Func<HttpContext, string> key) =>
+            o.AddPolicy(policy, ctx => RateLimitPartition.GetFixedWindowLimiter(key(ctx), _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permits,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+        PerMinute(Policy, PermitsPerMinute, Ip);
+        PerMinute(EmailLinkPolicy, PermitsPerMinute, Ip);
+        PerMinute(McpSignInPolicy, McpSignInsPerMinute, Ip);
+        PerMinute(McpPolicy, McpCallsPerMinute, ctx => ctx.User.FindFirstValue(Mcp.McpTokenHandler.ConnectionClaim) ?? Ip(ctx));
 
         o.OnRejected = async (ctx, ct) =>
         {

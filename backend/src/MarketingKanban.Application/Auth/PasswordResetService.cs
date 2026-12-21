@@ -84,6 +84,7 @@ public sealed class PasswordResetService(
         user.PasswordHash = hasher.HashPassword(user, newPassword);
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
+        await db.McpConnections.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(ct); // connected AI assistants too (#156)
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         // The mailbox is proven: failed tries with the old password no longer block signing in with the new one.

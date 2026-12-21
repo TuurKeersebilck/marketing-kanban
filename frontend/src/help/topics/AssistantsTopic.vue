@@ -1,0 +1,36 @@
+<script setup lang="ts">
+import HelpLink from "../HelpLink.vue";
+</script>
+
+<template>
+  <h3>What it is</h3>
+  <p>You can connect an AI assistant, such as Claude, to your account and ask it things like "what is due this week?" or "make a ticket for the newsletter". It works as you: it sees only your boards and can do only what you can (see <HelpLink to="roles">Roles and permissions</HelpLink>). What it changes shows in the ticket's activity under your name, and others are notified as usual.</p>
+
+  <h3>Switching it on</h3>
+  <p>It is off until a Workspace Admin sets <strong>Settings → General → AI assistants</strong> to On. Nothing has to be set up on the server, but the app must be reachable from the internet for assistants that run online. Switching it off stops every connection at once, and switching it on again brings them back.</p>
+
+  <h3>Connecting an assistant</h3>
+  <ul>
+    <li>Copy the address under <RouterLink to="/settings/account">Settings → Account</RouterLink>, <strong>AI assistants</strong>.</li>
+    <li>In Claude, add a <strong>custom connector</strong> and paste the address. On a Team or Enterprise plan an owner of the Claude organisation adds it first, and then everyone connects their own account. In Claude Code: <code>claude mcp add --transport http kanban</code> followed by the address, then <code>/mcp</code> to sign in.</li>
+    <li>Your browser opens this app. Check where the access goes, choose <strong>Only read</strong> or <strong>Read and make changes</strong>, and click <strong>Connect</strong>.</li>
+  </ul>
+  <p>To change between reading and making changes, disconnect it and connect again.</p>
+
+  <h3>What an assistant can do</h3>
+  <ul>
+    <li>Read: list boards, columns, labels and people; list and search tickets; open a ticket with its comments; show your tasks.</li>
+    <li>With changes allowed: create, edit, move, assign and unassign tickets, and add comments.</li>
+    <li>Never: delete or archive anything, open attachments, or touch boards' settings, members or users.</li>
+  </ul>
+
+  <h3>Privacy and safety</h3>
+  <ul>
+    <li>What the assistant reads is sent to the company behind it. Don't connect one if your tickets may not leave your organisation.</li>
+    <li>Ticket text can come from anyone on the board and may try to mislead an assistant. Keep it asking you before it changes something.</li>
+    <li>Only approve a connection you started yourself, just now.</li>
+  </ul>
+
+  <h3>When something doesn't work</h3>
+  <p><RouterLink to="/settings/account">Settings → Account</RouterLink> shows when each assistant was last used, its latest changes, and its errors with the reason. <strong>Disconnect</strong> ends its access at once. Changing or resetting your password disconnects all of them, and a connection not used for 60 days ends by itself: connect again.</p>
+</template>

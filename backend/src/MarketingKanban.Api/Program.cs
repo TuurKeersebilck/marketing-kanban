@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using MarketingKanban.Api.Authorization;
 using MarketingKanban.Api.Configuration;
 using MarketingKanban.Api.Contracts;
+using MarketingKanban.Api.Mcp;
 using MarketingKanban.Api.Middleware;
 using MarketingKanban.Api.Services;
 using MarketingKanban.Application;
@@ -80,6 +81,7 @@ try
         .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
         .AddCookie(AuthCookie.Configure);
     builder.Services.AddAuthorization();
+    builder.Services.AddMcp(); // AI assistants (#156), switched on in Settings
     builder.Services.AddRateLimiter(LoginRateLimit.Configure);
 
     // Links in emails. Required outside Development (checked here, so a missing value stops the
@@ -133,6 +135,7 @@ try
     app.UseStatusCodePages(ctx => ApiStatusCodeResponses.WriteAsync(ctx.HttpContext));
     app.UseMiddleware<RequireAjaxHeaderMiddleware>();
     app.UseMiddleware<HubOriginMiddleware>();
+    app.UseMiddleware<McpSwitchMiddleware>();
 
     app.UseAuthentication();
     app.UseAuthorization();
@@ -149,6 +152,7 @@ try
     }).AllowAnonymous();
 
     app.MapControllers();
+    app.MapMcpServer();
     app.MapHub<MarketingKanban.Api.Realtime.BoardHub>(MarketingKanban.Api.Realtime.BoardHub.Path);
 
     await app.RunAsync();
