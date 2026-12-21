@@ -27,8 +27,8 @@ Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploade
 
 People can connect Claude, or another assistant that supports the Model Context Protocol, to their own account. There is nothing to configure on the server:
 
-1. A workspace admin switches it on in **Settings → General → AI assistants** (off by default)
-2. Everyone finds the address (`<APP_URL>/api/mcp`) and their connections in **Settings → Account**
+1. A workspace admin switches it on in **Settings → Workspace → AI assistants** (off by default)
+2. Everyone finds the address (`<APP_URL>/api/mcp`) and their connections in **Settings → AI assistants**
 
 What the server does need:
 
@@ -36,7 +36,7 @@ What the server does need:
 - Assistants that run online (claude.ai) call the app from the internet, so an app reachable only on a private network works just with assistants on that network, such as Claude Code
 - The reverse proxy passes every path to the app, `/.well-known/oauth-*` included, and bot protection in front of it (Cloudflare and the like) doesn't block `/api/mcp`, `/api/oauth/*` or those paths
 
-When a connection fails: the user sees the reason under **Settings → Account**, and `docker compose logs backend | grep "MCP:"` shows every connect, refusal and tool call with the reason. Tokens and ticket text are never logged.
+When a connection fails: the user sees the reason under **Settings → AI assistants**, and `docker compose logs backend | grep "MCP:"` shows every connect, refusal and tool call with the reason. Tokens and ticket text are never logged.
 
 ## Demo data
 

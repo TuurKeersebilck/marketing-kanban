@@ -2,6 +2,8 @@
 import { onMounted, ref } from "vue";
 import { Copy, Loader2, Unplug } from "@lucide/vue";
 import SettingsSection from "./SettingsSection.vue";
+import ErrorState from "@/components/common/ErrorState.vue";
+import LoadingState from "@/components/common/LoadingState.vue";
 import HelpLink from "@/help/HelpLink.vue";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -13,15 +15,17 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { fullDateTime, relativeTime } from "@/lib/relativeTime";
 import { copyText } from "@/lib/ticketLink";
+import { useAuthStore } from "@/stores/auth";
 import { mcpService, type McpCall, type McpConnection, type McpOverview } from "@/services/mcp";
 
 /**
- * The user's own AI assistants (#156): the address to connect one, and what each did. Not shown at all while
- * a workspace admin has them switched off, nor when this can't be loaded: the rest of the page still works.
+ * The user's own AI assistants (#156, #164): the address to connect one, and what each did. While a workspace
+ * admin has them switched off it says so, and where an admin switches them on.
  */
+const auth = useAuthStore();
 const toast = useAppToast();
 const overview = ref<McpOverview | null>(null);
-const { execute: load } = useApiCall(() => mcpService.mine());
+const { execute: load, error: loadError } = useApiCall(() => mcpService.mine());
 const { execute: disconnectCall, loading: disconnecting } = useApiCall(
   async (id: string) => {
     await mcpService.disconnect(id);
@@ -64,12 +68,22 @@ const label = (call: McpCall) =>
 
 <template>
   <SettingsSection
-    v-if="overview?.enabled"
     title="AI assistants"
     description="Let an assistant such as Claude work with your tickets, as you."
     data-testid="account-mcp"
   >
-    <div class="flex flex-col gap-6">
+    <ErrorState v-if="loadError && !overview" :message="loadError.message" @retry="refresh" />
+    <LoadingState v-else-if="!overview" :rows="2" label="Loading your AI assistants" />
+    <div v-else-if="!overview.enabled" class="space-y-2 text-sm text-muted-foreground" data-testid="mcp-off">
+      <p class="font-medium text-foreground">Switched off for this workspace</p>
+      <p v-if="auth.can('WorkspaceManageSettings')">
+        You can switch them on under
+        <RouterLink to="/settings/workspace/assistants" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">Workspace, AI assistants</RouterLink>.
+      </p>
+      <p v-else>A Workspace Admin can switch them on.</p>
+      <p><HelpLink to="assistants" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">How it works</HelpLink></p>
+    </div>
+    <div v-else class="flex flex-col gap-6">
       <div class="flex flex-col gap-1.5">
         <Label for="mcp-url">Address</Label>
         <div class="flex items-center gap-2">

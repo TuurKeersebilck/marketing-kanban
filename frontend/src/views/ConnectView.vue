@@ -87,7 +87,7 @@ async function answer(approve: boolean) {
       <ul class="list-disc space-y-1.5 pl-4 text-sm text-muted-foreground">
         <li>What it reads goes to the company behind the assistant.</li>
         <li>Text in a ticket can try to mislead an assistant. Check what it wants to change before you allow it.</li>
-        <li>You can disconnect it at any time under Settings, Account.</li>
+        <li>You can disconnect it at any time under Settings, AI assistants.</li>
       </ul>
 
       <p v-if="decideError" role="alert" class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{{ decideError.message }}</p>

@@ -2,7 +2,6 @@
 import { computed, ref, watch } from "vue";
 import { ImageUp, Loader2, Trash2 } from "@lucide/vue";
 import SettingsLayout from "@/components/settings/SettingsLayout.vue";
-import McpConnectionsSection from "@/components/settings/McpConnectionsSection.vue";
 import SettingsSection from "@/components/settings/SettingsSection.vue";
 import UserAvatar from "@/components/common/UserAvatar.vue";
 import { Button } from "@/components/ui/button";
@@ -15,7 +14,7 @@ import { authService } from "@/services/auth";
 import { AVATAR_SOURCE_MAX_BYTES, toAvatar } from "@/lib/avatarImage";
 import { useAuthStore } from "@/stores/auth";
 
-/** Settings → Account (business-rules#Users and roles, #87): your own name and password. */
+/** Settings → Your account → Profile (business-rules#Users and roles, #87): your own name, picture and password. */
 const auth = useAuthStore();
 const toast = useAppToast();
 
@@ -227,6 +226,5 @@ async function changePassword() {
       </form>
     </SettingsSection>
 
-    <McpConnectionsSection />
   </SettingsLayout>
 </template>

@@ -147,6 +147,8 @@ public class AuthorizationContractTests
         ["POST /api/oauth/authorize"] = EndpointInventory.Authenticated,
         ["GET /api/me/mcp"] = EndpointInventory.Authenticated,
         ["DELETE /api/me/mcp/{id:guid}"] = EndpointInventory.Authenticated,
+        ["GET /api/settings/mcp/connections"] = Requires(Permission.WorkspaceManageUsers),
+        ["DELETE /api/settings/mcp/connections/{id:guid}"] = Requires(Permission.WorkspaceManageUsers),
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,
     };

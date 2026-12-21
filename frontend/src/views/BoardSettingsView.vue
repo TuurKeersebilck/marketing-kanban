@@ -149,7 +149,7 @@ async function onArchive() {
         :description="board.isArchived ? 'This board is archived.' : 'Only board admins can change this board.'"
       />
 
-      <div class="mt-6 flex flex-col divide-y sm:mt-8">
+      <div class="@container mt-6 flex flex-col divide-y sm:mt-8">
         <SettingsSection
           v-if="can('BoardManage')"
           title="General"

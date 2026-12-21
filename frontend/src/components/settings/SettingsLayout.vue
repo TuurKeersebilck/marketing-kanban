@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import SettingsTabs from "./SettingsTabs.vue";
+import SettingsNav from "./SettingsNav.vue";
 
 /**
- * The frame of the workspace settings pages (General, Users, Account, Notifications): the page title
- * in display type, the tabs, then the sections, separated by a hairline instead of each in its own box.
+ * The frame of the settings pages (#164): the title, the menu (left on wide screens, a dropdown on a phone)
+ * and the page's sections, separated by a hairline instead of each in its own box.
  */
 withDefaults(defineProps<{ title?: string }>(), { title: "Settings" });
 </script>
@@ -15,9 +15,12 @@ withDefaults(defineProps<{ title?: string }>(), { title: "Settings" });
       <h2 class="page-title">{{ title }}</h2>
       <slot name="actions" />
     </header>
-    <SettingsTabs class="mt-6" />
-    <div class="mt-6 flex flex-col divide-y sm:mt-8">
-      <slot />
+    <div class="mt-6 grid gap-6 sm:mt-8 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-10">
+      <SettingsNav class="md:sticky md:top-6 md:self-start" />
+      <!-- The sections put their heading beside the controls only when this column is wide enough. -->
+      <div class="@container flex min-w-0 flex-col divide-y">
+        <slot />
+      </div>
     </div>
   </div>
 </template>
