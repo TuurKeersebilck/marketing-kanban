@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Fixed
+- A card you just archived, moved or deleted no longer comes back for a moment when the board was reloading at the same time (#147)
+
 ## 0.8.0 (2026-12-14)
 
 ### Changed
