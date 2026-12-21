@@ -29,7 +29,7 @@ const request: ConnectRequest = {
 
 const consent = ref<Consent | null>(null);
 /** The one thing here the asker can't make up, so it is the title; the name is only quoted. */
-const where = computed(() => (consent.value?.isThisComputer ? "a program on this computer" : (consent.value?.redirectHost ?? "")));
+const where = computed(() => (consent.value?.isThisComputer ? "localhost" : (consent.value?.redirectHost ?? "")));
 const canWrite = ref(false);
 const done = ref(false);
 const { execute: load, error: loadError } = useApiCall(() => mcpService.consent(request));
@@ -65,7 +65,11 @@ async function answer(approve: boolean) {
       <div class="rounded-lg border bg-muted/50 p-4 text-sm">
         <p class="text-muted-foreground">Access goes to</p>
         <p class="mt-0.5 font-mono font-medium break-all" data-testid="connect-host">{{ where }}</p>
-        <p class="mt-2 break-words text-muted-foreground" data-testid="connect-name">It calls itself "{{ consent.clientName }}". Anyone can use any name, so check the address: Claude's is claude.ai. Only continue if you just started this yourself.</p>
+        <p class="mt-2 break-words text-muted-foreground" data-testid="connect-name">
+          It calls itself "{{ consent.clientName }}", but anyone can use any name.
+          <template v-if="consent.isThisComputer">This address is a program on the computer you are using now, such as Claude Code. Only continue if you just started it yourself.</template>
+          <template v-else>Check the address: Claude's is claude.ai or claude.com. Only continue if you just started this yourself.</template>
+        </p>
       </div>
 
       <fieldset class="flex flex-col gap-2">

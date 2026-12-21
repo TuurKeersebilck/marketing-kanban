@@ -12,6 +12,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
   - Settings → Account shows when each one was last used, its latest changes, and its errors with the reason. Disconnecting works at once, and a new password disconnects all of them
 
 ### Fixed
+- Text sent from outside can no longer fake a line in the server log with a line break
 - A card you just archived, moved or deleted no longer comes back for a moment when the board was reloading at the same time (#147)
 
 ### Upgrade notes

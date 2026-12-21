@@ -52,10 +52,6 @@ public sealed class McpConnectionService(
     {
         var userId = Me();
         var now = time.GetUtcNow();
-        // Approvals never finished and connections long unused are of no use to anyone.
-        await db.McpConnections.Where(c => c.UserId == userId
-                && ((c.RefreshTokenHash == null && c.CodeExpiresAt < now) || c.RefreshExpiresAt < now)).ExecuteDeleteAsync(ct);
-
         var code = SecureTokens.Create();
         var connection = new McpConnection
         {
@@ -186,11 +182,18 @@ public sealed class McpConnectionService(
         logger.LogInformation("MCP: user {UserId} ended connection {ConnectionId}", userId, connectionId);
     }
 
-    /// <summary>For the owner's list under Account. Old rows of this connection go at the same time.</summary>
+    /// <summary>Removes call records past <see cref="CallRetention"/> and connections nobody can use any more. Returns how many.</summary>
+    public async Task<int> CleanupAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        return await db.McpCalls.Where(c => c.At < now - CallRetention).ExecuteDeleteAsync(ct)
+            + await db.McpConnections.Where(c => c.RefreshExpiresAt < now || (c.RefreshTokenHash == null && c.CodeExpiresAt < now)).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>For the owner's list under Account.</summary>
     public async Task RecordCallAsync(Guid connectionId, string tool, string? target, string? error, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        await db.McpCalls.Where(c => c.ConnectionId == connectionId && c.At < now - CallRetention).ExecuteDeleteAsync(ct);
         db.McpCalls.Add(new McpCall
         {
             Id = Guid.NewGuid(), ConnectionId = connectionId, At = now, Tool = Cut(tool, 50)!, Target = Cut(target, 100), Error = Cut(error, 300),

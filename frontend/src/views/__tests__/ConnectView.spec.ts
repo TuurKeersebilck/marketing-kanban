@@ -46,6 +46,13 @@ describe("connecting an AI assistant (#156)", () => {
     expect(browser.assign).toHaveBeenCalledExactlyOnceWith("https://claude.ai/cb?code=1");
   });
 
+  it("says so when access goes to a program on this computer", async () => {
+    vi.mocked(mcpService.consent).mockResolvedValue({ clientName: "Claude", redirectHost: "localhost", isThisComputer: true });
+    const wrapper = await open();
+    expect(wrapper.get("[data-testid=connect-host]").text()).toBe("localhost");
+    expect(wrapper.get("[data-testid=connect-name]").text()).toContain("a program on the computer you are using now");
+  });
+
   it("asks for changes only when chosen", async () => {
     vi.mocked(mcpService.decide).mockResolvedValue("https://claude.ai/cb?code=1");
     const wrapper = await open();

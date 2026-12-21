@@ -32,6 +32,7 @@ try
 
     builder.Host.UseSerilog((ctx, lc) => lc
         .ReadFrom.Configuration(ctx.Configuration)
+        .Enrich.With<OneLineLogValues>()
         .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}"));
 
     // Read through configuration, not Environment: environment variables (and .env) are part of it,

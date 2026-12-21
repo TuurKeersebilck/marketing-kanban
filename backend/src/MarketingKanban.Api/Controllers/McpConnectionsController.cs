@@ -79,6 +79,7 @@ public sealed class McpConnectionsController(
         }
         var client = clients.Read(clientId)!;
         logger.LogInformation("MCP: {Client} registered", client.Name);
+        Response.Headers.CacheControl = "no-store";
         return StatusCode(StatusCodes.Status201Created, new
         {
             client_id = clientId,
@@ -97,7 +98,7 @@ public sealed class McpConnectionsController(
     {
         var client = Validate(request);
         var target = new Uri(request.RedirectUri!);
-        return new ConsentDto(client.Name, target.Host, McpClients.IsLoopback(target));
+        return new ConsentDto(client.Name, McpClients.HostOf(request.RedirectUri!), McpClients.IsLoopback(target));
     }
 
     /// <summary>The user's answer, sent by the app with its cookie and CSRF header. Returns where the browser goes next.</summary>
