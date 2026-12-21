@@ -949,4 +949,63 @@ describe("TicketPanel: create a label from the picker (#92)", () => {
     expect(withIt.findComponent({ name: "LabelMenu" }).props("canCreate")).toBe(true);
     withIt.unmount();
   });
+
+  describe("Add to calendar (#155)", () => {
+    const button = () => inBody<HTMLButtonElement>("[data-testid=add-to-calendar]");
+    async function setDue(value: string) {
+      const input = inBody<HTMLInputElement>("[data-testid=ticket-due]")!;
+      input.value = value;
+      input.dispatchEvent(new Event("change"));
+      await flushPromises();
+    }
+
+    it("shows only with a due date, and goes when it is cleared", async () => {
+      vi.mocked(ticketService.update)
+        .mockResolvedValueOnce(ticket({ dueDate: "2026-12-31", version: 8 }))
+        .mockResolvedValueOnce(ticket({ version: 9 }));
+      const wrapper = await mountPanel();
+      expect(button()).toBeNull();
+
+      await setDue("2026-12-31");
+      expect(button()!.disabled).toBe(false);
+
+      inBody("[data-testid=ticket-due-clear]")!.click();
+      await flushPromises();
+      expect(button()).toBeNull();
+      wrapper.unmount();
+    });
+
+    it("offers the saved ticket to each calendar, not a date still being saved", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ dueDate: "2026-12-31" }));
+      let finish!: (t: Ticket) => void;
+      vi.mocked(ticketService.update).mockImplementation(() => new Promise((r) => (finish = r)));
+      const wrapper = await mountPanel();
+
+      await setDue("2027-01-15");
+      expect(button()!.disabled).toBe(true);
+      finish(ticket({ dueDate: "2027-01-15", version: 8 }));
+      await flushPromises();
+      button()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await flushPromises();
+
+      const google = inBody<HTMLAnchorElement>("[data-testid=calendar-google]")!;
+      expect(new URL(google.href).searchParams.get("dates")).toBe("20270115/20270116");
+      expect(new URL(google.href).searchParams.get("text")).toBe("SOC-012 Launch post");
+      expect(new URL(google.href).searchParams.get("details")).toBe(`${window.location.origin}/b/SOC/SOC-012`);
+      for (const id of ["google", "outlook-work", "outlook-personal"]) {
+        const link = inBody<HTMLAnchorElement>(`[data-testid=calendar-${id}]`)!;
+        expect([link.target, link.rel]).toEqual(["_blank", "noopener noreferrer"]);
+      }
+      wrapper.unmount();
+    });
+
+    it("is there on an archived ticket and for someone who can't edit", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ dueDate: "2026-12-31", isArchived: true }));
+      const wrapper = await mountPanel(board(["BoardView"]));
+
+      expect(button()!.disabled).toBe(false);
+      expect(inBody("[data-testid=ticket-due-clear]")).toBeNull();
+      wrapper.unmount();
+    });
+  });
 });

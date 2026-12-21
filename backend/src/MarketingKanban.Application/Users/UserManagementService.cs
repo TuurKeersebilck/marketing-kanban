@@ -75,6 +75,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
             await EnsureAnotherActiveManagerAsync(user.Id, ct);
             // Requests already check IsDisabled; deleting the rows makes the sign-out explicit and final.
             await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
+            await db.McpConnections.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(ct); // connected AI assistants too (#156)
         }
 
         user.IsDisabled = disabled;

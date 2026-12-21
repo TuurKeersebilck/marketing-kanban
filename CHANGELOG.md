@@ -2,6 +2,25 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+## 0.9.0 (2026-12-21)
+
+### Added
+- **Add to calendar** next to a ticket's due date: opens Google Calendar or Outlook with an all-day event filled in, or downloads an `.ics` file for Apple Calendar and other apps. A one-time copy: a due date changed later doesn't move the event. Nothing to set up on the server (#155)
+- **AI assistants**: connect Claude, or another assistant that supports MCP, to your own account and let it read and update tickets as you (#156)
+  - Off until a workspace admin allows it under Settings → General. No server setup
+  - Everyone connects their own account from Settings → Account, and chooses **Only read** or **Read and make changes** on a page in the app. Assistants see only what their user sees, and can't delete or archive anything
+  - Settings → Account shows when each one was last used, its latest changes, and its errors with the reason. Disconnecting works at once, and a new password disconnects all of them
+
+### Fixed
+- Text sent from outside can no longer fake a line in the server log with a line break
+- A card you just archived, moved or deleted no longer comes back for a moment when the board was reloading at the same time (#147)
+
+### Upgrade notes
+- One migration (two new tables and a column); it runs when the backend starts. No `.env` changes. Deploy the backend with the frontend
+- A reverse proxy in front of the app must pass `/.well-known/oauth-*` on to it, like every other path. Only matters when AI assistants are switched on
+
 ## 0.8.0 (2026-12-14)
 
 ### Changed

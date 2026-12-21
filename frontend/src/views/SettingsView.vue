@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Loader2, Send } from "@lucide/vue";
 import SettingsLayout from "@/components/settings/SettingsLayout.vue";
+import McpSettingsSection from "@/components/settings/McpSettingsSection.vue";
 import SettingsSection from "@/components/settings/SettingsSection.vue";
 import WorkspaceSettingsSection from "@/components/settings/WorkspaceSettingsSection.vue";
 import { Button } from "@/components/ui/button";
@@ -41,5 +42,6 @@ async function sendTestEmail() {
         </Button>
       </div>
     </SettingsSection>
+    <McpSettingsSection v-if="auth.can('WorkspaceManageSettings')" />
   </SettingsLayout>
 </template>

@@ -44,6 +44,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<RecurringTaskLabel> RecurringTaskLabels => Set<RecurringTaskLabel>();
     public DbSet<RecurringOccurrence> RecurringOccurrences => Set<RecurringOccurrence>();
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
+    public DbSet<McpConnection> McpConnections => Set<McpConnection>();
+    public DbSet<McpCall> McpCalls => Set<McpCall>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

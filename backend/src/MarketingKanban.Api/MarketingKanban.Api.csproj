@@ -11,6 +11,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
     <!-- Pinned: Serilog.Settings.Configuration and EF Core Design pull in 11.0.0, which has GHSA-jhxf-6qff-p2jg (high). Drop once they depend on a patched version. -->
     <PackageReference Include="System.Text.Json" Version="11.0.1" />

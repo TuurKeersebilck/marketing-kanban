@@ -13,7 +13,7 @@ const success = vi.fn();
 const error = vi.fn();
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));
 
-const current = { name: "Acme", timeZone: "Europe/Brussels", logoUrl: null };
+const current = { name: "Acme", timeZone: "Europe/Brussels", logoUrl: null, mcpEnabled: false };
 
 async function mountSection() {
   setActivePinia(createPinia());

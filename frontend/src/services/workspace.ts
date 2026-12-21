@@ -8,6 +8,8 @@ export interface WorkspaceInfo {
 
 export interface WorkspaceSettings extends WorkspaceInfo {
   timeZone: string;
+  /** Whether people may connect AI assistants (#156). */
+  mcpEnabled: boolean;
 }
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
@@ -22,6 +24,9 @@ export const workspaceService = {
   },
   async update(name: string, timeZone: string): Promise<WorkspaceSettings> {
     return (await api.put<WorkspaceSettings>("/settings/workspace", { name, timeZone })).data;
+  },
+  async setMcpEnabled(enabled: boolean): Promise<WorkspaceSettings> {
+    return (await api.put<WorkspaceSettings>("/settings/mcp", { enabled })).data;
   },
   async uploadLogo(file: File): Promise<WorkspaceSettings> {
     const form = new FormData();

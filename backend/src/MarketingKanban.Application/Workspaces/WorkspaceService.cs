@@ -10,7 +10,7 @@ namespace MarketingKanban.Application.Workspaces;
 /// <summary>What anyone may see, also before signing in: the login page and emails show it.</summary>
 public sealed record WorkspaceInfo(string Name, string? LogoUrl);
 
-public sealed record WorkspaceSettings(string Name, string TimeZone, string? LogoUrl);
+public sealed record WorkspaceSettings(string Name, string TimeZone, string? LogoUrl, bool McpEnabled);
 
 public sealed record WorkspaceLogo(byte[] Content, string ContentType, int Version);
 
@@ -47,6 +47,17 @@ public sealed class WorkspaceService(IAppDbContext db, IAccessService access)
             throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.", errors);
 
         await Current().ExecuteUpdateAsync(s => s.SetProperty(w => w.Name, name).SetProperty(w => w.TimeZone, timeZone), ct);
+        return await ReadSettingsAsync(ct);
+    }
+
+    /// <summary>
+    /// Lets people connect AI assistants, or not (#156). Off blocks every connection at once; they are kept, so
+    /// turning it on again brings them back.
+    /// </summary>
+    public async Task<WorkspaceSettings> SetMcpEnabledAsync(bool enabled, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.WorkspaceManageSettings, ct);
+        await Current().ExecuteUpdateAsync(s => s.SetProperty(w => w.McpEnabled, enabled), ct);
         return await ReadSettingsAsync(ct);
     }
 
@@ -106,8 +117,8 @@ public sealed class WorkspaceService(IAppDbContext db, IAccessService access)
 
     private async Task<WorkspaceSettings> ReadSettingsAsync(CancellationToken ct)
     {
-        var w = await Current().Select(w => new { w.Name, w.TimeZone, HasLogo = w.LogoContentType != null, w.LogoVersion }).SingleAsync(ct);
-        return new WorkspaceSettings(w.Name, w.TimeZone, w.HasLogo ? LogoPath(w.LogoVersion) : null);
+        var w = await Current().Select(w => new { w.Name, w.TimeZone, HasLogo = w.LogoContentType != null, w.LogoVersion, w.McpEnabled }).SingleAsync(ct);
+        return new WorkspaceSettings(w.Name, w.TimeZone, w.HasLogo ? LogoPath(w.LogoVersion) : null, w.McpEnabled);
     }
 
     private IQueryable<Workspace> Current() => db.Workspaces.Where(w => w.Id == Workspace.SingletonId);

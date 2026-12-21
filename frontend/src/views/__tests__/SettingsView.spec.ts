@@ -12,7 +12,7 @@ vi.mock("@/services/workspace", async (orig) => ({
   ...(await orig<typeof import("@/services/workspace")>()),
   workspaceService: {
     info: vi.fn(),
-    settings: vi.fn().mockResolvedValue({ name: "Acme", timeZone: "Europe/Brussels", logoUrl: null }),
+    settings: vi.fn().mockResolvedValue({ name: "Acme", timeZone: "Europe/Brussels", logoUrl: null, mcpEnabled: false }),
     update: vi.fn(),
     uploadLogo: vi.fn(),
     removeLogo: vi.fn(),

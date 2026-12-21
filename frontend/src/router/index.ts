@@ -33,6 +33,8 @@ export const routes: RouteRecordRaw[] = [
     component: () => import("@/views/ResetPasswordView.vue"),
     meta: { title: "New password", public: true },
   },
+  // Where an AI assistant sends the browser to ask for access (#156). Needs a session: signing in comes back here.
+  { path: "/connect", name: "connect", component: () => import("@/views/ConnectView.vue"), meta: { title: "Connect an AI assistant" } },
   {
     path: "/",
     component: AppLayout,

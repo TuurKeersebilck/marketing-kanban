@@ -23,4 +23,7 @@ public class Workspace
 
     /// <summary>Goes up with every logo change; part of the logo URL so browsers and mail clients never show a stale one.</summary>
     public int LogoVersion { get; set; }
+
+    /// <summary>Whether people may connect AI assistants (#156). Off until a Workspace Admin turns it on.</summary>
+    public bool McpEnabled { get; set; }
 }
