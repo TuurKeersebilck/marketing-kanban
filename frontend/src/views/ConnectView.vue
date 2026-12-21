@@ -29,7 +29,7 @@ const request: ConnectRequest = {
 
 const consent = ref<Consent | null>(null);
 /** The one thing here the asker can't make up, so it is the title; the name is only quoted. */
-const where = computed(() => (consent.value?.isThisComputer ? "localhost" : (consent.value?.redirectHost ?? "")));
+const where = computed(() => consent.value?.redirectHost ?? "");
 const canWrite = ref(false);
 const done = ref(false);
 const { execute: load, error: loadError } = useApiCall(() => mcpService.consent(request));

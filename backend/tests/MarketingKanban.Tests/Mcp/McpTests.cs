@@ -492,6 +492,19 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Cleanup_leaves_an_approval_that_is_still_being_finished()
+    {
+        await SetUpAsync();
+        var clientId = await RegisterAsync();
+        string code = (await DecideAsync(_ann, Decision(clientId)))["code"]!;
+
+        using var scope = Api.Services.CreateScope();
+        Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<Application.Mcp.McpConnectionService>().CleanupAsync(CancellationToken.None));
+
+        Assert.Equal(HttpStatusCode.OK, (await ExchangeAsync(clientId, code)).StatusCode);
+    }
+
+    [Fact]
     public async Task Cleanup_removes_old_records_and_dead_connections_and_keeps_the_rest()
     {
         await SetUpAsync();
