@@ -42,7 +42,7 @@ describe("icsFile (#155)", () => {
   it("is a complete all-day event with CRLF line endings", () => {
     expect(icsFile(event(), new Date("2026-09-01T08:09:10.123Z"))).toBe([
       "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Marketing Kanban//Due dates//EN", "BEGIN:VEVENT",
-      "UID:ticket-t1@kanban.example.com", "DTSTAMP:20260901T080910Z",
+      "UID:ticket-t1@kanban.example.com", "DTSTAMP:20260901T080910Z", "SEQUENCE:29804169",
       "DTSTART;VALUE=DATE:20261005", "DTEND;VALUE=DATE:20261006",
       "SUMMARY:MKT-012 Autumn newsletter", "DESCRIPTION:https://kanban.example.com/b/MKT/MKT-012",
       "URL:https://kanban.example.com/b/MKT/MKT-012", "TRANSP:TRANSPARENT", "END:VEVENT", "END:VCALENDAR", "",
@@ -65,6 +65,13 @@ describe("icsFile (#155)", () => {
     for (const l of ics.split("\r\n")) expect(new TextEncoder().encode(l).length).toBeLessThanOrEqual(75);
     expect(line(ics, "SUMMARY")).toBe(`SUMMARY:${title}`);
     expect(ics).not.toContain("\uFFFD");
+  });
+
+  it("counts a later download as the newer version of the event", () => {
+    const sequence = (now: string) => Number(line(icsFile(event(), new Date(now)), "SEQUENCE")!.split(":")[1]);
+
+    expect(sequence("2026-09-02T08:00:00Z")).toBeGreaterThan(sequence("2026-09-01T08:00:00Z"));
+    expect(sequence("2050-01-01T00:00:00Z")).toBeLessThan(2 ** 31); // iCalendar integers are 32-bit
   });
 
   it("keeps its UID when the ticket's title and date change", () => {

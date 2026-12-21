@@ -73,6 +73,7 @@ export function icsFile(event: CalendarEvent, now = new Date()): string {
     "BEGIN:VEVENT",
     `UID:ticket-${event.ticketId}@${new URL(event.url).hostname}`,
     `DTSTAMP:${stamp}`,
+    `SEQUENCE:${Math.floor(now.getTime() / 60_000)}`, // grows, so a later import counts as the newer one
     `DTSTART;VALUE=DATE:${compact(event.date)}`,
     `DTEND;VALUE=DATE:${compact(addDays(event.date, 1))}`,
     `SUMMARY:${escapeText(event.title)}`,
