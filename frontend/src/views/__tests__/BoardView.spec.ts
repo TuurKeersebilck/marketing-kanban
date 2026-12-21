@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import BoardView from "@/views/BoardView.vue";
 import { columnService, type Board, type BoardPermission, type Column } from "@/services/boards";
 import { ticketService, type Ticket } from "@/services/tickets";
+import { useLiveBoard } from "@/composables/useLiveBoard";
 import { useAuthStore } from "@/stores/auth";
 
 // The board itself comes from useBoard; everything around it is mocked so only the view runs.
@@ -23,7 +24,10 @@ vi.mock("@/composables/useBoard", () => ({
     title: ref("Social"),
   }),
 }));
-vi.mock("@/composables/useLiveBoard", () => ({ useLiveBoard: vi.fn(), isNotOlder: () => true }));
+vi.mock("@/composables/useLiveBoard", async (orig) => ({
+  ...(await orig<typeof import("@/composables/useLiveBoard")>()),
+  useLiveBoard: vi.fn(),
+}));
 vi.mock("@/composables/useBoardSearch", () => ({ useBoardSearch: () => ref(null) }));
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
@@ -348,6 +352,105 @@ describe("BoardView: quick actions on cards and backlog rows (#145)", () => {
 
     expect(ticketService.archive).toHaveBeenCalledWith("b1", "t3");
     expect(wrapper.find("[data-testid=backlog-SOC-003]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+describe("BoardView: a list request that was already running (#147)", () => {
+  const at = (t: Ticket, updatedAt: string, more: Partial<Ticket> = {}) => ({ ...t, updatedAt, ...more }) as Ticket;
+  const first = at(ticket, "2026-12-21T10:00:00Z");
+  const second = at({ ...ticket, id: "t2", number: 2, key: "SOC-002", title: "Banner", position: "a1" } as Ticket, "2026-12-21T10:00:00Z");
+  const cardKeys = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+    wrapper.findAll("[data-testid=column-tickets] [data-testid^=ticket-]").map((c) => c.attributes("data-testid"));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    localStorage.clear();
+    setActivePinia(createPinia());
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    vi.mocked(ticketService.list).mockResolvedValue([first, second]);
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  /** Coming back to the tab asks for the list again; the answer waits until it is released. */
+  async function holdReload() {
+    let release!: (list: Ticket[]) => void;
+    vi.mocked(ticketService.list).mockReturnValueOnce(new Promise((r) => (release = r)));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+    return async (list: Ticket[]) => {
+      release(list);
+      await flushPromises();
+    };
+  }
+  async function archiveSecond(wrapper: Awaited<ReturnType<typeof mountView>>) {
+    vi.mocked(ticketService.archive).mockResolvedValue(at(second, "2026-12-21T10:01:00Z", { isArchived: true }));
+    await wrapper.get("li[data-ticket-id=t2] [data-testid=card-actions]").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    inBody("[data-testid=action-archive]")!.click();
+    await flushPromises();
+  }
+
+  it("doesn't bring back a card archived meanwhile, and still shows what else the list has", async () => {
+    const wrapper = await mountView(member);
+    const release = await holdReload();
+    await archiveSecond(wrapper);
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001"]);
+
+    const fresh = at({ ...ticket, id: "t4", number: 4, key: "SOC-004", position: "a4" } as Ticket, "2026-12-21T10:00:30Z");
+    await release([first, second, fresh]);
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-004"]);
+    wrapper.unmount();
+  });
+
+  it("keeps a card where it was moved meanwhile", async () => {
+    vi.mocked(ticketService.move).mockResolvedValue(at(first, "2026-12-21T10:01:00Z", { columnId: "bl" }));
+    const wrapper = await mountView(member);
+    const release = await holdReload();
+    await wrapper.get("li[data-ticket-id=t1] [data-testid=card-actions]").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    inBody("[data-testid=action-backlog]")!.click();
+    await flushPromises();
+
+    await release([first, second]);
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-002"]);
+    wrapper.unmount();
+  });
+
+  it("takes the list's ticket when someone changed it after the local change", async () => {
+    const wrapper = await mountView(member);
+    const release = await holdReload();
+    await archiveSecond(wrapper);
+
+    await release([first, at(second, "2026-12-21T10:02:00Z")]); // restored by someone else
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
+    wrapper.unmount();
+  });
+
+  it("trusts a list asked for after the change", async () => {
+    const wrapper = await mountView(member);
+    await archiveSecond(wrapper);
+
+    const release = await holdReload();
+    await release([first, second]);
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
+    wrapper.unmount();
+  });
+
+  it("doesn't bring back a ticket deleted meanwhile", async () => {
+    const wrapper = await mountView(member);
+    const release = await holdReload();
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].ticketDeleted("t2", "bob");
+    await flushPromises();
+
+    await release([first, second]);
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001"]);
     wrapper.unmount();
   });
 });

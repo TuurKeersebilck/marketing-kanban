@@ -151,9 +151,15 @@ async function onColumnDragEnd(event: SortableEvent) {
 const tickets = ref<Ticket[]>([]);
 const ticketsError = ref<string | null>(null);
 let latestTickets = 0;
+/**
+ * Tickets changed here since the latest list request went out (null: gone from the board). Its answer may
+ * be from before those changes, so they are put over it (#147).
+ */
+let changedSinceRequest = new Map<string, Ticket | null>();
 async function loadTickets() {
   const b = board.value;
   const request = ++latestTickets;
+  changedSinceRequest = new Map();
   if (!b) {
     tickets.value = [];
     return;
@@ -161,13 +167,26 @@ async function loadTickets() {
   try {
     const loaded = await ticketService.list(b.id);
     if (request === latestTickets) {
-      tickets.value = loaded;
+      tickets.value = withLocalChanges(loaded);
       ticketsError.value = null;
       rebuild();
     }
   } catch (err) {
     if (request === latestTickets) ticketsError.value = toApiError(err).message;
   }
+}
+/** The list with the changes made meanwhile; a ticket the list has in a newer state stays as the list has it. */
+function withLocalChanges(loaded: Ticket[]) {
+  if (!changedSinceRequest.size) return loaded;
+  const merged = new Map(loaded.map((t) => [t.id, t] as const));
+  for (const [id, local] of changedSinceRequest) {
+    if (!local) merged.delete(id);
+    else if (isNotOlder(local, merged.get(id))) {
+      if (local.isArchived) merged.delete(id);
+      else merged.set(id, local);
+    }
+  }
+  return [...merged.values()].sort(boardOrder);
 }
 watch(() => board.value?.id, () => {
   tickets.value = [];
@@ -388,6 +407,7 @@ function boardOrder(a: Ticket, b: Ticket) {
 function upsert(ticket: Ticket) {
   const others = tickets.value.filter((t) => t.id !== ticket.id);
   tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
+  changedSinceRequest.set(ticket.id, ticket);
   latestArchived++; // a list request already running is from before this change
   if (archived.value) {
     const rest = archived.value.filter((t) => t.id !== ticket.id);
@@ -397,6 +417,7 @@ function upsert(ticket: Ticket) {
 }
 function removeTicket(id: string) {
   tickets.value = tickets.value.filter((t) => t.id !== id);
+  changedSinceRequest.set(id, null);
   latestArchived++;
   if (archived.value) archived.value = archived.value.filter((t) => t.id !== id);
   rebuild();
