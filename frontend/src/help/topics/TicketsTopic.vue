@@ -14,6 +14,7 @@ import HelpLink from "../HelpLink.vue";
     <li><strong>Status</strong>: pick a column; the ticket goes to the bottom of it.</li>
     <li><strong>Assignees, labels and watchers</strong>: see <HelpLink to="people">Assignees, swimlanes and watchers</HelpLink> and <HelpLink to="finding">Labels, filters and search</HelpLink>.</li>
     <li><strong>Due date</strong> and <strong>priority</strong> (Low, Medium, High, Urgent, or none): saved when you change them.</li>
+    <li><strong>Add to calendar</strong>, next to a due date, puts it in your own calendar as an all-day event: Google Calendar and Outlook open with the event filled in, and <strong>Download .ics</strong> is for Apple Calendar and other apps. It is a one-time copy: when the due date changes later, the event in your calendar doesn't move.</li>
     <li><strong>Description</strong>: saved a second after you stop typing. See <HelpLink to="writing">Descriptions, comments and files</HelpLink>.</li>
   </ul>
   <p>The <strong>Activity</strong> section lists comments and every change to the ticket, newest first.</p>

@@ -57,6 +57,7 @@ import {
 import BoardMark from "@/components/common/BoardMark.vue";
 import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import { dueState } from "@/lib/dueDates";
+import AddToCalendarMenu from "@/components/tickets/AddToCalendarMenu.vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
@@ -128,6 +129,13 @@ const statusShown = computed(() => statusParts(column.value));
 
 /** Overdue or due soon, as on the card: said in words next to the date (never colour alone). */
 const due = computed(() => dueState(draft.dueDate, column.value?.category === "Done", auth.user?.workspaceTimeZone));
+/** "Add to calendar": the ticket as saved, never a date or title still on its way. */
+const calendarEvent = computed(() => {
+  const t = ticket.value;
+  return t?.dueDate
+    ? { ticketId: t.id, title: `${t.key} ${t.title}`, url: ticketUrl(props.board.prefix, t.number), date: t.dueDate }
+    : null;
+});
 
 /** The same icons and colours as TicketPriorityIcon on the cards, at the size of a property value. */
 const PRIORITY_ICON: Record<TicketPriority, { icon: typeof Flag; class: string }> = {
@@ -1022,12 +1030,12 @@ async function copyLink() {
                   <CalendarDays class="size-4 opacity-70" aria-hidden="true" />Due date
                 </Label>
               </dt>
-              <dd class="flex min-h-9 min-w-0 items-center gap-1">
+              <dd class="flex min-h-9 min-w-0 flex-wrap items-center gap-1">
                 <Input
                   id="ticket-due"
                   type="date"
                   :class="[
-                    '-ml-2 h-8 w-auto border-transparent bg-transparent px-2 shadow-none hover:bg-accent focus-visible:bg-card disabled:cursor-default disabled:opacity-100 dark:bg-transparent dark:hover:bg-accent/60',
+                    '-ml-2 h-8 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none hover:bg-accent focus-visible:bg-card disabled:cursor-default disabled:opacity-100 dark:bg-transparent dark:hover:bg-accent/60',
                     '[&::-webkit-calendar-picker-indicator]:opacity-40 hover:[&::-webkit-calendar-picker-indicator]:opacity-70 dark:[&::-webkit-calendar-picker-indicator]:invert',
                     !draft.dueDate && 'text-muted-foreground',
                     due === 'overdue' && 'text-red-700 dark:text-red-300',
@@ -1045,16 +1053,25 @@ async function copyLink() {
                     due === 'overdue' ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
                   ]"
                 >{{ due === "overdue" ? "Overdue" : "Due soon" }}</span>
-                <Button
-                  v-if="draft.dueDate && editable"
-                  variant="ghost"
-                  size="sm"
-                  class="ml-auto text-muted-foreground hover:text-foreground"
-                  data-testid="ticket-due-clear"
-                  @click="clearDueDate"
-                >
-                  Clear
-                </Button>
+                <!-- Together, so on a phone they wrap below the date instead of squeezing it. -->
+                <div v-if="draft.dueDate" class="ml-auto flex shrink-0 items-center gap-1">
+                  <AddToCalendarMenu
+                    v-if="calendarEvent"
+                    :event="calendarEvent"
+                    :file-name="`${ticket.key}.ics`"
+                    :disabled="draft.dueDate !== ticket.dueDate"
+                  />
+                  <Button
+                    v-if="editable"
+                    variant="ghost"
+                    size="sm"
+                    class="text-muted-foreground hover:text-foreground"
+                    data-testid="ticket-due-clear"
+                    @click="clearDueDate"
+                  >
+                    Clear
+                  </Button>
+                </div>
               </dd>
 
               <dt class="flex h-9 items-center gap-2 text-muted-foreground">
