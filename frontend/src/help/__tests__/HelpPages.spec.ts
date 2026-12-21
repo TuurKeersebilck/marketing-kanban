@@ -1,4 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { versionLabel } from "@/lib/version";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -64,7 +65,7 @@ describe("in-app help (#65)", () => {
     expect(helpTitle()).toBe("Help");
     expect(linksIn("[data-testid=help-topics]")).toEqual(HELP_TOPICS.map((t) => `/help/${t.slug}`));
     // Which version runs, to give when asking about a problem (#167).
-    expect(wrapper!.get("[data-testid=help-version]").text()).toBe(`Marketing Kanban version ${__APP_VERSION__}`);
+    expect(wrapper!.get("[data-testid=help-version]").text()).toBe(`Marketing Kanban version ${versionLabel}`);
   });
 
   it.each(HELP_TOPICS.map((t) => [t.slug, t.title]))("%s opens with its content", async (slug, title) => {

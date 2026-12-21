@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { versionLabel } from "@/lib/version";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -58,7 +59,7 @@ describe("profile menu", () => {
     const item = document.querySelector<HTMLElement>("[data-testid=sign-out]");
     expect(item).not.toBeNull();
     // The version this installation runs, under Sign out (#167).
-    expect(document.querySelector("[data-testid=app-version]")?.textContent).toBe(`Version ${__APP_VERSION__}`);
+    expect(document.querySelector("[data-testid=app-version]")?.textContent).toBe(`Version ${versionLabel}`);
     item!.click();
     await flushPromises();
 
