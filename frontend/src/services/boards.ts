@@ -160,3 +160,6 @@ export function suggestPrefix(name: string): string {
 }
 
 export const isValidPrefix = (prefix: string) => /^[A-Z]{2,6}$/.test(prefix);
+
+/** Home's boards for TanStack Query (#166): the page and the router's early request share it. */
+export const boardOverviewQuery = { queryKey: ["boards", "overview"] as const, queryFn: () => boardService.overview() };
