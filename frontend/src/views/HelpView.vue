@@ -79,7 +79,7 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
 <template>
   <!-- A documentation layout: the topics as a contents list on the left (wide screens), the page on the
        right at a readable measure. No h1 here: the layout's top bar has it. -->
-  <div class="enter-children mx-auto flex w-full gap-12 px-4 pt-6 pb-16 sm:px-8 sm:pt-10" :class="topic || unknown ? 'max-w-6xl' : 'max-w-5xl'">
+  <div class="mx-auto flex w-full gap-12 px-4 pt-6 pb-16 sm:px-8 sm:pt-10" :class="topic || unknown ? 'max-w-6xl' : 'max-w-5xl'">
     <nav v-if="topic || unknown" class="hidden w-60 shrink-0 xl:block" aria-label="Help topics">
       <div class="sticky top-0">
         <RouterLink
@@ -113,14 +113,15 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
       </div>
     </nav>
 
-    <section ref="root" class="min-w-0 flex-1" data-testid="help">
+    <!-- enter-children (#168): the index, and each topic (keyed), fade in when they open. -->
+    <section ref="root" class="enter-children min-w-0 flex-1" data-testid="help">
       <template v-if="unknown">
         <h2 class="page-title" data-testid="help-title">There is no help page here</h2>
         <p class="mt-3 text-sm text-muted-foreground"><RouterLink to="/help" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">See all help topics</RouterLink></p>
       </template>
 
       <template v-else-if="topic">
-        <div class="max-w-[70ch]">
+        <div :key="topic.slug" class="max-w-[70ch]">
           <RouterLink
             to="/help"
             class="-ml-2 mb-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80 xl:hidden"

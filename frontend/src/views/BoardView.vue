@@ -795,7 +795,7 @@ async function onRestore() {
 </script>
 
 <template>
-  <div class="enter-children flex h-full flex-col">
+  <div class="enter-children-fade flex h-full flex-col">
     <BoardSkeleton v-if="loading && !board" />
     <EmptyState
       v-else-if="notFound"

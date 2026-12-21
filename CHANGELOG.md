@@ -5,7 +5,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ## Unreleased
 
 ### Changed
-- Pages and their content fade in and rise a few pixels (180 ms) instead of popping in, on every page and on the board. Only opacity and position, so nothing gets slower; off for people who ask their system for reduced motion (#168)
+- Pages and their content fade in and rise a few pixels (180 ms) instead of popping in: Home, My tasks, settings, archived boards, board settings and each Help topic; the board only fades. Only opacity and position, so nothing gets slower; off for people who ask their system for reduced motion (#168)
 
 ## 0.9.0 (2026-12-21)
 
