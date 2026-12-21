@@ -60,6 +60,13 @@ describe("auth guard", () => {
     expect(router.currentRoute.value.path).toBe("/settings/workspace");
   });
 
+  it("opens the workspace AI assistants page with only the users permission, for the list of connections (#164)", async () => {
+    vi.mocked(authService.me).mockResolvedValue({ ...me, workspacePermissions: ["WorkspaceManageUsers"] });
+    const router = makeRouter();
+    await router.push("/settings/workspace/assistants");
+    expect(router.currentRoute.value.path).toBe("/settings/workspace/assistants");
+  });
+
   it.each(["/settings/workspace", "/settings/workspace/notifications", "/settings/workspace/assistants"])(
     "sends members from the workspace page %s to their own profile (#164)",
     async (path) => {

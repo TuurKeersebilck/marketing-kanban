@@ -10,7 +10,7 @@ const auth = useAuthStore();
 
 <template>
   <SettingsLayout>
-    <McpSettingsSection />
+    <McpSettingsSection v-if="auth.can('WorkspaceManageSettings')" />
     <McpWorkspaceConnectionsSection v-if="auth.can('WorkspaceManageUsers')" />
   </SettingsLayout>
 </template>

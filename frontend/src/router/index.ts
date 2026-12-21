@@ -88,7 +88,8 @@ export const routes: RouteRecordRaw[] = [
         name: "settings-workspace-assistants",
         component: () => import("@/views/WorkspaceAssistantsView.vue"),
         meta: { title: "Workspace AI assistants" },
-        beforeEnter: workspaceSettingsOnly,
+        // The switch needs the settings permission, the list of connections the users permission: either opens it.
+        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || useAuthStore().can("WorkspaceManageUsers") || { name: "settings-account" },
       },
       {
         // The ticket key is optional: /b/MKT is the board, /b/MKT/MKT-012 the board with that ticket open.

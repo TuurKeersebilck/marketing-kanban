@@ -13,7 +13,8 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 
-type Item = { to: string; label: string; needs?: WorkspacePermission };
+/** Shown with any one of these permissions. */
+type Item = { to: string; label: string; needs?: WorkspacePermission[] };
 const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: "Your account",
@@ -26,15 +27,16 @@ const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: "Workspace",
     items: [
-      { to: "/settings/workspace", label: "General", needs: "WorkspaceManageSettings" },
-      { to: "/settings/users", label: "Users", needs: "WorkspaceManageUsers" },
-      { to: "/settings/workspace/notifications", label: "Notifications", needs: "WorkspaceManageSettings" },
-      { to: "/settings/workspace/assistants", label: "AI assistants", needs: "WorkspaceManageSettings" },
+      { to: "/settings/workspace", label: "General", needs: ["WorkspaceManageSettings"] },
+      { to: "/settings/users", label: "Users", needs: ["WorkspaceManageUsers"] },
+      { to: "/settings/workspace/notifications", label: "Notifications", needs: ["WorkspaceManageSettings"] },
+      // The switch needs the settings permission, the list of connections the users permission.
+      { to: "/settings/workspace/assistants", label: "AI assistants", needs: ["WorkspaceManageSettings", "WorkspaceManageUsers"] },
     ],
   },
 ];
 const groups = computed(() =>
-  GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.needs || auth.can(i.needs)) })).filter((g) => g.items.length),
+  GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.needs || i.needs.some((p) => auth.can(p))) })).filter((g) => g.items.length),
 );
 const current = computed(() => groups.value.flatMap((g) => g.items).find((i) => i.to === route.path)?.to);
 </script>
