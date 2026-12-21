@@ -31,12 +31,14 @@ const canCreate = computed(() => auth.can("BoardCreate"));
 const overview = useQuery(boardOverviewQuery, queryClient);
 const tasks = useQuery(myTasksQuery, queryClient);
 const boards = computed<BoardOverview[]>(() => overview.data.value ?? []);
+// Also while Try again runs: a query without data goes back to pending when it fetches again.
 const loading = computed(() => overview.isPending.value);
 const loaded = computed(() => overview.data.value !== undefined);
 const failed = computed(() => (overview.error.value ? toApiError(overview.error.value).message : null));
-/** Open tickets assigned to you, counted like My tasks (the backlog included), which the tile links to. If My
- *  tasks fails, the boards' own count stands in (see `assigned`). */
-const assignedToYou = computed(() => (tasks.isError.value ? null : (tasks.data.value?.tickets.length ?? null)));
+/** Open tickets assigned to you, counted like My tasks (the backlog included), which the tile links to. Only
+ *  when My tasks never loaded does the boards' own count stand in (see `assigned`): a failed refresh keeps
+ *  the last good number. */
+const assignedToYou = computed(() => tasks.data.value?.tickets.length ?? null);
 /** "Now" for the greeting and the date; moved on at every refresh, so a tab left open doesn't go stale. */
 const now = ref(new Date());
 watch(() => overview.dataUpdatedAt.value, () => (now.value = new Date()));

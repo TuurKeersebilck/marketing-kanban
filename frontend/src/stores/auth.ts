@@ -17,8 +17,9 @@ export const useAuthStore = defineStore("auth", () => {
   watch(() => user.value?.id, (id, previous) => {
     if (id === previous) return;
     useWorkspaceStore().resetBoards();
-    // Nothing the previous user loaded may show; running requests are cancelled too.
-    queryClient.clear();
+    // Nothing the previous user loaded may show; running requests are cancelled too. Not on the first
+    // sign-in: nothing is loaded yet, and the router may just have started this user's page data.
+    if (previous !== undefined) queryClient.clear();
     if (previous) void restartLive(); // the hub connection is still the previous user's
   });
 

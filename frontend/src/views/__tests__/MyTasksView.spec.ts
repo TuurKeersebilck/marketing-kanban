@@ -156,6 +156,21 @@ describe("MyTasksView", () => {
     vi.useRealTimers();
   });
 
+  it("a status change that fails loads a fresh copy, also when it wasn't a conflict (#166)", async () => {
+    vi.mocked(myTasksService.get).mockResolvedValue({
+      boards: [{ id: "b1", name: "Social", prefix: "SOC", columns: columns as never, canEdit: true }],
+      tickets: [ticket({ id: "1", key: "SOC-001" })],
+    });
+    vi.mocked(ticketService.move).mockRejectedValueOnce(Object.assign(new Error("boom"), { response: { status: 500, data: {} } }));
+    const wrapper = mountView();
+    await flushPromises();
+
+    wrapper.findComponent({ name: "Select" }).vm.$emit("update:modelValue", "doing");
+    await flushPromises();
+    expect(myTasksService.get).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it("says so when nothing is assigned", async () => {
     vi.mocked(myTasksService.get).mockResolvedValue({ boards: [], tickets: [] });
     const wrapper = mountView();

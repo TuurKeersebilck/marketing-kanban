@@ -32,6 +32,7 @@ const busy = ref(new Set<string>());
 const query = useQuery({ ...myTasksQuery, refetchOnWindowFocus: () => busy.value.size === 0 }, queryClient);
 const boards = computed(() => new Map<string, MyTasksBoard>((query.data.value?.boards ?? []).map((b) => [b.id, b])));
 const tickets = computed<Ticket[]>(() => query.data.value?.tickets ?? []);
+// Also while Try again runs: a query without data goes back to pending when it fetches again.
 const loading = computed(() => query.isPending.value);
 const loaded = computed(() => query.data.value !== undefined);
 const failed = computed(() => (query.error.value ? toApiError(query.error.value).message : null));
@@ -72,7 +73,9 @@ async function onStatus(ticket: Ticket, value: unknown) {
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
-    if (error.status === 404 || error.status === 409) load(); // gone, archived or changed meanwhile
+    // Gone, archived or changed meanwhile; or it failed after a refresh was cancelled for it (above): either
+    // way a fresh copy, so nothing stays out of date.
+    load();
   } finally {
     const next = new Set(busy.value);
     next.delete(ticket.id);

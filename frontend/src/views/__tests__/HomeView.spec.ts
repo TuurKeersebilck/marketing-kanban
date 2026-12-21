@@ -171,13 +171,34 @@ describe("HomeView", () => {
   });
 
   it("shows the error with a retry", async () => {
-    vi.mocked(boardService.overview).mockRejectedValueOnce(new Error("down")).mockResolvedValue([board({})]);
+    let answer!: (b: BoardOverview[]) => void;
+    vi.mocked(boardService.overview).mockRejectedValueOnce(new Error("down")).mockReturnValueOnce(new Promise((r) => (answer = r)));
     const wrapper = mountView();
     await flushPromises();
     expect(wrapper.find("[data-testid=home-board-SOC]").exists()).toBe(false);
 
     await wrapper.get("button").trigger("click");
     await flushPromises();
+    // Try again shows that it is trying, not the same error (#166).
+    expect(wrapper.find("[data-testid=loading-state]").exists()).toBe(true);
+    answer([board({})]);
+    await flushPromises();
     expect(wrapper.find("[data-testid=home-board-SOC]").exists()).toBe(true);
+  });
+
+  it("a failed refresh of My tasks keeps the count it had, not the boards' own (#166)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.mocked(boardService.overview).mockResolvedValue([board({ mine: 1 })]);
+    vi.mocked(myTasksService.get).mockResolvedValueOnce({ boards: [], tickets: [{}, {}, {}] as never }).mockRejectedValue(new Error("down"));
+    const wrapper = mountView();
+    await flushPromises();
+    const tile = () => wrapper.get("[data-testid=home-glance-mine]").text();
+    expect(tile()).toContain("3");
+
+    vi.setSystemTime(Date.now() + 6_000);
+    await queryClient.refetchQueries();
+    await flushPromises();
+    expect(tile()).toContain("3");
+    vi.useRealTimers();
   });
 });
