@@ -17,6 +17,7 @@ import { groupTasks } from "@/lib/myTasks";
 import { myTasksQuery, type MyTasks, type MyTasksBoard } from "@/services/myTasks";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { useAuthStore } from "@/stores/auth";
+import { vAutoAnimate } from "@/lib/autoAnimate";
 
 /**
  * My tasks (business-rules#My tasks, #34): open tickets assigned to you on every board you can see,
@@ -119,7 +120,8 @@ const overdueCount = computed(() => groups.value.find((g) => g.id === "overdue")
           {{ g.title }}
           <span class="count-pill font-sans">{{ g.tickets.length }}</span>
         </h3>
-        <ul class="list-card">
+        <!-- A ticket set to Done slides out and the rest close up (#174). -->
+        <ul v-auto-animate class="list-card">
           <li
             v-for="t in g.tickets"
             :key="t.id"

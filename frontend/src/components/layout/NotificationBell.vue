@@ -10,6 +10,7 @@ import { inboxService, type InboxItem } from "@/services/inbox";
 import { watchInbox } from "@/services/live";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAppToast } from "@/composables/useAppToast";
+import { vAutoAnimate } from "@/lib/autoAnimate";
 
 /**
  * The bell (#95): every notification about tickets, also those not emailed. Reads the inbox when mounted,
@@ -116,7 +117,8 @@ onBeforeUnmount(() => {
           Mark all as read
         </Button>
       </div>
-      <div class="max-h-[min(28rem,70vh)] overflow-y-auto px-1.5 pb-1.5">
+      <!-- A notification that comes in while it is open slides in (#174). -->
+      <div v-auto-animate class="max-h-[min(28rem,70vh)] overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
         <p v-if="failed && !items.length" class="px-3 py-8 text-center text-sm text-muted-foreground">
           Couldn't load your notifications.
         </p>

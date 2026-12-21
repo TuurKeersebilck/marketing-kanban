@@ -10,3 +10,7 @@ afterEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
 });
+
+// AutoAnimate (#174) runs in jsdom (it has ResizeObserver) but jsdom can't play animations, so a removed list
+// item would stay in the page. Tests check what the app does, not the animation: an empty directive here.
+vi.mock("@/lib/autoAnimate", () => ({ vAutoAnimate: {} }));
