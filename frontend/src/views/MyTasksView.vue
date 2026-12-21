@@ -41,11 +41,12 @@ if (previous) {
 watch(tickets, (list) => loaded.value && keepPageData(PAGE_KEYS.myTasks, { boards: [...boards.value.values()], tickets: list }));
 
 let latest = 0;
-async function load() {
+/** `fresh`: something changed, so a request still running from before can't be used (#166). */
+async function load(fresh = true) {
   const mine = ++latest;
   loading.value = true;
   try {
-    const result = await myTasksService.load();
+    const result = await myTasksService.load({ fresh });
     if (mine !== latest) return;
     boards.value = new Map(result.boards.map((b) => [b.id, b]));
     tickets.value = result.tickets;
@@ -57,7 +58,8 @@ async function load() {
     if (mine === latest) loading.value = false;
   }
 }
-onMounted(load);
+// Just opened: joins the request the router started for this page.
+onMounted(() => load(false));
 // Coming back to the tab: others may have assigned, moved or finished tickets meanwhile.
 useEventListener(document, "visibilitychange", () => {
   if (document.visibilityState === "visible" && loaded.value && !busy.value.size) void load();
@@ -114,7 +116,7 @@ const overdueCount = computed(() => groups.value.find((g) => g.id === "overdue")
 <template>
   <div class="page-container gap-8" data-testid="my-tasks">
     <LoadingState v-if="loading && !loaded" :rows="5" />
-    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load" />
+    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load()" />
     <EmptyState
       v-else-if="!tickets.length"
       :icon="CircleCheck"

@@ -43,13 +43,14 @@ if (previous) {
 }
 
 let latest = 0;
-async function load() {
+/** `fresh`: something changed, so a request still running from before can't be used (#166). */
+async function load(fresh = true) {
   const mine = ++latest;
   loading.value = true;
   now.value = new Date();
   try {
     // My tasks only feeds one number: if it fails, the boards' own count stands in (see `assigned`).
-    const [result, tasks] = await Promise.all([boardService.loadOverview(), myTasksService.load().catch(() => null)]);
+    const [result, tasks] = await Promise.all([boardService.loadOverview({ fresh }), myTasksService.load({ fresh }).catch(() => null)]);
     if (mine !== latest) return;
     boards.value = result;
     assignedToYou.value = tasks ? tasks.tickets.length : null;
@@ -62,7 +63,8 @@ async function load() {
   }
 }
 
-onMounted(load);
+// Just opened: joins the request the router started for this page.
+onMounted(() => load(false));
 // A board created, renamed, archived or restored elsewhere in the app (the sidebar list follows those).
 // Not the sidebar's own first load: Home has just asked for the same (#166).
 let sidebarWasLoaded = sidebarLoaded.value;
@@ -119,7 +121,7 @@ const doneShare = (b: BoardOverview) => (b.open + b.done ? Math.round((b.done / 
 <template>
   <div class="page-container gap-8" data-testid="home">
     <LoadingState v-if="loading && !loaded" variant="cards" />
-    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load" />
+    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load()" />
     <template v-else-if="!boards.length">
       <EmptyState
         v-if="canCreate"

@@ -112,8 +112,8 @@ export const boardService = {
     return (await api.get<BoardOverview[]>("/boards/overview")).data;
   },
   /** The same, shared with a request already running for it (the router may have started one, #166). */
-  loadOverview(): Promise<BoardOverview[]> {
-    return loadPageData(PAGE_KEYS.overview, () => boardService.overview());
+  loadOverview(options: { fresh?: boolean } = {}): Promise<BoardOverview[]> {
+    return loadPageData(PAGE_KEYS.overview, () => boardService.overview(), options);
   },
   async get(id: string): Promise<Board> {
     return (await api.get<Board>(`/boards/${id}`)).data;

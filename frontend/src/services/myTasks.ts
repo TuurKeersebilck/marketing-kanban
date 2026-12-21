@@ -23,7 +23,7 @@ export const myTasksService = {
     return (await api.get<MyTasks>("/me/tasks")).data;
   },
   /** The same, shared with a request already running for it (the router may have started one, #166). */
-  load(): Promise<MyTasks> {
-    return loadPageData(PAGE_KEYS.myTasks, () => myTasksService.get());
+  load(options: { fresh?: boolean } = {}): Promise<MyTasks> {
+    return loadPageData(PAGE_KEYS.myTasks, () => myTasksService.get(), options);
   },
 };

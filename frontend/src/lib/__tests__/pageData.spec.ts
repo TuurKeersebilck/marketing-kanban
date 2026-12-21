@@ -57,4 +57,30 @@ describe("pageData", () => {
     keepPageData("k", "changed here");
     expect(lastLoaded("k")).toBe("changed here");
   });
+
+  it("keeping a changed copy while a request runs doesn't stop later loads (review of #169)", async () => {
+    const answer = later<string>();
+    const running = loadPageData("k", () => answer.promise);
+    keepPageData("k", "changed here");
+    answer.resolve("fresh");
+    await running;
+
+    let asked = false;
+    expect(await loadPageData("k", async () => ((asked = true), "next"))).toBe("next");
+    expect(asked).toBe(true);
+  });
+
+  it("fresh doesn't join a request from before a change, and an older answer arriving last isn't kept (review of #169)", async () => {
+    const before = later<string>();
+    const after = later<string>();
+    const old = loadPageData("k", () => before.promise);
+    const fresh = loadPageData("k", () => after.promise, { fresh: true });
+
+    after.resolve("after the change");
+    expect(await fresh).toBe("after the change");
+    before.resolve("before the change");
+    expect(await old).toBe("before the change");
+
+    expect(lastLoaded("k")).toBe("after the change");
+  });
 });

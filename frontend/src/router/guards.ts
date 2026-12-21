@@ -41,7 +41,7 @@ export function loadComponents(records: Pick<RouteRecordNormalized, "components"
 
 /** Sends signed-out users to /login (remembering where they were going), and signed-in users away from it. */
 export function installAuthGuard(router: Router) {
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
     const auth = useAuthStore();
     // The page's code needs no session: it loads while we ask who is signed in, not after (#166).
     loadComponents(to.matched);
@@ -49,8 +49,9 @@ export function installAuthGuard(router: Router) {
 
     if (to.meta.public) return to.name === "login" && auth.isSignedIn ? safeRedirect(to.query.redirect) : true;
     if (auth.isSignedIn) {
-      // Its data too, alongside its code. The page joins these requests; it shows its own errors.
-      void to.meta.prefetch?.().catch(() => {});
+      // Its data too, alongside its code. The page joins these requests; it shows its own errors. Not for
+      // a change of only the query or hash: the page is already there and loaded.
+      if (to.name !== from.name) void to.meta.prefetch?.().catch(() => {});
       return true;
     }
     return { name: "login", query: to.fullPath === "/" ? {} : { redirect: to.fullPath } };

@@ -135,13 +135,15 @@ export function createAppRouter() {
   router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
   });
-  // Once the first page is up and the browser has nothing to do: the code of the pages people go to most,
-  // so the first click on them doesn't wait for it (#166).
-  void router.isReady().then(() =>
+  // After the first page someone signed in sees (also right after signing in), once the browser has
+  // nothing to do: the code of the pages people go to most, so the first click on them doesn't wait (#166).
+  let mainPagesLoading = false;
+  router.afterEach((to) => {
+    if (mainPagesLoading || to.meta.public || !useAuthStore().isSignedIn) return;
+    mainPagesLoading = true;
     whenIdle(() => {
-      if (!useAuthStore().isSignedIn) return;
       for (const record of router.getRoutes()) if (MAIN_PAGES.includes(String(record.name))) loadComponents([record]);
-    }),
-  );
+    });
+  });
   return router;
 }
