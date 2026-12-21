@@ -84,7 +84,7 @@ public static class McpSetup
         var outcome = "ok"; // or a stable code: the message can name people or columns, so it stays out of the log
         if (tool is not null && !readOnly && !CanWrite(context.User))
         {
-            error = "This connection can only read. To make changes, disconnect it in the app under Settings, Account and connect again with changes allowed.";
+            error = "This connection can only read. To make changes, disconnect it in the app under Settings, AI assistants and connect again with changes allowed.";
             outcome = "READ_ONLY_CONNECTION";
             result = Failed(error);
         }

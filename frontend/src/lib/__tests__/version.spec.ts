@@ -1,0 +1,12 @@
+import { describe, expect, it } from "vitest";
+import packageJson from "../../../package.json";
+import { APP_COMMIT, APP_VERSION, versionLabel } from "@/lib/version";
+
+/** #167: the version the app shows comes from package.json, the one releases bump. */
+describe("version", () => {
+  it("is package.json's, with the commit only when the build had one", () => {
+    const { version } = packageJson;
+    expect(APP_VERSION).toBe(version);
+    expect(versionLabel).toBe(APP_COMMIT ? `${version} · ${APP_COMMIT}` : version);
+  });
+});

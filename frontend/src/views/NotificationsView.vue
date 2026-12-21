@@ -7,7 +7,6 @@ import SettingsSection from "@/components/settings/SettingsSection.vue";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
-import { useAuthStore } from "@/stores/auth";
 import {
   NOTIFICATION_GROUPS,
   notificationService,
@@ -15,12 +14,9 @@ import {
   type NotificationPreference,
 } from "@/services/notifications";
 
-const auth = useAuthStore();
 const toast = useAppToast();
-const isAdmin = () => auth.can("WorkspaceManageSettings");
 
 const mine = ref<Record<string, NotificationPreference>>({});
-const defaults = ref<Record<string, boolean>>({});
 const loading = ref(true);
 const failed = ref<string | null>(null);
 
@@ -28,12 +24,8 @@ async function load() {
   loading.value = true;
   failed.value = null;
   try {
-    const [own, workspace] = await Promise.all([
-      notificationService.mine(),
-      isAdmin() ? notificationService.defaults() : Promise.resolve(null),
-    ]);
+    const own = await notificationService.mine();
     mine.value = Object.fromEntries(own.map((p) => [p.event, p]));
-    defaults.value = Object.fromEntries((workspace ?? own.map((p) => ({ event: p.event, enabled: p.default }))).map((d) => [d.event, d.enabled]));
   } catch (err) {
     failed.value = toApiError(err).message;
   } finally {
@@ -53,8 +45,6 @@ const ownValue = (event: NotificationEvent) => {
  * meanwhile stays), and only when it is that row's newest request.
  */
 const latest: Record<string, number> = {};
-/** Requests still out per row: an answer for another row doesn't overwrite a row being saved. */
-const pending: Record<string, number> = {};
 
 async function setMine(event: NotificationEvent, value: unknown) {
   const enabled = value === "default" ? null : value === "on";
@@ -71,31 +61,6 @@ async function setMine(event: NotificationEvent, value: unknown) {
   }
 }
 
-async function setDefault(event: NotificationEvent, value: unknown) {
-  const enabled = value === "on";
-  const previous = defaults.value[event]!;
-  defaults.value[event] = enabled;
-  const key = `default:${event}`;
-  const request = (latest[key] = (latest[key] ?? 0) + 1);
-  pending[key] = (pending[key] ?? 0) + 1;
-  try {
-    const all = await notificationService.setDefault(event, enabled);
-    pending[key]!--;
-    // The answer has every default, also ones another admin just changed: take those of rows not being
-    // saved here, and this row's when this is its newest request. Your own "Default (…)" labels follow.
-    for (const d of all) {
-      const rowKey = `default:${d.event}`;
-      if (d.event === event ? latest[rowKey] !== request : (pending[rowKey] ?? 0) > 0) continue;
-      defaults.value[d.event] = d.enabled;
-      const own = mine.value[d.event];
-      if (own) mine.value[d.event] = { ...own, default: d.enabled };
-    }
-  } catch (err) {
-    pending[key]!--;
-    toast.error(toApiError(err).message);
-    if (latest[key] === request) defaults.value[event] = previous;
-  }
-}
 </script>
 
 <template>
@@ -131,35 +96,6 @@ async function setDefault(event: NotificationEvent, value: unknown) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="default">Default ({{ onOff(mine[e.event]?.default ?? true) }})</SelectItem>
-                  <SelectItem value="on">On</SelectItem>
-                  <SelectItem value="off">Off</SelectItem>
-                </SelectContent>
-              </Select>
-            </li>
-          </ul>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection
-        v-if="isAdmin()"
-        title="Defaults for everyone"
-        description="What people get until they choose for themselves."
-        flush
-        data-testid="notification-defaults"
-      >
-        <div v-for="g in NOTIFICATION_GROUPS" :key="g.title" class="border-t first:border-t-0">
-          <div class="bg-muted/50 px-5 py-3 sm:px-6">
-            <h4 class="text-sm font-semibold">{{ g.title }}</h4>
-            <p class="text-xs text-muted-foreground">{{ g.hint }}</p>
-          </div>
-          <ul class="divide-y">
-            <li v-for="e in g.events" :key="e.event" class="flex flex-col gap-2 px-5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
-              <p class="text-sm font-medium">{{ e.label }}</p>
-              <Select :model-value="defaults[e.event] ? 'on' : 'off'" @update:model-value="(v) => setDefault(e.event, v)">
-                <SelectTrigger size="sm" class="w-full shrink-0 sm:w-36" :aria-label="`${e.label} default`" :data-testid="`default-${e.event}`">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
                   <SelectItem value="on">On</SelectItem>
                   <SelectItem value="off">Off</SelectItem>
                 </SelectContent>

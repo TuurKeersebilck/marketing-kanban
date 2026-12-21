@@ -17,6 +17,9 @@ declare module "vue-router" {
   }
 }
 
+/** The workspace's settings pages: without the permission you land on your own profile instead. */
+const workspaceSettingsOnly = () => useAuthStore().can("WorkspaceManageSettings") || { name: "settings-account" as const };
+
 export const routes: RouteRecordRaw[] = [
   {
     path: "/login",
@@ -56,21 +59,51 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: "My tasks", prefetch: () => myTasksService.load() },
       },
       { path: "help/:topic?", name: "help", component: () => import("@/views/HelpView.vue"), meta: { title: "Help" } },
+      // Settings (#164): your own pages for everyone, the workspace's for those allowed to change them.
+      // /settings itself was the admins' General page: it still opens the first page you can use.
       {
         path: "settings",
         name: "settings",
-        component: () => import("@/views/SettingsView.vue"),
-        meta: { title: "Settings" },
-        // General is the admins' page; everyone else starts on their own account.
-        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || { name: "settings-account" },
+        // Never shown: beforeEnter always moves on. Not a redirect, because those run before the auth guard
+        // has loaded who is signed in.
+        component: () => import("@/views/AccountView.vue"),
+        beforeEnter: () => ({ name: useAuthStore().can("WorkspaceManageSettings") ? "settings-workspace" : "settings-account" }),
       },
-      { path: "settings/account", name: "settings-account", component: () => import("@/views/AccountView.vue"), meta: { title: "Account" } },
-      { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
+      { path: "settings/account", name: "settings-account", component: () => import("@/views/AccountView.vue"), meta: { title: "Profile" } },
       {
         path: "settings/notifications",
         name: "settings-notifications",
         component: () => import("@/views/NotificationsView.vue"),
         meta: { title: "Notifications" },
+      },
+      {
+        path: "settings/assistants",
+        name: "settings-assistants",
+        component: () => import("@/views/AssistantsView.vue"),
+        meta: { title: "AI assistants" },
+      },
+      {
+        path: "settings/workspace",
+        name: "settings-workspace",
+        component: () => import("@/views/SettingsView.vue"),
+        meta: { title: "Workspace" },
+        beforeEnter: workspaceSettingsOnly,
+      },
+      { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
+      {
+        path: "settings/workspace/notifications",
+        name: "settings-workspace-notifications",
+        component: () => import("@/views/WorkspaceNotificationsView.vue"),
+        meta: { title: "Workspace notifications" },
+        beforeEnter: workspaceSettingsOnly,
+      },
+      {
+        path: "settings/workspace/assistants",
+        name: "settings-workspace-assistants",
+        component: () => import("@/views/WorkspaceAssistantsView.vue"),
+        meta: { title: "Workspace AI assistants" },
+        // The switch needs the settings permission, the list of connections the users permission: either opens it.
+        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || useAuthStore().can("WorkspaceManageUsers") || { name: "settings-account" },
       },
       {
         // The ticket key is optional: /b/MKT is the board, /b/MKT/MKT-012 the board with that ticket open.

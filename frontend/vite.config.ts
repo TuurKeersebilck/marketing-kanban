@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
+import { appVersionDefines } from "./appVersion";
 
 /**
  * pdf.js (#135) reads these at runtime from our own origin (the CSP allows nothing else): character maps for
@@ -42,6 +43,7 @@ function pdfjsData(): Plugin {
 // frontend nginx does. So there is no CORS configuration anywhere (see vault MarketingKanban/security).
 export default defineConfig({
   plugins: [vue(), tailwindcss(), pdfjsData()],
+  define: appVersionDefines(),
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

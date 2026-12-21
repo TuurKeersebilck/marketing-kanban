@@ -13,8 +13,9 @@ withDefaults(defineProps<{ title: string; description?: string; flush?: boolean;
 </script>
 
 <template>
-  <section class="grid gap-x-10 gap-y-4 py-8 first:pt-2 last:pb-2 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
-    <div class="min-w-0 md:pt-1">
+  <!-- Beside each other from a wide enough column: the board's settings page or a settings page next to its menu. -->
+  <section class="grid gap-x-10 gap-y-4 py-8 first:pt-2 last:pb-2 @3xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
+    <div class="min-w-0 @3xl:pt-1">
       <h3 class="font-display text-[1.0625rem] font-semibold tracking-tight" :class="tone === 'danger' ? 'text-destructive' : ''">{{ title }}</h3>
       <p v-if="description || $slots.description" class="mt-1.5 text-sm leading-relaxed text-muted-foreground text-pretty">
         <slot name="description">{{ description }}</slot>

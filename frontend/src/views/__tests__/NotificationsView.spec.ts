@@ -18,7 +18,7 @@ const prefs = (over: Partial<Record<string, Partial<NotificationPreference>>> = 
     event, enabled: null, default: true, ...over[event],
   }));
 
-type Vm = { setMine: (e: string, v: unknown) => Promise<void>; setDefault: (e: string, v: unknown) => Promise<void> };
+type Vm = { setMine: (e: string, v: unknown) => Promise<void> };
 
 async function mountAs(permissions: Me["workspacePermissions"]) {
   setActivePinia(createPinia());
@@ -26,7 +26,7 @@ async function mountAs(permissions: Me["workspacePermissions"]) {
     id: "1", email: "a@example.test", displayName: "A", workspaceRole: "Member", workspacePermissions: permissions,
     workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
   };
-  const wrapper = mount(NotificationsView, { global: { stubs: { RouterLink: RouterLinkStub } } });
+  const wrapper = mount(NotificationsView, { global: { stubs: { RouterLink: RouterLinkStub, SettingsNav: true } } });
   await flushPromises();
   return wrapper;
 }
@@ -42,9 +42,9 @@ describe("NotificationsView", () => {
     ]);
   });
 
-  it("shows each choice, with the default it falls back to; no defaults section for members", async () => {
+  it("shows each choice, with the default it falls back to; the defaults are on the workspace page, also for admins (#164)", async () => {
     vi.mocked(notificationService.mine).mockResolvedValue(prefs({ StatusChanged: { enabled: false }, DueDateChanged: { default: false } }));
-    const wrapper = await mountAs([]);
+    const wrapper = await mountAs(["WorkspaceManageSettings"]);
 
     expect(text(wrapper, "mine-Assigned")).toContain("Default (On)");
     expect(text(wrapper, "mine-StatusChanged")).toContain("Off");
@@ -115,38 +115,6 @@ describe("NotificationsView", () => {
 
     expect(error).toHaveBeenCalledWith("Boom");
     expect(text(wrapper, "mine-Assigned")).toContain("Default (On)");
-    wrapper.unmount();
-  });
-
-  it("lets admins set the defaults, and their own Default option follows", async () => {
-    vi.mocked(notificationService.setDefault).mockResolvedValue([
-      { event: "Assigned", enabled: false }, { event: "StatusChanged", enabled: true },
-      { event: "DueDateChanged", enabled: false }, { event: "Commented", enabled: true },
-    ]);
-    const wrapper = await mountAs(["WorkspaceManageSettings"]);
-    expect(text(wrapper, "default-DueDateChanged")).toContain("Off");
-
-    await (wrapper.vm as unknown as Vm).setDefault("Assigned", "off");
-    await flushPromises();
-
-    expect(notificationService.setDefault).toHaveBeenCalledWith("Assigned", false);
-    expect(text(wrapper, "default-Assigned")).toContain("Off");
-    expect(text(wrapper, "mine-Assigned")).toContain("Default (Off)");
-    wrapper.unmount();
-  });
-
-  it("takes other defaults another admin changed meanwhile from the answer", async () => {
-    vi.mocked(notificationService.setDefault).mockResolvedValue([
-      { event: "Assigned", enabled: false }, { event: "StatusChanged", enabled: true },
-      { event: "DueDateChanged", enabled: false }, { event: "Commented", enabled: false },
-    ]);
-    const wrapper = await mountAs(["WorkspaceManageSettings"]);
-
-    await (wrapper.vm as unknown as Vm).setDefault("Assigned", "off");
-    await flushPromises();
-
-    expect(text(wrapper, "default-Commented")).toContain("Off");
-    expect(text(wrapper, "mine-Commented")).toContain("Default (Off)");
     wrapper.unmount();
   });
 });
