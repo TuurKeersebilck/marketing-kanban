@@ -4,6 +4,8 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+## 0.9.0 (2026-12-21)
+
 ### Added
 - **Add to calendar** next to a ticket's due date: opens Google Calendar or Outlook with an all-day event filled in, or downloads an `.ics` file for Apple Calendar and other apps. A one-time copy: a due date changed later doesn't move the event. Nothing to set up on the server (#155)
 - **AI assistants**: connect Claude, or another assistant that supports MCP, to your own account and let it read and update tickets as you (#156)
