@@ -51,6 +51,8 @@ function load(): Promise<void> {
 }
 
 async function openItem(item: InboxItem) {
+  // One that just dropped off the list can still be under the pointer while it fades out (#174).
+  if (!items.value.some((i) => i.id === item.id)) return;
   const wasUnread = items.value.filter((i) => i.ticketId === item.ticketId && !i.read).length;
   for (const i of items.value) if (i.ticketId === item.ticketId) i.read = true;
   unread.value = Math.max(0, unread.value - wasUnread);
