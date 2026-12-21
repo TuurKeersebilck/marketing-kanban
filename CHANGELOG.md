@@ -10,6 +10,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Faster pages: a page's code and data load at the same time as the sign-in check instead of after it, the main pages' code loads in the background, and Home and My tasks show what they showed last time at once while a fresh copy loads. Home no longer loads its data twice on a fresh load. Measured with 70 ms per request: My tasks 522 to 388 ms, clicking to Home 224 to 132 ms, back to a page you just saw about 55 to 75 ms (#166)
 
 ### Added
+- **Delete an archived board for good**: Workspace Admins, in the archived board's settings, after typing its name. Everything on it goes with it (tickets, comments, files, history, labels, recurring tickets, invites); people stay. Only archived boards, so archiving stays the step you can undo (#172)
 - The version this installation runs, at the bottom of the profile menu and on the Help page. Images built in CI add the commit (`0.9.0 · 57db927`), because a rebuild of `main` without a version bump keeps the number (#167)
 - Workspace admins see whose AI assistant is connected, and can disconnect one, under Settings → Workspace → AI assistants. What an assistant did stays visible only to its owner (#164)
 - `scripts/demo-seed.sql` and `scripts/demo-remove.sql`: demo people, boards and tickets for a test installation (#163)

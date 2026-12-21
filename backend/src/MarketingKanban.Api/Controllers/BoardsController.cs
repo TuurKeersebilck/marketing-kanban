@@ -64,4 +64,13 @@ public sealed class BoardsController(BoardService boards, AutoArchiveService aut
     [HttpPost("{boardId:guid}/restore")]
     [RequiresPermission(Permission.BoardArchive)]
     public Task<BoardDto> Restore(Guid boardId, CancellationToken ct) => boards.SetArchivedAsync(boardId, false, ct);
+
+    /// <summary>For good, with everything on it; only an archived board (#172).</summary>
+    [HttpDelete("{boardId:guid}")]
+    [RequiresPermission(Permission.BoardDelete)]
+    public async Task<IActionResult> Delete(Guid boardId, CancellationToken ct)
+    {
+        await boards.DeleteAsync(boardId, ct);
+        return NoContent();
+    }
 }

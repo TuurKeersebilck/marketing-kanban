@@ -11,7 +11,7 @@ const { archivedBoards, boardsLoaded } = storeToRefs(useWorkspaceStore());
 
 <template>
   <div class="page-container gap-4">
-    <p class="text-sm text-muted-foreground">Archived boards are read-only. Open one to look at it, or to restore it.</p>
+    <p class="text-sm text-muted-foreground">Archived boards are read-only. Open one to look at it or restore it; a Workspace Admin can delete one for good in its settings.</p>
     <LoadingState v-if="!boardsLoaded" :rows="2" label="Loading boards" />
     <EmptyState v-else-if="archivedBoards.length === 0" :icon="Archive" title="No archived boards" />
     <!-- One card of rows: each board by its monogram, name and prefix. -->

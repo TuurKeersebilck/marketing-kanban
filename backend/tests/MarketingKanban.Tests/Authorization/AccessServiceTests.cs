@@ -111,7 +111,8 @@ public class AccessServiceTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         var board = await AddBoardAsync("MKT");
         var access = AccessFor(admin.Id);
 
-        foreach (var permission in Enum.GetValues<Permission>().Where(p => p.Scope() == PermissionScope.Board))
+        // Deleting a board exists only once it is archived (#172).
+        foreach (var permission in Enum.GetValues<Permission>().Where(p => p.Scope() == PermissionScope.Board && p != Permission.BoardDelete))
             await access.RequireAsync(permission, board.Id);
     }
 

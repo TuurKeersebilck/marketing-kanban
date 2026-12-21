@@ -27,6 +27,11 @@ public enum Permission
     BoardInvite,
     /// <summary>Archive and restore a board. No board role has it: Workspace Admins only.</summary>
     BoardArchive,
+    /// <summary>
+    /// Delete a board for good, with everything on it (#172). Only on an archived board, so archiving stays the
+    /// reversible first step; no board role has it: Workspace Admins only.
+    /// </summary>
+    BoardDelete,
     TicketCreate,
     /// <summary>Edit, move, assign, label and archive tickets.</summary>
     TicketEdit,

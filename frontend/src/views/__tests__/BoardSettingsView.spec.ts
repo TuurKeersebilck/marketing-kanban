@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
 import BoardSettingsView from "@/views/BoardSettingsView.vue";
-import type { Board, BoardPermission } from "@/services/boards";
+import { boardService, type Board, type BoardPermission } from "@/services/boards";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 const board = ref<Board | null>(null);
+const push = vi.fn();
 vi.mock("vue-router", () => ({
   useRoute: () => ({ params: { prefix: "SOC" }, fullPath: "/b/SOC/settings" }),
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push }),
   RouterLink: { template: "<a><slot /></a>" },
 }));
 vi.mock("@/composables/useBoard", () => ({
@@ -25,13 +27,91 @@ vi.mock("@/composables/useBoard", () => ({
 vi.mock("@/composables/usePageTitle", () => ({ usePageTitle: vi.fn() }));
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 
-function mountWith(permissions: BoardPermission[], prefixLocked = false) {
+vi.mock("@/services/boards", async (orig) => ({
+  ...(await orig<typeof import("@/services/boards")>()),
+  boardService: { remove: vi.fn(), list: vi.fn() },
+}));
+
+function mountWith(permissions: BoardPermission[], prefixLocked = false, isArchived = false) {
   setActivePinia(createPinia());
-  board.value = { id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked, permissions, columns: [] };
+  board.value = { id: "b1", name: "Social", prefix: "SOC", isArchived, prefixLocked, permissions, columns: [] };
   return mount(BoardSettingsView, {
-    global: { stubs: { BoardColumnsSection: true, BoardMembersSection: true } },
+    global: { stubs: { BoardColumnsSection: true, BoardMembersSection: true, BoardLabelsSection: true } },
+    attachTo: document.body,
   });
 }
+const inBody = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector);
+async function type(selector: string, value: string) {
+  const input = inBody<HTMLInputElement>(selector)!;
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  await flushPromises();
+}
+
+describe("BoardSettingsView delete (#172)", () => {
+  it("is there only with BoardDelete, which the server gives only on an archived board", () => {
+    expect(mountWith(["BoardView", "BoardArchive"], false, true).find("[data-testid=board-delete]").exists()).toBe(false);
+    const archived = mountWith(["BoardView", "BoardArchive", "BoardDelete"], false, true);
+    expect(archived.find("[data-testid=board-delete]").exists()).toBe(true);
+    archived.unmount();
+  });
+
+  it("deletes only once the board's name is typed, then goes to the archived boards", async () => {
+    vi.mocked(boardService.remove).mockResolvedValue();
+    const wrapper = mountWith(["BoardView", "BoardArchive", "BoardDelete"], false, true);
+    useWorkspaceStore().upsertBoard({ id: "b1", name: "Social", prefix: "SOC", isArchived: true });
+
+    await wrapper.get("[data-testid=delete-board]").trigger("click");
+    await flushPromises();
+    const confirm = () => inBody<HTMLButtonElement>("[data-testid=confirm-delete]")!;
+    expect(confirm().disabled).toBe(true);
+    await type("[data-testid=delete-board-name]", "social");
+    expect(confirm().disabled).toBe(true);
+    await type("[data-testid=delete-board-name]", " Social ");
+    expect(confirm().disabled).toBe(false);
+
+    confirm().click();
+    await flushPromises();
+    expect(boardService.remove).toHaveBeenCalledWith("b1");
+    expect(useWorkspaceStore().allBoards).toEqual([]);
+    expect(push).toHaveBeenCalledWith("/boards/archived");
+    wrapper.unmount();
+  });
+
+  it("sends one request when Enter and the button come together, and can't be closed meanwhile", async () => {
+    let finish: () => void = () => {};
+    vi.mocked(boardService.remove).mockReset().mockReturnValue(new Promise<void>((r) => (finish = r)));
+    const wrapper = mountWith(["BoardView", "BoardArchive", "BoardDelete"], false, true);
+
+    await wrapper.get("[data-testid=delete-board]").trigger("click");
+    await flushPromises();
+    await type("[data-testid=delete-board-name]", "Social");
+    inBody("[data-testid=confirm-delete]")!.click();
+    inBody("[data-testid=delete-board-name]")!.closest("form")!.dispatchEvent(new Event("submit"));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flushPromises();
+    expect(boardService.remove).toHaveBeenCalledOnce();
+    expect(inBody("[data-testid=confirm-delete]")).not.toBeNull();
+    finish();
+    await flushPromises();
+    wrapper.unmount();
+  });
+
+  it("keeps the dialog open when it fails, so it can be tried again", async () => {
+    vi.mocked(boardService.remove).mockRejectedValue(new Error("down"));
+    push.mockClear();
+    const wrapper = mountWith(["BoardView", "BoardArchive", "BoardDelete"], false, true);
+
+    await wrapper.get("[data-testid=delete-board]").trigger("click");
+    await flushPromises();
+    await type("[data-testid=delete-board-name]", "Social");
+    inBody("[data-testid=confirm-delete]")!.click();
+    await flushPromises();
+    expect(inBody("[data-testid=confirm-delete]")).not.toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});
 
 describe("BoardSettingsView prefix field", () => {
   it("is locked for a Board Admin, who is told only Workspace Admins can change it", () => {

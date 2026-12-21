@@ -57,10 +57,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     allBoards.value = [...rest, summary].sort((a, b) => a.name.localeCompare(b.name) || a.prefix.localeCompare(b.prefix));
   }
 
+  /** After a board was deleted for good (#172). */
+  function removeBoard(id: string) {
+    allBoards.value = allBoards.value.filter((b) => b.id !== id);
+  }
+
   const boardByPrefix = (prefix: string) => allBoards.value.find((b) => b.prefix === prefix.toUpperCase());
 
   return {
-    name, logoUrl, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded,
+    name, logoUrl, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
     loadInfo, setInfo, loadBoards, resetBoards, upsertBoard, boardByPrefix,
   };
 });
