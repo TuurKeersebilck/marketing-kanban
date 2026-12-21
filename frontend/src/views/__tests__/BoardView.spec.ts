@@ -453,4 +453,30 @@ describe("BoardView: a list request that was already running (#147)", () => {
     expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001"]);
     wrapper.unmount();
   });
+
+  it("doesn't bring back a ticket changed here that someone else took off the board before the list answered", async () => {
+    const wrapper = await mountView(member);
+    const release = await holdReload();
+    wrapper.findComponent({ name: "TicketPanel" }).vm.$emit("changed", at(second, "2026-12-21T10:01:00Z", { title: "Banner 2" }));
+    await flushPromises();
+
+    await release([first]); // archived by someone else, its live event missed
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001"]);
+    wrapper.unmount();
+  });
+
+  it("keeps a ticket archived and put back while the list was on its way", async () => {
+    vi.mocked(ticketService.restore).mockResolvedValue(at(second, "2026-12-21T10:01:30Z"));
+    const wrapper = await mountView(member);
+    const release = await holdReload();
+    await archiveSecond(wrapper);
+    successWithUndo.mock.calls[0]![1]();
+    await flushPromises();
+
+    await release([first]); // read between the two
+
+    expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
+    wrapper.unmount();
+  });
 });

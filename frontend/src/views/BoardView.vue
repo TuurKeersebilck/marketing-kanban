@@ -156,10 +156,13 @@ let latestTickets = 0;
  * be from before those changes, so they are put over it (#147).
  */
 let changedSinceRequest = new Map<string, Ticket | null>();
+/** Those that came onto the board here meanwhile (created, restored): the answer may not have them yet. */
+let addedSinceRequest = new Set<string>();
 async function loadTickets() {
   const b = board.value;
   const request = ++latestTickets;
   changedSinceRequest = new Map();
+  addedSinceRequest = new Set();
   if (!b) {
     tickets.value = [];
     return;
@@ -175,13 +178,19 @@ async function loadTickets() {
     if (request === latestTickets) ticketsError.value = toApiError(err).message;
   }
 }
-/** The list with the changes made meanwhile; a ticket the list has in a newer state stays as the list has it. */
+/**
+ * The list with the changes made meanwhile. The list wins where it is newer: a ticket it has in a newer
+ * state, and a ticket it no longer has although it was on the board all along (someone else took it off).
+ * On equal times the change here wins: a reorder within a column doesn't touch `updatedAt`, and the list
+ * may be from before it. Someone else's reorder in that moment still arrives as its own live update.
+ */
 function withLocalChanges(loaded: Ticket[]) {
   if (!changedSinceRequest.size) return loaded;
   const merged = new Map(loaded.map((t) => [t.id, t] as const));
   for (const [id, local] of changedSinceRequest) {
+    const listed = merged.get(id);
     if (!local) merged.delete(id);
-    else if (isNotOlder(local, merged.get(id))) {
+    else if (listed ? isNotOlder(local, listed) : addedSinceRequest.has(id)) {
       if (local.isArchived) merged.delete(id);
       else merged.set(id, local);
     }
@@ -406,6 +415,7 @@ function boardOrder(a: Ticket, b: Ticket) {
 /** A server answer for one ticket: archived ones leave the board, others take their place in order. */
 function upsert(ticket: Ticket) {
   const others = tickets.value.filter((t) => t.id !== ticket.id);
+  if (others.length === tickets.value.length) addedSinceRequest.add(ticket.id);
   tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
   changedSinceRequest.set(ticket.id, ticket);
   latestArchived++; // a list request already running is from before this change
