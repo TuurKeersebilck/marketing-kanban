@@ -8,6 +8,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Settings** are split into **Your account** (Profile, Notifications, AI assistants) and **Workspace** (General, Users, Notifications, AI assistants), in a menu on the left, or a dropdown on a phone. Your own notification choices and the defaults for everyone are on separate pages now; the test email moved to Workspace → Notifications. Old links keep working (#164)
 
 ### Added
+- The version this installation runs, at the bottom of the profile menu and on the Help page. Images built in CI add the commit (`0.9.0 · 57db927`), because a rebuild of `main` without a version bump keeps the number (#167)
 - Workspace admins see whose AI assistant is connected, and can disconnect one, under Settings → Workspace → AI assistants. What an assistant did stays visible only to its owner (#164)
 - `scripts/demo-seed.sql` and `scripts/demo-remove.sql`: demo people, boards and tickets for a test installation (#163)
 

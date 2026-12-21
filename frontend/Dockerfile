@@ -3,8 +3,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# The commit shown next to the version (#167); CI passes it, a local build leaves it empty.
+ARG APP_COMMIT=""
 # Type-checks (vue-tsc) before building.
-RUN npm run build
+RUN APP_COMMIT="$APP_COMMIT" npm run build
 
 FROM nginx:alpine AS final
 COPY --from=build /app/dist /usr/share/nginx/html

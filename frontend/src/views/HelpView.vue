@@ -7,6 +7,8 @@ import { HELP_PAGES, HELP_TOPICS, helpTopic } from "@/help/topics";
 import { headingAnchor } from "@/help/search";
 import { usePageTitle } from "@/composables/usePageTitle";
 import ErrorState from "@/components/common/ErrorState.vue";
+import { APP_NAME } from "@/router/title";
+import { versionLabel } from "@/lib/version";
 
 /** The in-app help (#65): `/help` lists the topics, `/help/<topic>` shows one. */
 const route = useRoute();
@@ -173,6 +175,8 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
             </RouterLink>
           </li>
         </ul>
+        <!-- Which version this installation runs (#167): worth giving when asking about a problem. -->
+        <p class="mt-10 text-xs text-muted-foreground tabular-nums" data-testid="help-version">{{ APP_NAME }} version {{ versionLabel }}</p>
       </template>
     </section>
   </div>
