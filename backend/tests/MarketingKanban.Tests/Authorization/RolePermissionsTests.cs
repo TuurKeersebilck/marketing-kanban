@@ -20,6 +20,7 @@ public class RolePermissionsTests
         BoardManageMembers       Y - - Y
         BoardInvite              Y - - Y
         BoardArchive             Y - - -
+        BoardDelete              - - - -
         TicketCreate             Y - Y Y
         TicketEdit               Y - Y Y
         TicketDelete             Y - Y Y
@@ -70,8 +71,10 @@ public class RolePermissionsTests
     [Fact]
     public void A_workspace_admin_who_is_also_a_board_member_keeps_every_permission()
     {
-        Assert.All(Enum.GetValues<Permission>(),
+        // Deleting a board exists only once it is archived (#172), for anyone.
+        Assert.All(Enum.GetValues<Permission>().Where(p => p != Permission.BoardDelete),
             p => Assert.True(RolePermissions.Grants(WorkspaceRole.Admin, BoardRole.Member, p)));
+        Assert.True(RolePermissions.Grants(WorkspaceRole.Admin, BoardRole.Member, Permission.BoardDelete, boardArchived: true));
     }
 
     [Fact]
@@ -85,7 +88,7 @@ public class RolePermissionsTests
                 var expected = permission switch
                 {
                     Permission.BoardView => workspace == WorkspaceRole.Admin || board is not null,
-                    Permission.BoardArchive => workspace == WorkspaceRole.Admin,
+                    Permission.BoardArchive or Permission.BoardDelete => workspace == WorkspaceRole.Admin,
                     _ => false,
                 };
                 var actual = RolePermissions.Grants(workspace, board, permission, boardArchived: true);

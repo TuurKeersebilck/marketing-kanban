@@ -51,6 +51,7 @@ public class AuthorizationContractTests
         ["GET /api/boards/{boardId:guid}/auto-archive"] = Requires(Permission.BoardManage),
         ["PUT /api/boards/{boardId:guid}/auto-archive"] = Requires(Permission.BoardManage),
         ["POST /api/boards/{boardId:guid}/archive"] = Requires(Permission.BoardArchive),
+        ["DELETE /api/boards/{boardId:guid}"] = Requires(Permission.BoardDelete),
         ["POST /api/boards/{boardId:guid}/columns"] = Requires(Permission.BoardManage),
         ["PUT /api/boards/{boardId:guid}/columns/{columnId:guid}"] = Requires(Permission.BoardManage),
         ["POST /api/boards/{boardId:guid}/columns/{columnId:guid}/move"] = Requires(Permission.BoardManage),

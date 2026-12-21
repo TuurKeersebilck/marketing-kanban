@@ -33,6 +33,7 @@ public static class RolePermissions
     {
         Permission.BoardView,
         Permission.BoardArchive,
+        Permission.BoardDelete,
     };
 
     /// <summary>
@@ -41,12 +42,14 @@ public static class RolePermissions
     /// AccessServiceTests.Visible_boards_agree_with_BoardView_for_every_caller fails if they drift. <paramref name="boardRole"/> is the user's
     /// role on the board being accessed, or null when they aren't a member (or for workspace scope).
     /// A Workspace Admin has every permission on every board, member or not. On an archived board
-    /// only viewing and restoring remain.
+    /// only viewing, restoring and deleting remain; deleting exists only there.
     /// </summary>
     public static bool Grants(WorkspaceRole workspaceRole, BoardRole? boardRole, Permission permission,
         bool boardArchived = false)
     {
         if (boardArchived && permission.Scope() == PermissionScope.Board && !AllowedOnArchivedBoard.Contains(permission))
+            return false;
+        if (permission == Permission.BoardDelete && !boardArchived)
             return false;
 
         if (workspaceRole == WorkspaceRole.Admin)

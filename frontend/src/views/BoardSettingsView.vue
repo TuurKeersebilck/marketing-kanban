@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, ArrowLeft, Loader2, Lock, SearchX } from "@lucide/vue";
+import { Archive, ArrowLeft, Loader2, Lock, SearchX, Trash2 } from "@lucide/vue";
 import BoardMark from "@/components/common/BoardMark.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import SettingsSection from "@/components/settings/SettingsSection.vue";
@@ -41,6 +41,10 @@ usePageTitle(computed(() => (board.value ? `${board.value.name} settings` : null
 const name = ref("");
 const prefix = ref("");
 const confirmArchive = ref(false);
+const confirmDelete = ref(false);
+/** What was typed in the delete dialog: the board's name, as GitHub asks for a repository's (#172). */
+const typedName = ref("");
+watch(confirmDelete, (open) => open && (typedName.value = ""));
 // Fill the fields when a board loads; after that only saveGeneral writes them.
 watch(() => board.value?.id, () => {
   if (!board.value) return;
@@ -52,6 +56,14 @@ const { execute: save, loading: saving, error: saveError } = useApiCall(
   (id: string, n: string, p: string) => boardService.update(id, n, p),
 );
 const { execute: archive, loading: archiving } = useApiCall((id: string) => boardService.archive(id), { errorToast: true });
+const { execute: remove, loading: deleting } = useApiCall(
+  async (id: string) => {
+    await boardService.remove(id);
+    return true;
+  },
+  { errorToast: true },
+);
+const nameMatches = computed(() => !!board.value && typedName.value.trim() === board.value.name);
 
 const nameError = computed(() => (!name.value.trim() ? "Enter a name." : (saveError.value?.fieldErrors.name?.[0] ?? null)));
 const prefixError = computed(() => {
@@ -105,6 +117,16 @@ async function onSelfChanged() {
   await workspace.loadBoards();
   if (workspace.boardByPrefix(prefixParam.value)) await load();
   else await router.push("/");
+}
+
+async function onDelete() {
+  const b = board.value;
+  if (!b || !nameMatches.value) return;
+  if (!(await remove(b.id))) return;
+  confirmDelete.value = false;
+  workspace.removeBoard(b.id);
+  toast.success(`${b.name} deleted`);
+  await router.push("/boards/archived");
 }
 
 async function onArchive() {
@@ -234,8 +256,48 @@ async function onArchive() {
             </Button>
           </div>
         </SettingsSection>
+
+        <SettingsSection
+          v-if="can('BoardDelete')"
+          title="Delete board"
+          description="Removes the board for good. This can't be undone."
+          tone="danger"
+          data-testid="board-delete"
+        >
+          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <p class="text-sm text-muted-foreground">
+              Everything on {{ board.name }} goes with it: tickets, comments, files, history, labels, recurring tickets and
+              invites. The people stay.
+            </p>
+            <Button variant="destructive" class="shrink-0 self-start sm:self-auto" data-testid="delete-board" @click="confirmDelete = true">
+              <Trash2 class="size-4" /> Delete
+            </Button>
+          </div>
+        </SettingsSection>
       </div>
     </template>
+
+    <AlertDialog v-model:open="confirmDelete">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {{ board?.name }} for good?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Its tickets, comments, files and history are removed and can't be brought back.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <form class="grid gap-2" @submit.prevent="onDelete">
+          <Label for="delete-board-name" class="block leading-normal">Type <span class="font-semibold text-foreground">{{ board?.name }}</span> to confirm</Label>
+          <Input id="delete-board-name" v-model="typedName" autocomplete="off" spellcheck="false" data-testid="delete-board-name" />
+        </form>
+        <AlertDialogFooter>
+          <AlertDialogCancel :disabled="deleting">Cancel</AlertDialogCancel>
+          <!-- A plain button, not AlertDialogAction: the dialog stays open while it runs and when it fails. -->
+          <Button variant="destructive" :disabled="!nameMatches || deleting" data-testid="confirm-delete" @click="onDelete">
+            <Loader2 v-if="deleting" class="size-4 animate-spin" /> Delete board
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
     <AlertDialog v-model:open="confirmArchive">
       <AlertDialogContent>
