@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { ImageUp, Loader2, Trash2 } from "@lucide/vue";
 import SettingsLayout from "@/components/settings/SettingsLayout.vue";
+import McpConnectionsSection from "@/components/settings/McpConnectionsSection.vue";
 import SettingsSection from "@/components/settings/SettingsSection.vue";
 import UserAvatar from "@/components/common/UserAvatar.vue";
 import { Button } from "@/components/ui/button";
@@ -225,5 +226,7 @@ async function changePassword() {
         </Button>
       </form>
     </SettingsSection>
+
+    <McpConnectionsSection />
   </SettingsLayout>
 </template>

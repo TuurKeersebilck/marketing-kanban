@@ -12,6 +12,8 @@ public sealed record UpdateWorkspaceRequest(
     [Required, MaxLength(WorkspaceService.MaxNameLength)] string? Name,
     [Required, MaxLength(64)] string? TimeZone);
 
+public sealed record McpSettingsRequest([Required] bool? Enabled);
+
 public sealed class WorkspaceController(WorkspaceService workspace) : ApiControllerBase
 {
     /// <summary>Name and logo for the sidebar, the login page and emails.</summary>
@@ -53,6 +55,12 @@ public sealed class WorkspaceController(WorkspaceService workspace) : ApiControl
         await using var stream = logo.OpenReadStream();
         return await workspace.SetLogoAsync(stream, logo.Length, ct);
     }
+
+    /// <summary>Whether people may connect AI assistants (#156).</summary>
+    [HttpPut("api/settings/mcp")]
+    [RequiresPermission(Permission.WorkspaceManageSettings)]
+    public Task<WorkspaceSettings> SetMcp(McpSettingsRequest request, CancellationToken ct) =>
+        workspace.SetMcpEnabledAsync(request.Enabled!.Value, ct);
 
     [HttpDelete("api/settings/workspace/logo")]
     [RequiresPermission(Permission.WorkspaceManageSettings)]

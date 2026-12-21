@@ -1,0 +1,248 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Net;
+using System.Text.RegularExpressions;
+using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Boards;
+using MarketingKanban.Application.Comments;
+using MarketingKanban.Application.Labels;
+using MarketingKanban.Application.Search;
+using MarketingKanban.Application.Tickets;
+using MarketingKanban.Application.Workspaces;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain.Exceptions;
+using ModelContextProtocol.Server;
+
+namespace MarketingKanban.Api.Mcp;
+
+public sealed record McpBoard(string Prefix, string Name, bool IsArchived);
+public sealed record McpBoardDetails(string Prefix, string Name, bool IsArchived, IReadOnlyList<string> Columns, IReadOnlyList<string> Labels, IReadOnlyList<string> People);
+public sealed record McpSearchHit(string Ticket, string Title, string Board, string Column, bool IsArchived, string? Snippet, string Url);
+public sealed record McpTicketRow(string Ticket, string Title, string Board, string Column, string? DueDate, string? Priority, IReadOnlyList<string> Assignees, IReadOnlyList<string> Labels, string Url);
+public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tickets);
+public sealed record McpComment(string Author, DateTimeOffset At, string Html);
+public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string? DescriptionHtml, int Attachments, IReadOnlyList<McpComment> Comments);
+
+/// <summary>
+/// What an AI assistant can do (#156). Thin on purpose: names and keys are looked up among what the caller can
+/// see, then the app's own services do the work, with their permission checks, activity and notifications.
+/// No tool deletes or archives anything. Every tool that only reads must say <c>ReadOnly = true</c>:
+/// all others are refused on a read-only connection.
+/// </summary>
+[McpServerToolType]
+public sealed partial class KanbanTools(
+    BoardService boards, LabelService labels, TicketService tickets, CommentService comments, SearchService search,
+    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links)
+{
+    [McpServerTool(Name = "list_boards", Title = "List boards", ReadOnly = true, OpenWorld = false)]
+    [Description("The boards the user can see.")]
+    public async Task<IReadOnlyList<McpBoard>> ListBoards(CancellationToken ct) =>
+        (await boards.ListAsync(ct)).Select(b => new McpBoard(b.Prefix, b.Name, b.IsArchived)).ToList();
+
+    [McpServerTool(Name = "get_board", Title = "Show a board", ReadOnly = true, OpenWorld = false)]
+    [Description("A board's columns in order (the first is the backlog), its labels, and the people tickets can be assigned to.")]
+    public async Task<McpBoardDetails> GetBoard([Description("Prefix (MKT) or name")] string board, CancellationToken ct)
+    {
+        var b = await BoardAsync(board, ct);
+        return new McpBoardDetails(b.Prefix, b.Name, b.IsArchived, b.Columns.Select(c => c.Name).ToList(),
+            (await labels.ListAsync(b.Id, ct)).Select(l => l.Name).ToList(),
+            (await tickets.AssignableAsync(b.Id, ct)).Select(u => u.DisplayName).ToList());
+    }
+
+    [McpServerTool(Name = "list_tickets", Title = "List tickets on a board", ReadOnly = true, OpenWorld = false)]
+    [Description("A board's tickets in board order, without archived ones. Also gives today's date in the team's timezone.")]
+    public async Task<McpTicketList> ListTickets(
+        [Description("Prefix (MKT) or name")] string board,
+        [Description("Only this column")] string? column = null,
+        [Description("Only tickets due on or before this date, yyyy-MM-dd")] string? dueBefore = null,
+        CancellationToken ct = default)
+    {
+        var b = await BoardAsync(board, ct);
+        var columnId = column is null ? (Guid?)null : ColumnOf(b, column).Id;
+        var until = Date(dueBefore, "dueBefore");
+        var rows = (await tickets.ListAsync(b.Id, archived: false, ct))
+            .Where(t => (columnId is null || t.ColumnId == columnId) && (until is null || t.DueDate <= until));
+        return new McpTicketList(Text(await clock.TodayAsync(ct)), rows.Select(t => Row(t, b.Prefix, b.Name, b.Columns)).ToList());
+    }
+
+    [McpServerTool(Name = "search_tickets", Title = "Search tickets", ReadOnly = true, OpenWorld = false)]
+    [Description("Finds tickets on all boards by key, title or description text. At most 20, best first.")]
+    public async Task<IReadOnlyList<McpSearchHit>> SearchTickets([Description("At least 2 characters, at most 100")] string query, CancellationToken ct) =>
+        (await search.SearchAsync(query, ct)).Select(r =>
+            new McpSearchHit(r.Key, r.Title, r.BoardName, r.ColumnName, r.IsArchived, r.Snippet, Url(r.BoardPrefix, r.Key))).ToList();
+
+    [McpServerTool(Name = "my_tasks", Title = "My tasks", ReadOnly = true, OpenWorld = false)]
+    [Description("Open tickets assigned to the user on all boards, soonest due first. Also gives today's date in the team's timezone.")]
+    public async Task<McpTicketList> MyTasks(CancellationToken ct)
+    {
+        var mine = await tickets.MyTasksAsync(ct);
+        var byId = mine.Boards.ToDictionary(b => b.Id);
+        return new McpTicketList(Text(await clock.TodayAsync(ct)),
+            mine.Tickets.Select(t => Row(t, byId[t.BoardId].Prefix, byId[t.BoardId].Name, byId[t.BoardId].Columns)).ToList());
+    }
+
+    [McpServerTool(Name = "get_ticket", Title = "Show a ticket", ReadOnly = true, OpenWorld = false)]
+    [Description("One ticket with its description (HTML) and comments, newest first.")]
+    public async Task<McpTicket> GetTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        return await DetailsAsync(b, t, ct);
+    }
+
+    [McpServerTool(Name = "create_ticket", Title = "Create a ticket", Destructive = false, OpenWorld = false)]
+    [Description("Adds a ticket at the bottom of a column.")]
+    public async Task<McpTicket> CreateTicket(
+        [Description("Prefix (MKT) or name")] string board,
+        [Description("At most 200 characters")] string title,
+        [Description("Column name; without it the first column after the backlog")] string? column = null,
+        [Description("Plain text or simple HTML")] string? description = null,
+        [Description("yyyy-MM-dd")] string? dueDate = null,
+        [Description("Low, Medium, High or Urgent")] string? priority = null,
+        CancellationToken ct = default)
+    {
+        var b = await BoardAsync(board, ct);
+        var target = column is not null ? ColumnOf(b, column)
+            : b.Columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted) ?? b.Columns.First(c => c.Category != ColumnCategory.Backlog);
+        var due = Date(dueDate, "dueDate");
+        var level = Priority(priority);
+        var t = await tickets.CreateAsync(b.Id, target.Id, title, due, level, ct);
+        if (!string.IsNullOrWhiteSpace(description))
+            t = await tickets.UpdateAsync(b.Id, t.Id, t.Title, Html(description), due, level, t.Version, ct);
+        return await DetailsAsync(b, t, ct);
+    }
+
+    [McpServerTool(Name = "update_ticket", Title = "Edit a ticket", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Changes only the fields you give. A new description replaces the whole old one: read it with get_ticket first and keep what should stay, images included.")]
+    public async Task<McpTicket> UpdateTicket(
+        [Description("Key, such as MKT-012")] string ticket,
+        string? title = null,
+        [Description("The whole new description, plain text or HTML; empty to clear it")] string? description = null,
+        [Description("yyyy-MM-dd; empty to clear it")] string? dueDate = null,
+        [Description("Low, Medium, High or Urgent; empty to clear it")] string? priority = null,
+        CancellationToken ct = default)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        t = await tickets.UpdateAsync(b.Id, t.Id, title ?? t.Title, description is null ? t.Description : Html(description),
+            dueDate is null ? t.DueDate : Date(dueDate, "dueDate"), priority is null ? t.Priority : Priority(priority), t.Version, ct);
+        return await DetailsAsync(b, t, ct);
+    }
+
+    [McpServerTool(Name = "move_ticket", Title = "Move a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Moves a ticket to the bottom of another column on its board, which changes its status.")]
+    public async Task<McpTicket> MoveTicket([Description("Key, such as MKT-012")] string ticket, [Description("Column name")] string column, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        var target = ColumnOf(b, column);
+        if (t.ColumnId != target.Id) // already there: leave its place in the column alone
+            t = await tickets.MoveAsync(b.Id, t.Id, target.Id, null, null, ct);
+        return await DetailsAsync(b, t, ct);
+    }
+
+    [McpServerTool(Name = "assign_ticket", Title = "Assign a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Adds someone to a ticket's assignees.")]
+    public async Task<McpTicket> AssignTicket([Description("Key, such as MKT-012")] string ticket, [Description("Name as get_board gives it, or me")] string person, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        var people = (await tickets.AssignableAsync(b.Id, ct)).Select(u => (u.Id, u.DisplayName));
+        return await DetailsAsync(b, await tickets.AssignAsync(b.Id, t.Id, Person(people, person), ct), ct);
+    }
+
+    [McpServerTool(Name = "unassign_ticket", Title = "Unassign a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Takes someone off a ticket's assignees.")]
+    public async Task<McpTicket> UnassignTicket([Description("Key, such as MKT-012")] string ticket, [Description("Name as get_ticket gives it, or me")] string person, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        // Among the current assignees: someone who left the board can still be taken off.
+        return await DetailsAsync(b, await tickets.UnassignAsync(b.Id, t.Id, Person(t.Assignees.Select(a => (a.Id, a.DisplayName)), person), ct), ct);
+    }
+
+    [McpServerTool(Name = "add_comment", Title = "Comment on a ticket", Destructive = false, OpenWorld = false)]
+    [Description("Adds a comment in the user's name. People watching the ticket are notified.")]
+    public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text or simple HTML")] string text, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        var c = await comments.AddAsync(b.Id, t.Id, Html(text), ct);
+        return new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body);
+    }
+
+    private async Task<BoardDto> BoardAsync(string board, CancellationToken ct)
+    {
+        board = board.Trim();
+        var all = await boards.ListAsync(ct); // only what the caller can see
+        var byPrefix = all.Where(b => Same(b.Prefix, board)).ToList();
+        var found = byPrefix.Count > 0 ? byPrefix : all.Where(b => Same(b.Name, board)).ToList();
+        return found.Count switch
+        {
+            1 => await boards.GetAsync(found[0].Id, ct),
+            0 => throw new NotFoundException("BOARD_NOT_FOUND", "Board not found. list_boards gives the boards the user can see."),
+            _ => throw new ConflictException("BOARD_AMBIGUOUS", "Several boards have this name. Use the prefix."),
+        };
+    }
+
+    private async Task<(BoardDto Board, TicketDto Ticket)> TicketAsync(string key, CancellationToken ct)
+    {
+        var match = KeyPattern().Match(key.Trim());
+        var board = match.Success ? (await boards.ListAsync(ct)).SingleOrDefault(b => Same(b.Prefix, match.Groups["prefix"].Value)) : null;
+        // One answer for "no such board", "not yours" and "no such ticket", like the API.
+        if (board is null)
+            throw new NotFoundException("TICKET_NOT_FOUND", "Ticket not found. Use its key, such as MKT-012.");
+        return (await boards.GetAsync(board.Id, ct),
+            await tickets.GetByNumberAsync(board.Id, int.Parse(match.Groups["number"].Value, CultureInfo.InvariantCulture), ct));
+    }
+
+    private static ColumnDto ColumnOf(BoardDto board, string column) =>
+        board.Columns.FirstOrDefault(c => Same(c.Name, column.Trim()))
+        ?? throw new NotFoundException("COLUMN_NOT_FOUND", $"Column not found. This board has: {string.Join(", ", board.Columns.Select(c => c.Name))}.");
+
+    private Guid Person(IEnumerable<(Guid Id, string Name)> people, string person)
+    {
+        var list = people.ToList();
+        person = person.Trim();
+        if (Same(person, "me"))
+            return currentUser.UserId!.Value; // the service says so when that isn't allowed
+        var found = list.Where(p => Same(p.Name, person)).ToList();
+        return found.Count switch
+        {
+            1 => found[0].Id,
+            0 => throw new NotFoundException("PERSON_NOT_FOUND", $"Nobody here has that name. Choose from: {string.Join(", ", list.Select(p => p.Name))}."),
+            _ => throw new ConflictException("PERSON_AMBIGUOUS", "Several people have this name. Do this one in the app."),
+        };
+    }
+
+    private async Task<McpTicket> DetailsAsync(BoardDto b, TicketDto t, CancellationToken ct) => new(
+        Row(t, b.Prefix, b.Name, b.Columns), t.IsArchived, b.Columns.Any(c => c.Id == t.ColumnId && c.Category == ColumnCategory.Done),
+        t.CreatedBy.DisplayName, t.Description, t.Badges.Attachments,
+        (await comments.ListAsync(b.Id, t.Id, ct)).Select(c => new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body)).ToList());
+
+    private McpTicketRow Row(TicketDto t, string prefix, string board, IReadOnlyList<ColumnDto> columns) => new(
+        t.Key, t.Title, board, columns.FirstOrDefault(c => c.Id == t.ColumnId)?.Name ?? "", t.DueDate is { } due ? Text(due) : null, t.Priority?.ToString(),
+        t.Assignees.Select(a => a.DisplayName).ToList(), t.Labels.Select(l => l.Name).ToList(), Url(prefix, t.Key));
+
+    private string Url(string prefix, string key) => links.Absolute($"/b/{prefix}/{key}");
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static string Text(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static DateOnly? Date(string? text, string field) =>
+        string.IsNullOrWhiteSpace(text) ? null
+        : DateOnly.TryParseExact(text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date
+        : throw new ValidationException("VALIDATION_FAILED", $"{field} must be a date such as 2026-12-31.");
+
+    private static TicketPriority? Priority(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null
+        : Enum.GetValues<TicketPriority>().Where(p => Same(p.ToString(), text.Trim())).Select(p => (TicketPriority?)p).FirstOrDefault()
+          ?? throw new ValidationException("VALIDATION_FAILED", "priority must be Low, Medium, High or Urgent.");
+
+    /// <summary>Plain text becomes paragraphs; HTML goes on as it is, to the sanitizer in the service.</summary>
+    private static string Html(string text) => TagPattern().IsMatch(text)
+        ? text
+        : string.Concat(text.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => $"<p>{WebUtility.HtmlEncode(p).Replace("\n", "<br>")}</p>"));
+
+    [GeneratedRegex(@"^(?<prefix>[A-Za-z]{2,6})-?(?<number>\d{1,9})$")]
+    private static partial Regex KeyPattern();
+
+    [GeneratedRegex(@"</?[a-zA-Z][^>]*>")]
+    private static partial Regex TagPattern();
+}

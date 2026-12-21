@@ -1,0 +1,589 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MarketingKanban.Application.Auth;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Tests.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace MarketingKanban.Tests.Mcp;
+
+/// <summary>AI assistants (#156): connecting over OAuth, what a token may do, and the tools, through the official MCP client.</summary>
+[Collection(DatabaseCollection.Name)]
+public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
+{
+    private sealed class Factory(string cs) : ApiFactory(cs)
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureServices(services => services.AddTestAuthentication());
+        }
+    }
+
+    private const string Callback = "https://assistant.example.test/callback";
+    private const string Resource = "https://kanban.example.test/api/mcp";
+    private static readonly string Verifier = new('v', 43);
+    private static readonly string Challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
+
+    private Factory? _api;
+    private Factory Api => _api ??= CreateApi(cs => new Factory(cs));
+    private HttpClient As(User user) => Api.CreateClient().As(user.Id);
+
+    /// <summary>An assistant: no cookie and no X-Requested-With.</summary>
+    private HttpClient Assistant()
+    {
+        var client = Api.CreateClient();
+        client.DefaultRequestHeaders.Clear();
+        return client;
+    }
+
+    private User _admin = null!, _ann = null!, _bob = null!;
+    private Board _soc = null!, _web = null!;
+
+    private async Task SetUpAsync(bool enabled = true)
+    {
+        _admin = await TestUsers.AddAsync(NewContext(), "admin@example.test", WorkspaceRole.Admin);
+        _ann = await TestUsers.AddAsync(NewContext(), "ann@example.test");
+        _bob = await TestUsers.AddAsync(NewContext(), "bob@example.test");
+        _soc = await BoardAsync("SOC", "Social", _ann, _bob);
+        _web = await BoardAsync("WEB", "Website", _bob); // Ann isn't on it
+        if (enabled)
+            (await As(_admin).PutAsJsonAsync("/api/settings/mcp", new { enabled = true })).EnsureSuccessStatusCode();
+    }
+
+    private async Task<Board> BoardAsync(string prefix, string name, params User[] members)
+    {
+        var board = new Board { Id = Guid.NewGuid(), Name = name, Prefix = prefix, CreatedAt = DateTimeOffset.UtcNow };
+        foreach (var (column, category, position) in Column.Defaults)
+            board.Columns.Add(new Column { Id = Guid.NewGuid(), Name = column, Category = category, Position = position });
+        foreach (var user in members)
+            board.Members.Add(new BoardMember { UserId = user.Id, Role = BoardRole.Member, AddedAt = DateTimeOffset.UtcNow });
+        var db = NewContext();
+        db.Boards.Add(board);
+        await db.SaveChangesAsync();
+        return board;
+    }
+
+    private async Task TicketAsync(Board board, string title) =>
+        (await As(_admin).PostAsJsonAsync($"/api/boards/{board.Id}/tickets",
+            new { columnId = board.Columns.Single(c => c.Name == "To Do").Id, title })).EnsureSuccessStatusCode();
+
+    private static async Task<JsonElement> Json(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+
+    private async Task<string> RegisterAsync(string redirect = Callback) =>
+        (await Json(await Assistant().PostAsJsonAsync("/api/oauth/register", new { client_name = "Claude", redirect_uris = new[] { redirect } })))
+        .GetProperty("client_id").GetString()!;
+
+    private static Dictionary<string, object?> Decision(string clientId, string redirect = Callback) => new()
+    {
+        ["responseType"] = "code", ["clientId"] = clientId, ["redirectUri"] = redirect, ["codeChallenge"] = Challenge,
+        ["codeChallengeMethod"] = "S256", ["state"] = "a b&c", ["resource"] = Resource, ["approve"] = true, ["canWrite"] = true,
+    };
+
+    private async Task<Dictionary<string, Microsoft.Extensions.Primitives.StringValues>> DecideAsync(User user, Dictionary<string, object?> decision)
+    {
+        var response = await As(user).PostAsJsonAsync("/api/oauth/authorize", decision);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return QueryHelpers.ParseQuery(new Uri((await Json(response)).GetProperty("redirectTo").GetString()!).Query);
+    }
+
+    private Task<HttpResponseMessage> TokenAsync(params (string Key, string Value)[] form) =>
+        Assistant().PostAsync("/api/oauth/token", new FormUrlEncodedContent(form.Select(f => KeyValuePair.Create(f.Key, f.Value))));
+
+    private Task<HttpResponseMessage> ExchangeAsync(string clientId, string code, string? verifier = null, string redirect = Callback) => TokenAsync(
+        ("grant_type", "authorization_code"), ("client_id", clientId), ("code", code), ("redirect_uri", redirect),
+        ("code_verifier", verifier ?? Verifier), ("resource", Resource));
+
+    private Task<HttpResponseMessage> RefreshAsync(string clientId, string token) =>
+        TokenAsync(("grant_type", "refresh_token"), ("client_id", clientId), ("refresh_token", token));
+
+    private sealed record Connected(string ClientId, string Access, string Refresh);
+
+    private async Task<Connected> ConnectAsync(User user, bool canWrite = true)
+    {
+        var clientId = await RegisterAsync();
+        var decision = Decision(clientId);
+        decision["canWrite"] = canWrite;
+        var response = await ExchangeAsync(clientId, (await DecideAsync(user, decision))["code"]!);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var tokens = await Json(response);
+        return new Connected(clientId, tokens.GetProperty("access_token").GetString()!, tokens.GetProperty("refresh_token").GetString()!);
+    }
+
+    private async Task<HttpStatusCode> StatusOfAsync(string? token, Action<HttpRequestMessage>? change = null, HttpClient? client = null) =>
+        (await PingAsync(token, change, client)).StatusCode;
+
+    private async Task<HttpResponseMessage> PingAsync(string? token, Action<HttpRequestMessage>? change = null, HttpClient? client = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/mcp")
+        {
+            Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/list", @params = new { } }),
+        };
+        request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+        if (token is not null)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        change?.Invoke(request);
+        return await (client ?? Assistant()).SendAsync(request);
+    }
+
+    private async Task<McpClient> OpenAsync(string token)
+    {
+        var http = Assistant();
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri(http.BaseAddress!, "/api/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, http, ownsHttpClient: true));
+    }
+
+    private static string TextOf(CallToolResult result) => string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text));
+
+    private static async Task<JsonElement> OkAsync(McpClient client, string tool, object? args = null)
+    {
+        var result = await CallAsync(client, tool, args);
+        Assert.True(result.IsError != true, TextOf(result));
+        return JsonDocument.Parse(TextOf(result)).RootElement;
+    }
+
+    private static async Task<string> ErrorAsync(McpClient client, string tool, object? args = null)
+    {
+        var result = await CallAsync(client, tool, args);
+        Assert.True(result.IsError, TextOf(result));
+        return TextOf(result);
+    }
+
+    private static async Task<CallToolResult> CallAsync(McpClient client, string tool, object? args) =>
+        await client.CallToolAsync(tool, (args?.GetType().GetProperties() ?? []).ToDictionary(p => p.Name.TrimStart('@'), p => p.GetValue(args)));
+
+    // ---- The switch ----
+
+    [Fact]
+    public async Task Off_by_default_everything_answers_404_and_nothing_can_be_connected()
+    {
+        await SetUpAsync(enabled: false);
+
+        foreach (var path in new[] { "/.well-known/oauth-protected-resource/api/mcp", "/.well-known/oauth-authorization-server", "/api/oauth/authorize" })
+            Assert.Equal(HttpStatusCode.NotFound, (await As(_ann).GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Assistant().PostAsJsonAsync("/api/oauth/register", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(null));
+        Assert.False((await Json(await As(_ann).GetAsync("/api/me/mcp"))).GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Only_a_workspace_admin_flips_the_switch_and_off_stops_a_working_token()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(token));
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await As(_ann).PutAsJsonAsync("/api/settings/mcp", new { enabled = false })).StatusCode);
+        await As(_admin).PutAsJsonAsync("/api/settings/mcp", new { enabled = false });
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(token));
+
+        await As(_admin).PutAsJsonAsync("/api/settings/mcp", new { enabled = true });
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(token));
+    }
+
+    // ---- Connecting ----
+
+    [Fact]
+    public async Task A_request_without_a_token_says_where_to_sign_in_and_the_metadata_fits_together()
+    {
+        await SetUpAsync();
+
+        var response = await PingAsync(null);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("Bearer resource_metadata=\"https://kanban.example.test/.well-known/oauth-protected-resource/api/mcp\"", response.Headers.WwwAuthenticate.ToString());
+
+        var resource = await Json(await Assistant().GetAsync("/.well-known/oauth-protected-resource/api/mcp"));
+        Assert.Equal(Resource, resource.GetProperty("resource").GetString());
+        Assert.Equal("https://kanban.example.test", resource.GetProperty("authorization_servers")[0].GetString());
+        var server = await Json(await Assistant().GetAsync("/.well-known/oauth-authorization-server"));
+        Assert.Equal("https://kanban.example.test", server.GetProperty("issuer").GetString());
+        Assert.Equal("https://kanban.example.test/connect", server.GetProperty("authorization_endpoint").GetString());
+        Assert.Equal("S256", server.GetProperty("code_challenge_methods_supported")[0].GetString());
+    }
+
+    [Fact]
+    public async Task Approving_sends_back_a_code_with_the_state_and_only_hashes_are_stored()
+    {
+        await SetUpAsync();
+        var clientId = await RegisterAsync();
+
+        var consent = await Json(await As(_ann).GetAsync(QueryHelpers.AddQueryString("/api/oauth/authorize",
+            Decision(clientId).Where(d => d.Value is string).ToDictionary(d => d.Key, d => (string?)d.Value))));
+        Assert.Equal("Claude", consent.GetProperty("clientName").GetString());
+        Assert.Equal("assistant.example.test", consent.GetProperty("redirectHost").GetString());
+
+        var answer = await DecideAsync(_ann, Decision(clientId));
+        Assert.Equal("a b&c", answer["state"]);
+        Assert.Equal("https://kanban.example.test", answer["iss"]);
+        var tokens = await Json(await ExchangeAsync(clientId, answer["code"]!));
+
+        var row = await NewContext().McpConnections.SingleAsync();
+        Assert.Equal(_ann.Id, row.UserId);
+        Assert.Equal(SecureTokens.Hash(tokens.GetProperty("access_token").GetString()!), row.AccessTokenHash);
+        Assert.Equal(SecureTokens.Hash(tokens.GetProperty("refresh_token").GetString()!), row.RefreshTokenHash);
+        Assert.Null(row.CodeHash);
+    }
+
+    [Fact]
+    public async Task Refusing_gives_no_code_and_leaves_nothing_behind()
+    {
+        await SetUpAsync();
+        var decision = Decision(await RegisterAsync());
+        decision["approve"] = false;
+
+        var answer = await DecideAsync(_ann, decision);
+
+        Assert.Equal("access_denied", answer["error"]);
+        Assert.False(answer.ContainsKey("code"));
+        Assert.Empty(await NewContext().McpConnections.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("redirectUri", "https://evil.example.test/callback")]
+    [InlineData("redirectUri", "https://assistant.example.test/callback/../other")]
+    [InlineData("redirectUri", null)]
+    [InlineData("clientId", "made-up")]
+    [InlineData("codeChallengeMethod", "plain")]
+    [InlineData("codeChallenge", null)]
+    [InlineData("responseType", "token")]
+    [InlineData("resource", "https://other.example.test/api/mcp")]
+    public async Task A_bad_connect_request_is_refused_before_anything_is_sent_anywhere(string field, string? value)
+    {
+        await SetUpAsync();
+        var decision = Decision(await RegisterAsync());
+        decision[field] = value;
+
+        var response = await As(_ann).PostAsJsonAsync("/api/oauth/authorize", decision);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("CONNECT_REQUEST_INVALID", (await Json(response)).GetProperty("code").GetString());
+        Assert.Empty(await NewContext().McpConnections.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("http://assistant.example.test/callback")]
+    [InlineData("cursor://callback")]
+    [InlineData("https://user@assistant.example.test/")]
+    [InlineData("https://assistant.example.test/#x")]
+    [InlineData("http://localhost.evil.test/")]
+    public async Task Only_https_and_this_computer_can_be_registered(string redirect)
+    {
+        await SetUpAsync();
+
+        var response = await Assistant().PostAsJsonAsync("/api/oauth/register", new { client_name = "X", redirect_uris = new[] { redirect } });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_redirect_uri", (await Json(response)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task A_program_on_your_own_computer_may_use_another_port_but_not_another_path()
+    {
+        await SetUpAsync();
+        var clientId = await RegisterAsync("http://localhost/callback");
+
+        Assert.True((await DecideAsync(_ann, Decision(clientId, "http://localhost:43117/callback"))).ContainsKey("code"));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await As(_ann).PostAsJsonAsync("/api/oauth/authorize", Decision(clientId, "http://localhost:43117/other"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Approving_needs_a_session_and_the_apps_own_header()
+    {
+        await SetUpAsync();
+        var decision = Decision(await RegisterAsync());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Api.CreateClient().PostAsJsonAsync("/api/oauth/authorize", decision)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Assistant().As(_ann.Id).PostAsJsonAsync("/api/oauth/authorize", decision)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_code_works_once_and_only_for_its_client_verifier_and_address()
+    {
+        await SetUpAsync();
+        var clientId = await RegisterAsync();
+        string code = (await DecideAsync(_ann, Decision(clientId)))["code"]!;
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(clientId, code, verifier: new string('x', 43))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(await RegisterAsync(), code)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(clientId, code, redirect: "https://evil.example.test/")).StatusCode);
+
+        // Two at the same moment: one wins.
+        var both = await Task.WhenAll(ExchangeAsync(clientId, code), ExchangeAsync(clientId, code));
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], both.Select(r => r.StatusCode).Order());
+        Assert.Equal("invalid_grant", (await Json(await ExchangeAsync(clientId, code))).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task An_expired_code_is_refused()
+    {
+        await SetUpAsync();
+        var clientId = await RegisterAsync();
+        string code = (await DecideAsync(_ann, Decision(clientId)))["code"]!;
+        await Db.McpConnections.ExecuteUpdateAsync(s => s.SetProperty(c => c.CodeExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(clientId, code)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Refreshing_replaces_both_tokens()
+    {
+        await SetUpAsync();
+        var first = await ConnectAsync(_ann);
+
+        var second = await Json(await RefreshAsync(first.ClientId, first.Refresh));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(first.Access));
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(second.GetProperty("access_token").GetString()));
+        // At once again: refused, but the connection lives (a client refreshing twice at the same moment).
+        Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(first.ClientId, first.Refresh)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(second.GetProperty("access_token").GetString()));
+    }
+
+    [Fact]
+    public async Task A_replaced_refresh_token_used_later_ends_the_connection()
+    {
+        await SetUpAsync();
+        var first = await ConnectAsync(_ann);
+        var second = await Json(await RefreshAsync(first.ClientId, first.Refresh));
+        await Db.McpConnections.ExecuteUpdateAsync(s => s.SetProperty(c => c.RefreshedAt, DateTimeOffset.UtcNow.AddMinutes(-5)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(first.ClientId, first.Refresh)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(second.GetProperty("access_token").GetString()));
+        Assert.Empty(await NewContext().McpConnections.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_refresh_token_needs_its_own_client_and_expires()
+    {
+        await SetUpAsync();
+        var c = await ConnectAsync(_ann);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(await RegisterAsync(), c.Refresh)).StatusCode);
+        await Db.McpConnections.ExecuteUpdateAsync(s => s.SetProperty(x => x.RefreshExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(c.ClientId, c.Refresh)).StatusCode);
+    }
+
+    // ---- What a token is good for ----
+
+    [Fact]
+    public async Task Unknown_and_expired_tokens_and_the_wrong_kind_of_sign_in_are_401()
+    {
+        await SetUpAsync();
+        var c = await ConnectAsync(_ann);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync("made-up"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(c.Refresh));
+        // Signed in to the app itself, without a token.
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(null, client: As(_ann)));
+        await Db.McpConnections.ExecuteUpdateAsync(s => s.SetProperty(x => x.AccessExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(c.Access));
+    }
+
+    [Fact]
+    public async Task The_real_session_cookie_does_not_open_the_endpoint_and_a_token_does_not_open_the_api()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+        // Without test sign-in, so the cookie is really read.
+        var browser = CreateApi().CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        (await browser.PostAsJsonAsync("/api/auth/login", new { email = "ann@example.test", password = TestUsers.Password })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(null, client: browser));
+
+        var other = CreateApi().CreateClient();
+        other.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(token, client: other));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/boards")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_website_is_refused_even_with_a_token()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(token, r => r.Headers.Add("Origin", "https://evil.example.test")));
+    }
+
+    [Fact]
+    public async Task Disabling_the_user_and_a_new_password_end_their_connections()
+    {
+        await SetUpAsync();
+        var ann = (await ConnectAsync(_ann)).Access;
+        var bob = await ConnectAsync(_bob);
+
+        await As(_admin).PostAsync($"/api/users/{_ann.Id}/disable", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(ann));
+
+        (await As(_bob).PostAsJsonAsync("/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = "another long password" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(bob.Access));
+        Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(bob.ClientId, bob.Refresh)).StatusCode);
+    }
+
+    [Fact]
+    public async Task You_see_and_end_only_your_own_connections()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+        var mine = (await Json(await As(_ann).GetAsync("/api/me/mcp"))).GetProperty("connections");
+        var id = Assert.Single(mine.EnumerateArray()).GetProperty("id").GetGuid();
+
+        Assert.Empty((await Json(await As(_bob).GetAsync("/api/me/mcp"))).GetProperty("connections").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await As(_bob).DeleteAsync($"/api/me/mcp/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(token));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_ann).DeleteAsync($"/api/me/mcp/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(token));
+    }
+
+    // ---- Tools ----
+
+    private static readonly string[] Reads = ["get_board", "get_ticket", "list_boards", "list_tickets", "my_tasks", "search_tickets"];
+    private static readonly string[] Writes = ["add_comment", "assign_ticket", "create_ticket", "move_ticket", "unassign_ticket", "update_ticket"];
+
+    [Fact]
+    public async Task A_read_only_connection_neither_lists_nor_runs_a_tool_that_changes_something()
+    {
+        await SetUpAsync();
+        await TicketAsync(_soc, "Launch");
+        await using var reader = await OpenAsync((await ConnectAsync(_ann, canWrite: false)).Access);
+        await using var writer = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        Assert.Equal(Reads, (await reader.ListToolsAsync()).Select(t => t.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(Reads.Concat(Writes).Order(StringComparer.Ordinal), (await writer.ListToolsAsync()).Select(t => t.Name).Order(StringComparer.Ordinal));
+
+        foreach (var (tool, args) in new (string, object)[]
+                 {
+                     ("create_ticket", new { board = "SOC", title = "No" }), ("update_ticket", new { ticket = "SOC-001", title = "No" }),
+                     ("move_ticket", new { ticket = "SOC-001", column = "Done" }), ("assign_ticket", new { ticket = "SOC-001", person = "me" }),
+                     ("unassign_ticket", new { ticket = "SOC-001", person = "me" }), ("add_comment", new { ticket = "SOC-001", text = "No" }),
+                 })
+            Assert.Contains("can only read", await ErrorAsync(reader, tool, args));
+        var ticket = await NewContext().Tickets.SingleAsync();
+        Assert.Equal("Launch", ticket.Title);
+        Assert.Empty(await NewContext().Comments.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_board_you_are_not_on_does_not_exist_for_any_tool()
+    {
+        await SetUpAsync();
+        await TicketAsync(_web, "Secret relaunch");
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        Assert.Equal("SOC", Assert.Single((await OkAsync(client, "list_boards")).EnumerateArray()).GetProperty("prefix").GetString());
+        Assert.Empty((await OkAsync(client, "search_tickets", new { query = "Secret" })).EnumerateArray());
+        foreach (var (tool, args) in new (string, object)[]
+                 {
+                     ("get_board", new { board = "WEB" }), ("list_tickets", new { board = "Website" }), ("create_ticket", new { board = "WEB", title = "x" }),
+                     ("get_ticket", new { ticket = "WEB-001" }), ("update_ticket", new { ticket = "WEB-001", title = "x" }), ("move_ticket", new { ticket = "WEB-001", column = "Done" }),
+                     ("assign_ticket", new { ticket = "WEB-001", person = "me" }), ("unassign_ticket", new { ticket = "WEB-001", person = "me" }), ("add_comment", new { ticket = "WEB-001", text = "x" }),
+                 })
+            Assert.Contains("not found", await ErrorAsync(client, tool, args));
+        Assert.Equal(await ErrorAsync(client, "get_ticket", new { ticket = "WEB-001" }), await ErrorAsync(client, "get_ticket", new { ticket = "NOPE-001" }));
+        Assert.Equal("Secret relaunch", (await NewContext().Tickets.SingleAsync()).Title);
+    }
+
+    [Fact]
+    public async Task Working_with_a_ticket_leaves_the_same_traces_as_in_the_app()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        var created = await OkAsync(client, "create_ticket", new
+        {
+            board = "social", title = "Newsletter", description = "First <b>draft</b>\u0000".Replace("\u0000", "<script>alert(1)</script>"), dueDate = "2026-12-31", priority = "high",
+        });
+        var row = created.GetProperty("ticket");
+        Assert.Equal("SOC-001", row.GetProperty("ticket").GetString());
+        Assert.Equal("To Do", row.GetProperty("column").GetString());
+        Assert.Equal("https://kanban.example.test/b/SOC/SOC-001", row.GetProperty("url").GetString());
+        Assert.DoesNotContain("script", created.GetProperty("descriptionHtml").GetString());
+
+        await OkAsync(client, "assign_ticket", new { ticket = "soc-1", person = "bob" });
+        await OkAsync(client, "assign_ticket", new { ticket = "SOC-001", person = "me" });
+        await OkAsync(client, "add_comment", new { ticket = "SOC-001", text = "Is 3 < 5?\nYes & no" });
+        await OkAsync(client, "update_ticket", new { ticket = "SOC-001", title = "Winter newsletter" });
+        await OkAsync(client, "unassign_ticket", new { ticket = "SOC-001", person = "Bob" });
+        Assert.Equal("SOC-001", Assert.Single((await OkAsync(client, "my_tasks")).GetProperty("tickets").EnumerateArray()).GetProperty("ticket").GetString());
+        Assert.Empty((await OkAsync(client, "list_tickets", new { board = "SOC", dueBefore = "2026-12-30" })).GetProperty("tickets").EnumerateArray());
+        await OkAsync(client, "move_ticket", new { ticket = "SOC-001", column = "done" });
+
+        var final = await OkAsync(client, "get_ticket", new { ticket = "SOC-001" });
+        Assert.True(final.GetProperty("isDone").GetBoolean());
+        Assert.Contains("draft", final.GetProperty("descriptionHtml").GetString()); // an edit of the title kept the rest
+        Assert.Equal("2026-12-31", final.GetProperty("ticket").GetProperty("dueDate").GetString());
+        Assert.Equal("High", final.GetProperty("ticket").GetProperty("priority").GetString());
+        Assert.Contains("3 &lt; 5?<br>Yes &amp; no", Assert.Single(final.GetProperty("comments").EnumerateArray()).GetProperty("html").GetString());
+
+        var activity = await NewContext().TicketActivity.Where(a => a.ActorId == _ann.Id).Select(a => a.Type).ToListAsync();
+        foreach (var type in new[] { TicketActivityType.Created, TicketActivityType.AssigneeAdded, TicketActivityType.AssigneeRemoved,
+                     TicketActivityType.CommentAdded, TicketActivityType.TitleChanged, TicketActivityType.StatusChanged })
+            Assert.Contains(type, activity);
+        Assert.NotEmpty(await NewContext().InboxItems.Where(i => i.RecipientId == _bob.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Empty_text_clears_a_field_and_a_missing_one_is_left_alone()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        await OkAsync(client, "create_ticket", new { board = "SOC", title = "A", description = "Text", dueDate = "2026-12-31", priority = "Low" });
+
+        await OkAsync(client, "update_ticket", new { ticket = "SOC-001", dueDate = "" });
+
+        var ticket = await NewContext().Tickets.SingleAsync();
+        Assert.Null(ticket.DueDate);
+        Assert.Equal(TicketPriority.Low, ticket.Priority);
+        Assert.NotNull(ticket.Description);
+    }
+
+    [Fact]
+    public async Task Mistakes_come_back_as_text_the_assistant_can_use()
+    {
+        await SetUpAsync();
+        await TicketAsync(_soc, "Launch");
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        Assert.Contains("In Progress", await ErrorAsync(client, "move_ticket", new { ticket = "SOC-001", column = "Doing" }));
+        Assert.Contains("bob", await ErrorAsync(client, "assign_ticket", new { ticket = "SOC-001", person = "Zoe" }));
+        Assert.Contains("dueDate", await ErrorAsync(client, "update_ticket", new { ticket = "SOC-001", dueDate = "31/12/2026" }));
+        Assert.Contains("Urgent", await ErrorAsync(client, "update_ticket", new { ticket = "SOC-001", priority = "5" }));
+        Assert.Contains("title", await ErrorAsync(client, "create_ticket", new { board = "SOC", title = "" }));
+        Assert.Contains("arguments", await ErrorAsync(client, "get_ticket"));
+        Assert.Empty(await NewContext().Tickets.Where(t => t.Number > 1).ToListAsync());
+    }
+
+    [Fact]
+    public async Task The_owner_sees_changes_and_errors_but_not_successful_reads()
+    {
+        await SetUpAsync();
+        var c = await ConnectAsync(_ann);
+        await using var client = await OpenAsync(c.Access);
+        await OkAsync(client, "list_boards");
+        await OkAsync(client, "create_ticket", new { board = "SOC", title = "Private words" });
+        await ErrorAsync(client, "get_ticket", new { ticket = "WEB-001" });
+
+        var body = await (await As(_ann).GetAsync("/api/me/mcp")).Content.ReadAsStringAsync();
+        var connection = Assert.Single(JsonDocument.Parse(body).RootElement.GetProperty("connections").EnumerateArray());
+
+        Assert.NotEqual(JsonValueKind.Null, connection.GetProperty("lastUsedAt").ValueKind);
+        var calls = connection.GetProperty("calls").EnumerateArray().Select(x => (x.GetProperty("tool").GetString(), x.GetProperty("target").GetString(), Failed: x.GetProperty("error").GetString() is not null));
+        Assert.Equal([("get_ticket", "WEB-001", true), ("create_ticket", "SOC", false)], calls);
+        Assert.DoesNotContain("Private words", body);
+        Assert.DoesNotContain(c.Access, body);
+    }
+}

@@ -39,6 +39,8 @@ public interface IAppDbContext
     DbSet<RecurringTaskLabel> RecurringTaskLabels { get; }
     DbSet<RecurringOccurrence> RecurringOccurrences { get; }
     DbSet<SentReminder> SentReminders { get; }
+    DbSet<McpConnection> McpConnections { get; }
+    DbSet<McpCall> McpCalls { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;

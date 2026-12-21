@@ -132,6 +132,21 @@ public class AuthorizationContractTests
         ["GET /api/workspace"] = Anonymous,
         // Mail clients load the logo from emails without a session. Only png/jpeg/webp, nosniff.
         ["GET /api/workspace/logo"] = Anonymous,
+        ["PUT /api/settings/mcp"] = Requires(Permission.WorkspaceManageSettings),
+        // AI assistants (#156). Only a bearer token of an approved connection, never the session cookie.
+        ["POST /api/mcp/"] = $"Schemes:{MarketingKanban.Api.Mcp.McpTokenHandler.SchemeName}",
+        // Where to sign in: public by nature.
+        ["GET /.well-known/oauth-protected-resource/api/mcp"] = Anonymous,
+        ["GET /.well-known/oauth-authorization-server"] = Anonymous,
+        // An assistant introduces itself; stores and reveals nothing. Rate-limited per IP.
+        ["POST /api/oauth/register"] = Anonymous,
+        // Proof is the one-minute code with its PKCE verifier, or the refresh token. Rate-limited per IP.
+        ["POST /api/oauth/token"] = Anonymous,
+        // The consent page: the signed-in user connects their own account.
+        ["GET /api/oauth/authorize"] = EndpointInventory.Authenticated,
+        ["POST /api/oauth/authorize"] = EndpointInventory.Authenticated,
+        ["GET /api/me/mcp"] = EndpointInventory.Authenticated,
+        ["DELETE /api/me/mcp/{id:guid}"] = EndpointInventory.Authenticated,
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,
     };
