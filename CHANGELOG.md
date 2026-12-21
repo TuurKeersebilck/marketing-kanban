@@ -7,6 +7,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ### Added
 - **Add to calendar** next to a ticket's due date: opens Google Calendar or Outlook with an all-day event filled in, or downloads an `.ics` file for Apple Calendar and other apps. A one-time copy: a due date changed later doesn't move the event. Nothing to set up on the server (#155)
 
+### Fixed
+- A card you just archived, moved or deleted no longer comes back for a moment when the board was reloading at the same time (#147)
+
 ## 0.8.0 (2026-12-14)
 
 ### Changed
