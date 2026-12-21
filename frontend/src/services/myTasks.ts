@@ -22,3 +22,6 @@ export const myTasksService = {
     return (await api.get<MyTasks>("/me/tasks")).data;
   },
 };
+
+/** My tasks for TanStack Query (#166): the page, Home's count and the router's early request share it. */
+export const myTasksQuery = { queryKey: ["me", "tasks"] as const, queryFn: () => myTasksService.get() };

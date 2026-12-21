@@ -6,12 +6,13 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ### Changed
 - **Settings** are split into **Your account** (Profile, Notifications, AI assistants) and **Workspace** (General, Users, Notifications, AI assistants), in a menu on the left, or a dropdown on a phone. Your own notification choices and the defaults for everyone are on separate pages now; the test email moved to Workspace → Notifications. Old links keep working (#164)
+- Pages and their content fade in and rise a few pixels (180 ms) instead of popping in: Home, My tasks, settings, archived boards, board settings and each Help topic; the board only fades. Only opacity and position, so nothing gets slower; off for people who ask their system for reduced motion (#168)
+- Faster pages: a page's code and data load at the same time as the sign-in check instead of after it, the main pages' code loads in the background, and Home and My tasks show what they showed last time at once while a fresh copy loads. Home no longer loads its data twice on a fresh load. Measured with 70 ms per request: My tasks 522 to 388 ms, clicking to Home 224 to 132 ms, back to a page you just saw about 55 to 75 ms (#166)
 
 ### Added
 - The version this installation runs, at the bottom of the profile menu and on the Help page. Images built in CI add the commit (`0.9.0 · 57db927`), because a rebuild of `main` without a version bump keeps the number (#167)
 - Workspace admins see whose AI assistant is connected, and can disconnect one, under Settings → Workspace → AI assistants. What an assistant did stays visible only to its owner (#164)
 - `scripts/demo-seed.sql` and `scripts/demo-remove.sql`: demo people, boards and tickets for a test installation (#163)
-- Pages and their content fade in and rise a few pixels (180 ms) instead of popping in: Home, My tasks, settings, archived boards, board settings and each Help topic; the board only fades. Only opacity and position, so nothing gets slower; off for people who ask their system for reduced motion (#168)
 
 ## 0.9.0 (2026-12-21)
 

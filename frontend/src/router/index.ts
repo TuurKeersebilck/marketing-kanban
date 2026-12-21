@@ -1,8 +1,11 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
-import { installAuthGuard } from "./guards";
+import { installAuthGuard, loadComponents } from "./guards";
 import { APP_NAME } from "./title";
 import { useAuthStore } from "@/stores/auth";
+import { queryClient } from "@/lib/queryClient";
+import { boardOverviewQuery } from "@/services/boards";
+import { myTasksQuery } from "@/services/myTasks";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -10,6 +13,8 @@ declare module "vue-router" {
     title?: string;
     /** Reachable without signing in. Everything else requires a session. */
     public?: boolean;
+    /** Starts the page's requests as soon as the user is known, before its code has arrived (#166). */
+    prefetch?: () => Promise<unknown>;
   }
 }
 
@@ -42,8 +47,18 @@ export const routes: RouteRecordRaw[] = [
     path: "/",
     component: AppLayout,
     children: [
-      { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
-      { path: "my-tasks", name: "my-tasks", component: () => import("@/views/MyTasksView.vue"), meta: { title: "My tasks" } },
+      {
+        path: "",
+        name: "home",
+        component: () => import("@/views/HomeView.vue"),
+        meta: { title: "Home", prefetch: () => Promise.all([queryClient.prefetchQuery(boardOverviewQuery), queryClient.prefetchQuery(myTasksQuery)]) },
+      },
+      {
+        path: "my-tasks",
+        name: "my-tasks",
+        component: () => import("@/views/MyTasksView.vue"),
+        meta: { title: "My tasks", prefetch: () => queryClient.prefetchQuery(myTasksQuery) },
+      },
       { path: "help/:topic?", name: "help", component: () => import("@/views/HelpView.vue"), meta: { title: "Help" } },
       // Settings (#164): your own pages for everyone, the workspace's for those allowed to change them.
       // /settings itself was the admins' General page: it still opens the first page you can use.
@@ -138,11 +153,31 @@ export const routes: RouteRecordRaw[] = [
 
 export { APP_NAME };
 
+const MAIN_PAGES = ["home", "my-tasks", "board"];
+
+/** A while after the first page is up, then when the browser has nothing to do: never competing with it. */
+function whenIdle(task: () => void) {
+  setTimeout(() => {
+    if ("requestIdleCallback" in window) window.requestIdleCallback(task, { timeout: 4000 });
+    else task();
+  }, 2000);
+}
+
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(), routes });
   installAuthGuard(router);
   router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
+  });
+  // After the first page someone signed in sees (also right after signing in), once the browser has
+  // nothing to do: the code of the pages people go to most, so the first click on them doesn't wait (#166).
+  let mainPagesLoading = false;
+  router.afterEach((to) => {
+    if (mainPagesLoading || to.meta.public || !useAuthStore().isSignedIn) return;
+    mainPagesLoading = true;
+    whenIdle(() => {
+      for (const record of router.getRoutes()) if (MAIN_PAGES.includes(String(record.name))) loadComponents([record]);
+    });
   });
   return router;
 }

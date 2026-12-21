@@ -1,4 +1,4 @@
-import type { Router } from "vue-router";
+import type { RouteRecordNormalized, Router } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { setUnauthorizedHandler } from "@/services/api";
 
@@ -27,14 +27,33 @@ export function loginUrl(returnTo?: string): string {
   return returnTo && returnTo !== "/" ? `/login?redirect=${encodeURIComponent(returnTo)}` : "/login";
 }
 
+/**
+ * Starts loading the code of lazily loaded pages without waiting for it (#166). The router loads it again
+ * itself after the guards; the browser hands both the same module. Components that are already there are
+ * objects; a loader is a plain function (the same test the router uses).
+ */
+export function loadComponents(records: Pick<RouteRecordNormalized, "components">[]) {
+  for (const record of records)
+    for (const component of Object.values(record.components ?? {}))
+      if (typeof component === "function" && !("displayName" in component) && !("props" in component) && !("__vccOpts" in component))
+        void (component as () => Promise<unknown>)().catch(() => {}); // a failed load shows when the router tries
+}
+
 /** Sends signed-out users to /login (remembering where they were going), and signed-in users away from it. */
 export function installAuthGuard(router: Router) {
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
     const auth = useAuthStore();
+    // The page's code needs no session: it loads while we ask who is signed in, not after (#166).
+    loadComponents(to.matched);
     if (!auth.checked) await auth.fetchMe();
 
     if (to.meta.public) return to.name === "login" && auth.isSignedIn ? safeRedirect(to.query.redirect) : true;
-    if (auth.isSignedIn) return true;
+    if (auth.isSignedIn) {
+      // Its data too, alongside its code. The page joins these requests; it shows its own errors. Not for
+      // a change of only the query or hash: the page is already there and loaded.
+      if (to.name !== from.name) void to.meta.prefetch?.().catch(() => {});
+      return true;
+    }
     return { name: "login", query: to.fullPath === "/" ? {} : { redirect: to.fullPath } };
   });
 

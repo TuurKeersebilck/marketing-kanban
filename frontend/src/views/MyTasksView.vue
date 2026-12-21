@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useEventListener, useIntervalFn } from "@vueuse/core";
+import { computed, ref } from "vue";
+import { useIntervalFn } from "@vueuse/core";
+import { useQuery } from "@tanstack/vue-query";
+import { queryClient } from "@/lib/queryClient";
 import { CalendarDays, CircleCheck, Loader2 } from "@lucide/vue";
 import BoardMark from "@/components/common/BoardMark.vue";
 import StatusGlyph from "@/components/common/StatusGlyph.vue";
@@ -12,7 +14,7 @@ import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
 import { formatDueDate, todayIn } from "@/lib/dueDates";
 import { groupTasks } from "@/lib/myTasks";
-import { myTasksService, type MyTasksBoard } from "@/services/myTasks";
+import { myTasksQuery, type MyTasks, type MyTasksBoard } from "@/services/myTasks";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { useAuthStore } from "@/stores/auth";
 
@@ -23,34 +25,23 @@ import { useAuthStore } from "@/stores/auth";
 const auth = useAuthStore();
 const toast = useAppToast();
 
-const boards = ref(new Map<string, MyTasksBoard>());
-const tickets = ref<Ticket[]>([]);
-const loading = ref(true);
-const failed = ref<string | null>(null);
-const loaded = ref(false);
+const busy = ref(new Set<string>());
 
-let latest = 0;
-async function load() {
-  const mine = ++latest;
-  loading.value = true;
-  try {
-    const result = await myTasksService.get();
-    if (mine !== latest) return;
-    boards.value = new Map(result.boards.map((b) => [b.id, b]));
-    tickets.value = result.tickets;
-    failed.value = null;
-    loaded.value = true;
-  } catch (err) {
-    if (mine === latest) failed.value = toApiError(err).message;
-  } finally {
-    if (mine === latest) loading.value = false;
-  }
+// TanStack Query (#166): what My tasks showed last time shows at once while a fresh copy loads; the router may
+// already have started the request. Coming back to the tab refreshes it, but not while a status is being saved.
+const query = useQuery({ ...myTasksQuery, refetchOnWindowFocus: () => busy.value.size === 0 }, queryClient);
+const boards = computed(() => new Map<string, MyTasksBoard>((query.data.value?.boards ?? []).map((b) => [b.id, b])));
+const tickets = computed<Ticket[]>(() => query.data.value?.tickets ?? []);
+// Also while Try again runs: a query without data goes back to pending when it fetches again.
+const loading = computed(() => query.isPending.value);
+const loaded = computed(() => query.data.value !== undefined);
+const failed = computed(() => (query.error.value ? toApiError(query.error.value).message : null));
+const load = () => void query.refetch();
+
+/** This page's own change, kept in the shared copy: also what Home's count and the next visit show. */
+function setTickets(change: (list: Ticket[]) => Ticket[]) {
+  queryClient.setQueryData<MyTasks>(myTasksQuery.queryKey, (old) => (old ? { ...old, tickets: change(old.tickets) } : old));
 }
-onMounted(load);
-// Coming back to the tab: others may have assigned, moved or finished tickets meanwhile.
-useEventListener(document, "visibilitychange", () => {
-  if (document.visibilityState === "visible" && loaded.value && !busy.value.size) void load();
-});
 
 const today = ref(todayIn(auth.user?.workspaceTimeZone));
 useIntervalFn(() => {
@@ -60,7 +51,6 @@ useIntervalFn(() => {
 
 const groups = computed(() => groupTasks(tickets.value, today.value));
 
-const busy = ref(new Set<string>());
 const boardOf = (t: Ticket) => boards.value.get(t.boardId);
 const columnOf = (t: Ticket) => boardOf(t)?.columns.find((c) => c.id === t.columnId);
 
@@ -70,18 +60,22 @@ async function onStatus(ticket: Ticket, value: unknown) {
   if (columnId === ticket.columnId || busy.value.has(ticket.id)) return;
   busy.value = new Set(busy.value).add(ticket.id);
   try {
+    // A refresh still running started before this move: its answer mustn't put the old status back.
+    await queryClient.cancelQueries({ queryKey: myTasksQuery.queryKey });
     const moved = await ticketService.move(ticket.boardId, ticket.id, columnId, null, null);
     const category = boardOf(moved)?.columns.find((c) => c.id === moved.columnId)?.category;
     if (category === "Done" || moved.isArchived) {
-      tickets.value = tickets.value.filter((t) => t.id !== moved.id);
+      setTickets((list) => list.filter((t) => t.id !== moved.id));
       toast.success(`${moved.key} is done`);
     } else {
-      tickets.value = tickets.value.map((t) => (t.id === moved.id ? moved : t));
+      setTickets((list) => list.map((t) => (t.id === moved.id ? moved : t)));
     }
   } catch (err) {
     const error = toApiError(err);
     toast.error(error.message);
-    if (error.status === 404 || error.status === 409) void load(); // gone, archived or changed meanwhile
+    // Gone, archived or changed meanwhile; or it failed after a refresh was cancelled for it (above): either
+    // way a fresh copy, so nothing stays out of date.
+    load();
   } finally {
     const next = new Set(busy.value);
     next.delete(ticket.id);
@@ -103,7 +97,7 @@ const overdueCount = computed(() => groups.value.find((g) => g.id === "overdue")
 <template>
   <div class="page-container gap-8" data-testid="my-tasks">
     <LoadingState v-if="loading && !loaded" :rows="5" />
-    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load" />
+    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load()" />
     <EmptyState
       v-else-if="!tickets.length"
       :icon="CircleCheck"
