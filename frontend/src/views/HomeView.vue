@@ -11,8 +11,9 @@ import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { Button } from "@/components/ui/button";
 import { toApiError } from "@/lib/apiError";
+import { lastLoaded, PAGE_KEYS } from "@/lib/pageData";
 import { boardService, type BoardOverview } from "@/services/boards";
-import { myTasksService } from "@/services/myTasks";
+import { myTasksService, type MyTasks } from "@/services/myTasks";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -21,7 +22,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
  * the board with the matching filter, so they agree with what the board then shows.
  */
 const auth = useAuthStore();
-const { boards: sidebarBoards } = storeToRefs(useWorkspaceStore());
+const { boards: sidebarBoards, boardsLoaded: sidebarLoaded } = storeToRefs(useWorkspaceStore());
 const boards = ref<BoardOverview[]>([]);
 const loading = ref(true);
 const loaded = ref(false);
@@ -33,6 +34,14 @@ const assignedToYou = ref<number | null>(null);
 const now = ref(new Date());
 const canCreate = computed(() => auth.can("BoardCreate"));
 
+// Back on Home: what it showed last time at once, while a fresh copy loads (#166).
+const previous = lastLoaded<BoardOverview[]>(PAGE_KEYS.overview);
+if (previous) {
+  boards.value = previous;
+  assignedToYou.value = lastLoaded<MyTasks>(PAGE_KEYS.myTasks)?.tickets.length ?? null;
+  loaded.value = true;
+}
+
 let latest = 0;
 async function load() {
   const mine = ++latest;
@@ -40,7 +49,7 @@ async function load() {
   now.value = new Date();
   try {
     // My tasks only feeds one number: if it fails, the boards' own count stands in (see `assigned`).
-    const [result, tasks] = await Promise.all([boardService.overview(), myTasksService.get().catch(() => null)]);
+    const [result, tasks] = await Promise.all([boardService.loadOverview(), myTasksService.load().catch(() => null)]);
     if (mine !== latest) return;
     boards.value = result;
     assignedToYou.value = tasks ? tasks.tickets.length : null;
@@ -55,7 +64,12 @@ async function load() {
 
 onMounted(load);
 // A board created, renamed, archived or restored elsewhere in the app (the sidebar list follows those).
-watch(sidebarBoards, () => loaded.value && void load());
+// Not the sidebar's own first load: Home has just asked for the same (#166).
+let sidebarWasLoaded = sidebarLoaded.value;
+watch(sidebarBoards, () => {
+  if (sidebarWasLoaded && loaded.value) void load();
+  sidebarWasLoaded = sidebarLoaded.value;
+});
 // Coming back to the tab: others may have moved tickets meanwhile.
 useEventListener(document, "visibilitychange", () => {
   if (document.visibilityState === "visible" && loaded.value) void load();

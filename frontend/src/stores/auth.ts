@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { useWorkspaceStore } from "./workspace";
 import { restartLive } from "@/services/live";
+import { forgetPageData } from "@/lib/pageData";
 import { authService, type Me, type WorkspacePermission } from "@/services/auth";
 
 /** Who is signed in. `checked` is false until the first /auth/me answer, so guards can wait for it. */
@@ -16,6 +17,7 @@ export const useAuthStore = defineStore("auth", () => {
   watch(() => user.value?.id, (id, previous) => {
     if (id === previous) return;
     useWorkspaceStore().resetBoards();
+    forgetPageData();
     if (previous) void restartLive(); // the hub connection is still the previous user's
   });
 

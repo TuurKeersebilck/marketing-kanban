@@ -1,16 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetPageData, loadPageData } from "@/lib/pageData";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import HomeView from "@/views/HomeView.vue";
 import { boardService, type BoardOverview } from "@/services/boards";
 import { useAuthStore } from "@/stores/auth";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { myTasksService } from "@/services/myTasks";
 
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
-  boardService: { overview: vi.fn(), list: vi.fn() },
+  boardService: (() => {
+    const service = { overview: vi.fn(), list: vi.fn(), loadOverview: () => loadPageData("boards/overview", () => service.overview()) };
+    return service;
+  })(),
 }));
-vi.mock("@/services/myTasks", () => ({ myTasksService: { get: vi.fn() } }));
+// load() goes through the real shared store (#166), on top of the mocked request.
+vi.mock("@/services/myTasks", async () => {
+  const { loadPageData } = await import("@/lib/pageData");
+  const service = { get: vi.fn(), load: () => loadPageData("me/tasks", () => service.get()) };
+  return { myTasksService: service };
+});
 
 const href = (to: string | { path: string; query: Record<string, string> }) =>
   typeof to === "string" ? to : `${to.path}?${Object.entries(to.query).map(([k, v]) => `${k}=${v}`).join("&")}`;
@@ -25,6 +35,7 @@ const board = (over: Partial<BoardOverview>): BoardOverview => ({
 describe("HomeView", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    forgetPageData();
     setActivePinia(createPinia());
     useAuthStore().user = { id: "ann", displayName: "Ann", workspacePermissions: [] } as never;
     // My tasks failing: the tile falls back to the boards' own count (most tests are about the boards).
@@ -121,6 +132,37 @@ describe("HomeView", () => {
 
     expect(wrapper.get("[data-testid=home-empty]").text()).toContain("Ask a workspace admin");
     expect(wrapper.find("[data-testid=home-create-board]").exists()).toBe(false);
+  });
+
+  it("coming back shows the last copy at once and swaps in the fresh one when it arrives (#166)", async () => {
+    vi.mocked(boardService.overview).mockResolvedValue([board({ open: 2 })]);
+    mountView().unmount();
+    await flushPromises();
+
+    let fresh!: (b: BoardOverview[]) => void;
+    vi.mocked(boardService.overview).mockReturnValue(new Promise((r) => (fresh = r)));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find("[data-testid=home-board-SOC]").exists()).toBe(true);
+    expect(wrapper.get("[data-testid=home-board-counts]").text()).toContain("2 open");
+
+    fresh([board({ open: 7 })]);
+    await flushPromises();
+    expect(wrapper.get("[data-testid=home-board-counts]").text()).toContain("7 open");
+  });
+
+  it("the sidebar's first board list doesn't load Home a second time; a board changed later does (#166)", async () => {
+    vi.mocked(boardService.overview).mockResolvedValue([board({})]);
+    vi.mocked(boardService.list).mockResolvedValue([{ id: "b1", name: "Social Media", prefix: "SOC", isArchived: false }]);
+    mountView();
+    await flushPromises();
+    await useWorkspaceStore().loadBoards();
+    await flushPromises();
+    expect(boardService.overview).toHaveBeenCalledOnce();
+
+    useWorkspaceStore().upsertBoard({ id: "b2", name: "Website", prefix: "WEB", isArchived: false });
+    await flushPromises();
+    expect(boardService.overview).toHaveBeenCalledTimes(2);
   });
 
   it("shows the error with a retry", async () => {

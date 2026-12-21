@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { CalendarDays, CircleCheck, Loader2 } from "@lucide/vue";
 import BoardMark from "@/components/common/BoardMark.vue";
@@ -12,7 +12,8 @@ import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
 import { formatDueDate, todayIn } from "@/lib/dueDates";
 import { groupTasks } from "@/lib/myTasks";
-import { myTasksService, type MyTasksBoard } from "@/services/myTasks";
+import { keepPageData, lastLoaded, PAGE_KEYS } from "@/lib/pageData";
+import { myTasksService, type MyTasks, type MyTasksBoard } from "@/services/myTasks";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { useAuthStore } from "@/stores/auth";
 
@@ -29,12 +30,22 @@ const loading = ref(true);
 const failed = ref<string | null>(null);
 const loaded = ref(false);
 
+// Back on My tasks: what it showed last time at once, while a fresh copy loads (#166).
+const previous = lastLoaded<MyTasks>(PAGE_KEYS.myTasks);
+if (previous) {
+  boards.value = new Map(previous.boards.map((b) => [b.id, b]));
+  tickets.value = previous.tickets;
+  loaded.value = true;
+}
+// A status changed here is what shows next time too, not the copy from before it.
+watch(tickets, (list) => loaded.value && keepPageData(PAGE_KEYS.myTasks, { boards: [...boards.value.values()], tickets: list }));
+
 let latest = 0;
 async function load() {
   const mine = ++latest;
   loading.value = true;
   try {
-    const result = await myTasksService.get();
+    const result = await myTasksService.load();
     if (mine !== latest) return;
     boards.value = new Map(result.boards.map((b) => [b.id, b]));
     tickets.value = result.tickets;

@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { loadPageData, PAGE_KEYS } from "@/lib/pageData";
 import type { BoardRole } from "./users";
 
 export type ColumnCategory = "Backlog" | "Unstarted" | "Started" | "Done";
@@ -109,6 +110,10 @@ export const boardService = {
   },
   async overview(): Promise<BoardOverview[]> {
     return (await api.get<BoardOverview[]>("/boards/overview")).data;
+  },
+  /** The same, shared with a request already running for it (the router may have started one, #166). */
+  loadOverview(): Promise<BoardOverview[]> {
+    return loadPageData(PAGE_KEYS.overview, () => boardService.overview());
   },
   async get(id: string): Promise<Board> {
     return (await api.get<Board>(`/boards/${id}`)).data;

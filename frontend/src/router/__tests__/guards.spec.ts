@@ -7,8 +7,13 @@ import { authService } from "@/services/auth";
 import { api, resetUnauthorizedHandler } from "@/services/api";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import { useAuthStore } from "@/stores/auth";
+import { boardService } from "@/services/boards";
+import { myTasksService } from "@/services/myTasks";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
+// The early data requests of Home and My tasks (#166).
+vi.mock("@/services/boards", async (orig) => ({ ...(await orig<typeof import("@/services/boards")>()), boardService: { loadOverview: vi.fn() } }));
+vi.mock("@/services/myTasks", () => ({ myTasksService: { load: vi.fn() } }));
 
 const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
 
@@ -23,6 +28,31 @@ describe("auth guard", () => {
     setActivePinia(createPinia());
     vi.resetAllMocks();
     resetUnauthorizedHandler();
+    vi.mocked(boardService.loadOverview).mockResolvedValue([]);
+    vi.mocked(myTasksService.load).mockResolvedValue({ boards: [], tickets: [] });
+  });
+
+  it("starts Home's data as soon as the user is known, and nothing for someone signed out (#166)", async () => {
+    vi.mocked(authService.me).mockRejectedValueOnce(new Error("401"));
+    const signedOut = makeRouter();
+    await signedOut.push("/");
+    expect(boardService.loadOverview).not.toHaveBeenCalled();
+    expect(myTasksService.load).not.toHaveBeenCalled();
+
+    setActivePinia(createPinia());
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+    await router.push("/");
+    expect(boardService.loadOverview).toHaveBeenCalledOnce();
+    expect(myTasksService.load).toHaveBeenCalledOnce();
+  });
+
+  it("a failing early request doesn't stop the navigation: the page shows the error itself (#166)", async () => {
+    vi.mocked(authService.me).mockResolvedValue(me);
+    vi.mocked(myTasksService.load).mockRejectedValue(new Error("down"));
+    const router = makeRouter();
+    await router.push("/my-tasks");
+    expect(router.currentRoute.value.path).toBe("/my-tasks");
   });
 
   it("sends a signed-out user to login and remembers the page", async () => {

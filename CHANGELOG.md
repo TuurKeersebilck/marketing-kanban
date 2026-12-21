@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Changed
+- Faster pages: a page's code and data load at the same time as the sign-in check instead of after it, the main pages' code loads in the background, and Home and My tasks show what they showed last time at once while a fresh copy loads. Home no longer loads its data twice on a fresh load. Measured with 70 ms per request: My tasks 522 to 388 ms, clicking to Home 224 to 132 ms, back to a page you just saw about 55 to 75 ms (#166)
+
 ## 0.9.0 (2026-12-21)
 
 ### Added

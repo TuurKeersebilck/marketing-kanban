@@ -1,8 +1,10 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
-import { installAuthGuard } from "./guards";
+import { installAuthGuard, loadComponents } from "./guards";
 import { APP_NAME } from "./title";
 import { useAuthStore } from "@/stores/auth";
+import { boardService } from "@/services/boards";
+import { myTasksService } from "@/services/myTasks";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -10,6 +12,8 @@ declare module "vue-router" {
     title?: string;
     /** Reachable without signing in. Everything else requires a session. */
     public?: boolean;
+    /** Starts the page's requests as soon as the user is known, before its code has arrived (#166). */
+    prefetch?: () => Promise<unknown>;
   }
 }
 
@@ -39,8 +43,18 @@ export const routes: RouteRecordRaw[] = [
     path: "/",
     component: AppLayout,
     children: [
-      { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
-      { path: "my-tasks", name: "my-tasks", component: () => import("@/views/MyTasksView.vue"), meta: { title: "My tasks" } },
+      {
+        path: "",
+        name: "home",
+        component: () => import("@/views/HomeView.vue"),
+        meta: { title: "Home", prefetch: () => Promise.all([boardService.loadOverview(), myTasksService.load()]) },
+      },
+      {
+        path: "my-tasks",
+        name: "my-tasks",
+        component: () => import("@/views/MyTasksView.vue"),
+        meta: { title: "My tasks", prefetch: () => myTasksService.load() },
+      },
       { path: "help/:topic?", name: "help", component: () => import("@/views/HelpView.vue"), meta: { title: "Help" } },
       {
         path: "settings",
@@ -105,11 +119,29 @@ export const routes: RouteRecordRaw[] = [
 
 export { APP_NAME };
 
+const MAIN_PAGES = ["home", "my-tasks", "board"];
+
+/** A while after the first page is up, then when the browser has nothing to do: never competing with it. */
+function whenIdle(task: () => void) {
+  setTimeout(() => {
+    if ("requestIdleCallback" in window) window.requestIdleCallback(task, { timeout: 4000 });
+    else task();
+  }, 2000);
+}
+
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(), routes });
   installAuthGuard(router);
   router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
   });
+  // Once the first page is up and the browser has nothing to do: the code of the pages people go to most,
+  // so the first click on them doesn't wait for it (#166).
+  void router.isReady().then(() =>
+    whenIdle(() => {
+      if (!useAuthStore().isSignedIn) return;
+      for (const record of router.getRoutes()) if (MAIN_PAGES.includes(String(record.name))) loadComponents([record]);
+    }),
+  );
   return router;
 }

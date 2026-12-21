@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetPageData } from "@/lib/pageData";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import MyTasksView from "@/views/MyTasksView.vue";
@@ -6,7 +7,12 @@ import { myTasksService } from "@/services/myTasks";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { useAuthStore } from "@/stores/auth";
 
-vi.mock("@/services/myTasks", () => ({ myTasksService: { get: vi.fn() } }));
+// load() goes through the real shared store (#166), on top of the mocked request.
+vi.mock("@/services/myTasks", async () => {
+  const { loadPageData } = await import("@/lib/pageData");
+  const service = { get: vi.fn(), load: () => loadPageData("me/tasks", () => service.get()) };
+  return { myTasksService: service };
+});
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: { move: vi.fn() },
@@ -29,6 +35,7 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
 describe("MyTasksView", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    forgetPageData();
     setActivePinia(createPinia());
     // Friday 11 December 2026 in Brussels.
     vi.useFakeTimers({ now: new Date("2026-12-11T09:00:00Z"), toFake: ["Date"] });
@@ -78,6 +85,14 @@ describe("MyTasksView", () => {
     await flushPromises();
     expect(wrapper.find("[data-testid=task-SOC-002]").exists()).toBe(false);
     expect(success).toHaveBeenCalledWith("SOC-002 is done");
+
+    // Coming back shows that, not the copy from before the change, while a fresh one loads (#166).
+    wrapper.unmount();
+    vi.mocked(myTasksService.get).mockReturnValue(new Promise(() => {}));
+    const again = mountView();
+    await flushPromises();
+    expect(again.find("[data-testid=task-SOC-001]").exists()).toBe(true);
+    expect(again.find("[data-testid=task-SOC-002]").exists()).toBe(false);
     vi.useRealTimers();
   });
 

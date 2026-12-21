@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { loadPageData, PAGE_KEYS } from "@/lib/pageData";
 import type { Column } from "./boards";
 import type { Ticket } from "./tickets";
 
@@ -20,5 +21,9 @@ export interface MyTasks {
 export const myTasksService = {
   async get(): Promise<MyTasks> {
     return (await api.get<MyTasks>("/me/tasks")).data;
+  },
+  /** The same, shared with a request already running for it (the router may have started one, #166). */
+  load(): Promise<MyTasks> {
+    return loadPageData(PAGE_KEYS.myTasks, () => myTasksService.get());
   },
 };
