@@ -7,11 +7,11 @@ import HelpLink from "../HelpLink.vue";
   <p>You can connect an AI assistant, such as Claude, to your account and ask it things like "what is due this week?" or "make a ticket for the newsletter". It works as you: it sees only your boards and can do only what you can (see <HelpLink to="roles">Roles and permissions</HelpLink>). What it changes shows in the ticket's activity under your name, and others are notified as usual.</p>
 
   <h3>Switching it on</h3>
-  <p>It is off until a Workspace Admin sets <strong>Settings → General → AI assistants</strong> to On. Nothing has to be set up on the server, but the app must be reachable from the internet for assistants that run online. Switching it off stops every connection at once, and switching it on again brings them back.</p>
+  <p>It is off until a Workspace Admin sets <strong>Settings → Workspace → AI assistants</strong> to On. Nothing has to be set up on the server, but the app must be reachable from the internet for assistants that run online. Switching it off stops every connection at once, and switching it on again brings them back.</p>
 
   <h3>Connecting an assistant</h3>
   <ul>
-    <li>Copy the address under <RouterLink to="/settings/account">Settings → Account</RouterLink>, <strong>AI assistants</strong>.</li>
+    <li>Copy the address under <RouterLink to="/settings/assistants">Settings → AI assistants</RouterLink>.</li>
     <li>In Claude, add a <strong>custom connector</strong> and paste the address. On a Team or Enterprise plan an owner of the Claude organisation adds it first, and then everyone connects their own account. In Claude Code: <code>claude mcp add --transport http kanban</code> followed by the address, then <code>/mcp</code> to sign in.</li>
     <li>Your browser opens this app. Check where the access goes, choose <strong>Only read</strong> or <strong>Read and make changes</strong>, and click <strong>Connect</strong>.</li>
   </ul>
@@ -32,5 +32,5 @@ import HelpLink from "../HelpLink.vue";
   </ul>
 
   <h3>When something doesn't work</h3>
-  <p><RouterLink to="/settings/account">Settings → Account</RouterLink> shows when each assistant was last used, its latest changes, and its errors with the reason. <strong>Disconnect</strong> ends its access at once. Changing or resetting your password disconnects all of them, and a connection not used for 60 days ends by itself: connect again.</p>
+  <p><RouterLink to="/settings/assistants">Settings → AI assistants</RouterLink> shows when each assistant was last used, its latest changes, and its errors with the reason. <strong>Disconnect</strong> ends its access at once. Changing or resetting your password disconnects all of them, and a connection not used for 60 days ends by itself: connect again.</p>
 </template>

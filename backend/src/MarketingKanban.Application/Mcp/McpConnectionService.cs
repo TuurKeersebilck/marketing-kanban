@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Auth;
+using MarketingKanban.Application.Authorization;
+using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
@@ -17,8 +19,13 @@ public sealed record McpConnectionDto(
     Guid Id, string ClientName, string RedirectHost, bool CanWrite, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt,
     IReadOnlyList<McpCallDto> Calls);
 
-/// <summary>For Settings → Account. <paramref name="Url"/> is what people paste into their assistant.</summary>
+/// <summary>For Settings → Your account → AI assistants. <paramref name="Url"/> is what people paste into their assistant.</summary>
 public sealed record McpOverviewDto(bool Enabled, string Url, IReadOnlyList<McpConnectionDto> Connections);
+
+/// <summary>For Workspace → AI assistants: whose assistant it is, without what it did (that stays the person's own).</summary>
+public sealed record McpWorkspaceConnectionDto(
+    Guid Id, Guid UserId, string UserName, string? UserEmail, string ClientName, string RedirectHost, bool CanWrite,
+    DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt);
 
 public sealed record McpTokens(string AccessToken, int ExpiresInSeconds, string RefreshToken, bool CanWrite);
 
@@ -30,7 +37,7 @@ public sealed record McpCaller(Guid UserId, Guid ConnectionId, bool CanWrite);
 /// refusal is logged with its reason and never with a code or token. Callers get only "invalid grant".
 /// </summary>
 public sealed class McpConnectionService(
-    IAppDbContext db, ICurrentUser currentUser, TimeProvider time, AppLinks links, ILogger<McpConnectionService> logger)
+    IAppDbContext db, ICurrentUser currentUser, IAccessService access, TimeProvider time, AppLinks links, ILogger<McpConnectionService> logger)
 {
     public const string EndpointPath = "/api/mcp";
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(1);
@@ -180,6 +187,28 @@ public sealed class McpConnectionService(
         if (await db.McpConnections.Where(c => c.Id == connectionId && c.UserId == userId).ExecuteDeleteAsync(ct) == 0)
             throw new NotFoundException("CONNECTION_NOT_FOUND", "This connection no longer exists.");
         logger.LogInformation("MCP: user {UserId} ended connection {ConnectionId}", userId, connectionId);
+    }
+
+    /// <summary>Every working connection in the workspace, for Workspace Admins (#164). Newest first.</summary>
+    public async Task<IReadOnlyList<McpWorkspaceConnectionDto>> AllAsync(CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
+        var now = time.GetUtcNow();
+        return await db.McpConnections.AsNoTracking()
+            .Where(c => c.RefreshTokenHash != null && c.RefreshExpiresAt > now)
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => new McpWorkspaceConnectionDto(c.Id, c.UserId, c.User.DisplayName, c.User.Email, c.ClientName, c.RedirectHost,
+                c.CanWrite, c.CreatedAt, c.LastUsedAt))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>A Workspace Admin ends someone's connection, for instance one they don't recognise (#164).</summary>
+    public async Task DisconnectAnyAsync(Guid connectionId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
+        if (await db.McpConnections.Where(c => c.Id == connectionId).ExecuteDeleteAsync(ct) == 0)
+            throw new NotFoundException("CONNECTION_NOT_FOUND", "This connection no longer exists.");
+        logger.LogInformation("MCP: admin {UserId} ended connection {ConnectionId}", Me(), connectionId);
     }
 
     /// <summary>Removes call records past <see cref="CallRetention"/> and connections nobody can use any more. Returns how many.</summary>

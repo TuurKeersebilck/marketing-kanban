@@ -153,7 +153,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
         </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton as-child tooltip="Settings" :is-active="route.path.startsWith('/settings')">
-            <RouterLink :to="auth.can('WorkspaceManageSettings') ? '/settings' : '/settings/account'">
+            <RouterLink to="/settings">
               <Settings />
               <span>Settings</span>
             </RouterLink>
@@ -188,7 +188,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
               </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem as-child>
-                <RouterLink to="/settings/account" data-testid="profile-account"><UserRound class="size-4" /> Account</RouterLink>
+                <RouterLink to="/settings/account" data-testid="profile-account"><UserRound class="size-4" /> Profile</RouterLink>
               </DropdownMenuItem>
               <DropdownMenuItem as-child>
                 <RouterLink to="/settings/notifications" data-testid="profile-notifications"><Bell class="size-4" /> Notifications</RouterLink>

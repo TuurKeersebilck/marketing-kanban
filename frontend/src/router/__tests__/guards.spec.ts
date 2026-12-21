@@ -53,12 +53,22 @@ describe("auth guard", () => {
     expect(router.currentRoute.value.path).toBe("/settings/account");
   });
 
-  it("keeps admins on Settings → General", async () => {
+  it("sends admins from Settings to the workspace's General page (#164)", async () => {
     vi.mocked(authService.me).mockResolvedValue({ ...me, workspaceRole: "Admin", workspacePermissions: ["WorkspaceManageSettings"] });
     const router = makeRouter();
     await router.push("/settings");
-    expect(router.currentRoute.value.path).toBe("/settings");
+    expect(router.currentRoute.value.path).toBe("/settings/workspace");
   });
+
+  it.each(["/settings/workspace", "/settings/workspace/notifications", "/settings/workspace/assistants"])(
+    "sends members from the workspace page %s to their own profile (#164)",
+    async (path) => {
+      vi.mocked(authService.me).mockResolvedValue(me);
+      const router = makeRouter();
+      await router.push(path);
+      expect(router.currentRoute.value.path).toBe("/settings/account");
+    },
+  );
 
   it("asks the server only once per page load", async () => {
     vi.mocked(authService.me).mockResolvedValue(me);

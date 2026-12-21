@@ -26,5 +26,5 @@ import RolesTable from "../RolesTable.vue";
   </ul>
 
   <h3>Your account</h3>
-  <p>In <RouterLink to="/settings/account">Settings → Account</RouterLink> you change your name, your profile picture and your password. Your picture is shown instead of your initials on cards, tickets and comments; the middle square of the image is used, and removing it brings the initials back. A new password needs your current one, and signs you out on every other device. The eye button in a password field shows what you typed. Forgot it? Sign out and use "Forgot password" on the sign-in page. Your email address is how you sign in and can't be changed in the app.</p>
+  <p>In <RouterLink to="/settings/account">Settings → Profile</RouterLink> you change your name, your profile picture and your password. Your picture is shown instead of your initials on cards, tickets and comments; the middle square of the image is used, and removing it brings the initials back. A new password needs your current one, and signs you out on every other device. The eye button in a password field shows what you typed. Forgot it? Sign out and use "Forgot password" on the sign-in page. Your email address is how you sign in and can't be changed in the app.</p>
 </template>
