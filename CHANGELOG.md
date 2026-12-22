@@ -2,7 +2,7 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
-## Unreleased
+## 0.11.0 (2026-12-22)
 
 ### Added
 - A connected AI assistant can answer questions about the app: it reads the help pages, and sees what you may do in the workspace and on a board, and who can do the rest (#179)
@@ -13,7 +13,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Empty pages and lists ("The backlog is empty", "No recurring tickets yet", "No archived tickets" and the others) show their message in the middle of the space instead of at the top (#180)
 
 ### Fixed
-- An archived board shows the Board settings button to Workspace Admins, so they can get to Delete board
+- An archived board shows the Board settings button to Workspace Admins, so they can get to Delete board (#186)
 
 ## 0.10.0 (2026-12-22)
 
