@@ -51,6 +51,7 @@ import { neighbours } from "@/lib/neighbours";
 import { toApiError } from "@/lib/apiError";
 import { ME, NO_FILTERS, activeFilterCount, isSearchable, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
 import { todayIn } from "@/lib/dueDates";
+import { forgetBoard, keepBoard, keptBoard } from "@/lib/keptBoard";
 import { useAuthStore } from "@/stores/auth";
 
 const route = useRoute();
@@ -58,7 +59,13 @@ const router = useRouter();
 const auth = useAuthStore();
 const toast = useAppToast();
 const prefix = computed(() => String(route.params.prefix ?? ""));
-const { board, loading, notFound, error, load, apply, can, title } = useBoard(prefix);
+/** The tickets of the board being opened, asked for together with the board instead of after it (#181). */
+let early: { id: string; tickets: Promise<Ticket[]> } | null = null;
+const { board, loading, notFound, error, load, apply, can, title } = useBoard(prefix, (id) => {
+  const loading = ticketService.list(id);
+  loading.catch(() => {}); // loadTickets handles it; not at all when the board itself fails
+  early = { id, tickets: loading };
+});
 usePageTitle(title);
 
 /**
@@ -150,6 +157,8 @@ async function onColumnDragEnd(event: SortableEvent) {
 /** The board's active tickets in board order (column, then position), as the server confirmed them. */
 const tickets = ref<Ticket[]>([]);
 const ticketsError = ref<string | null>(null);
+/** False until the board's tickets are known: before that, "No tickets" would be a guess (#181). */
+const ticketsReady = ref(false);
 let latestTickets = 0;
 /**
  * Tickets changed here since the latest list request went out (null: gone from the board). Its answer may
@@ -167,15 +176,21 @@ async function loadTickets() {
     tickets.value = [];
     return;
   }
+  const running = early?.id === b.id ? early.tickets : ticketService.list(b.id);
+  early = null;
   try {
-    const loaded = await ticketService.list(b.id);
+    const loaded = await running;
     if (request === latestTickets) {
       tickets.value = withLocalChanges(loaded);
       ticketsError.value = null;
+      ticketsReady.value = true;
       rebuild();
     }
   } catch (err) {
-    if (request === latestTickets) ticketsError.value = toApiError(err).message;
+    if (request === latestTickets) {
+      ticketsError.value = toApiError(err).message;
+      ticketsReady.value = true;
+    }
   }
 }
 /**
@@ -197,8 +212,10 @@ function withLocalChanges(loaded: Ticket[]) {
   }
   return [...merged.values()].sort(boardOrder);
 }
-watch(() => board.value?.id, () => {
-  tickets.value = [];
+watch(() => board.value?.id, (id) => {
+  const kept = id ? keptBoard(id) : undefined;
+  tickets.value = kept?.tickets ?? [];
+  ticketsReady.value = !!kept;
   void loadTickets();
 }, { immediate: true });
 
@@ -247,8 +264,8 @@ async function loadLabels() {
     // Not fatal: the picker then offers none.
   }
 }
-watch(() => board.value?.id, () => {
-  labels.value = [];
+watch(() => board.value?.id, (id) => {
+  labels.value = (id && keptBoard(id)?.labels) || [];
   labelsLoaded.value = false;
   void loadLabels();
 }, { immediate: true });
@@ -257,7 +274,7 @@ watch(() => board.value?.id, () => {
 const assignable = ref<UserRef[]>([]);
 const assignableLoaded = ref(false);
 watch(() => board.value?.id, async (id) => {
-  assignable.value = [];
+  assignable.value = (id && keptBoard(id)?.assignable) || [];
   assignableLoaded.value = false;
   if (!id) return;
   try {
@@ -270,6 +287,12 @@ watch(() => board.value?.id, async (id) => {
     // Not fatal: the board works without the pickers.
   }
 }, { immediate: true });
+
+/** What the page shows is what it starts from next time (#181). Not after a failed list: that shows none. */
+watch([board, tickets, labels, assignable], () => {
+  if (board.value && ticketsReady.value && !ticketsError.value)
+    keepBoard({ board: board.value, tickets: tickets.value, labels: labels.value, assignable: assignable.value });
+});
 
 /**
  * Filters (business-rules#Filters) live in the address, so a filtered board can be shared and Back
@@ -645,6 +668,7 @@ async function refreshBoard() {
 }
 function lostAccess() {
   const name = board.value?.name ?? "this board";
+  if (board.value) forgetBoard(board.value.id);
   toast.error(`You no longer have access to ${name}.`);
   void workspace.loadBoards();
   void router.push("/");
@@ -801,7 +825,7 @@ async function onRestore() {
 
 <template>
   <div class="enter-children-fade flex h-full flex-col">
-    <BoardSkeleton v-if="loading && !board" />
+    <BoardSkeleton v-if="(loading && !board) || (board && !ticketsReady)" />
     <EmptyState
       v-else-if="notFound"
       :icon="SearchX"
