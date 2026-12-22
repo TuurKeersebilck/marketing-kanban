@@ -15,7 +15,8 @@ public sealed class AccountService(
     IPasswordHasher<User> hasher,
     LoginThrottle throttle,
     ICurrentUser currentUser,
-    Realtime.IBoardEvents events)
+    Realtime.IBoardEvents events,
+    TimeProvider time)
 {
     public const int MaxDisplayNameLength = 100;
 
@@ -59,8 +60,9 @@ public sealed class AccountService(
         user.PasswordHash = hasher.HashPassword(user, newPassword);
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == user.Id && s.Id != keepSessionId).ExecuteDeleteAsync(ct);
-        // Connected ones only: an approval whose code was never exchanged had no tokens to lose.
-        var assistants = await db.McpConnections.CountAsync(c => c.UserId == user.Id && c.RefreshTokenHash != null, ct);
+        // Working ones only, as Settings lists them: not an unfinished approval, not one that expired.
+        var now = time.GetUtcNow();
+        var assistants = await db.McpConnections.CountAsync(c => c.UserId == user.Id && c.RefreshTokenHash != null && c.RefreshExpiresAt > now, ct);
         await db.McpConnections.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(ct); // connected AI assistants too (#156)
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

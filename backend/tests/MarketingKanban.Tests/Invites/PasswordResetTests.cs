@@ -53,8 +53,9 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
     {
         var member = await TestUsers.AddAsync(Db, "member@example.test");
         var db = NewContext();
-        // One connected (it got tokens) and one approval whose code was never exchanged: only the first counts (#178).
-        db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "a", RefreshTokenHash = "r", AccessTokenHash = "t", CreatedAt = DateTimeOffset.UtcNow });
+        // One working, one expired but not swept yet, one approval whose code was never exchanged: only the first counts (#178).
+        db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "a", RefreshTokenHash = "r", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(1), AccessTokenHash = "t", CreatedAt = DateTimeOffset.UtcNow });
+        db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "d", RefreshTokenHash = "old", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(-1), CreatedAt = DateTimeOffset.UtcNow });
         db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "b", CodeHash = "c", CreatedAt = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
 

@@ -85,8 +85,8 @@ public sealed class PasswordResetService(
         user.PasswordHash = hasher.HashPassword(user, newPassword);
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
-        // Connected ones only: an approval whose code was never exchanged had no tokens to lose.
-        var assistants = await db.McpConnections.CountAsync(c => c.UserId == user.Id && c.RefreshTokenHash != null, ct);
+        // Working ones only, as Settings lists them: not an unfinished approval, not one that expired.
+        var assistants = await db.McpConnections.CountAsync(c => c.UserId == user.Id && c.RefreshTokenHash != null && c.RefreshExpiresAt > now, ct);
         await db.McpConnections.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(ct); // connected AI assistants too (#156)
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
