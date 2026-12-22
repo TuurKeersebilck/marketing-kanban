@@ -25,8 +25,8 @@ public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tic
 public sealed record McpComment(string Author, DateTimeOffset At, string Html);
 public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string? DescriptionHtml, int Attachments, IReadOnlyList<McpComment> Comments);
 public sealed record McpHelp(string Topic, string Title, string Summary, string? Text);
-/// <summary><paramref name="Cannot"/> says for each thing who can.</summary>
-public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
+/// <summary><paramref name="Cannot"/> says for each thing who can; <paramref name="Note"/> when the board itself is what stops things.</summary>
+public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, string? Note, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
 
 /// <summary>
 /// What an AI assistant can do (#156). Thin on purpose: names and keys are looked up among what the caller can
@@ -114,8 +114,11 @@ public sealed partial class KanbanTools(
         var granted = b?.Permissions ?? me.WorkspacePermissions;
         var scope = b is null ? PermissionScope.Workspace : PermissionScope.Board;
         var all = Enum.GetValues<Permission>().Where(p => p.Scope() == scope).ToLookup(granted.Contains);
+        // Would their role allow it if the board were (not) archived? Then who can isn't the answer, the board's state is.
+        bool OnlyState(Permission p) => b is not null && RolePermissions.Grants(me.WorkspaceRole, null, p, !b.IsArchived);
         return new McpPermissions(me.DisplayName, $"Workspace {me.WorkspaceRole}", b?.Name, b?.IsArchived,
-            all[true].Select(p => HelpText.Permissions[p].Label).ToList(), all[false].Select(p => HelpText.Permissions[p].WhoCan).ToList());
+            b?.IsArchived == true ? "This board is archived: read-only for everyone until a Workspace Admin restores it." : null,
+            all[true].Select(p => HelpText.Permissions[p].Label).ToList(), all[false].Select(p => OnlyState(p) ? HelpText.Permissions[p].Label : HelpText.Permissions[p].WhoCan).ToList());
     }
 
     [McpServerTool(Name = "create_ticket", Title = "Create a ticket", Destructive = false, OpenWorld = false)]

@@ -616,6 +616,9 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.True(archived.GetProperty("boardIsArchived").GetBoolean());
         Assert.Contains("read-only once archived", Texts(archived, "cannot"));
         Assert.DoesNotContain("Create tickets", Texts(archived, "can"));
+        Assert.Contains("archived", archived.GetProperty("note").GetString());
+        // An admin isn't sent to a Workspace Admin: there the board's state is the reason.
+        Assert.DoesNotContain("Workspace Admin", Texts(await OkAsync(admin, "my_permissions", new { board = "SOC" }), "cannot"));
     }
 
     [Fact]
