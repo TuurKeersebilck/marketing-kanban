@@ -124,6 +124,12 @@ describe("BoardView: managing columns from the board (#91)", () => {
     expect(wrapper.text()).toContain("Relaunch");
   });
 
+  it("links to the settings of an archived board only for who may delete it there", async () => {
+    // What the API gives for an archived board: a Workspace Admin, and everyone else on it.
+    expect((await mountView(["BoardView", "BoardArchive", "BoardDelete"])).find("[data-testid=board-settings-link]").exists()).toBe(true);
+    expect((await mountView(["BoardView"])).find("[data-testid=board-settings-link]").exists()).toBe(false);
+  });
+
   it("shows no column menu and no add slot to a Board Member", async () => {
     const wrapper = await mountView(member);
 

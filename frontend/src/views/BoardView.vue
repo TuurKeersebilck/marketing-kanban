@@ -112,7 +112,8 @@ function onRepeated() {
   void recurringList.value?.load();
 }
 
-const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers"));
+/** On an archived board nobody manages anything, but whoever may delete it does that in its settings. */
+const showSettings = computed(() => can("BoardManage") || can("BoardManageMembers") || can("BoardDelete"));
 
 /**
  * Columns managed from the board itself (#91): the same calls and rules as Board settings → Columns,
