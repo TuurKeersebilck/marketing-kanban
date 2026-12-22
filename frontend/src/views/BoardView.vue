@@ -337,6 +337,11 @@ const filtersHideAll = computed(
   () => (tab.value === "board" || tab.value === "backlog") && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
 );
 
+/** Nothing planned at all; with filters on that hide everything, the note above says so instead. */
+const backlogEmpty = computed(
+  () => !!backlogColumn.value && !lists.value[listKey(ALL, backlogColumn.value.id)]?.length && !filtersHideAll.value,
+);
+
 const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
 /** With an assignee filter on, only the chosen people's lanes: a shared ticket doesn't bring the others'. */
 const lanes = computed<Lane[]>(() => {
@@ -897,21 +902,20 @@ async function onRestore() {
       </p>
 
       <div v-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
-        <div class="max-w-5xl">
-          <RecurringList
-            ref="recurringList"
-            :board-id="board.id"
-            :columns="board.columns"
-            :labels="labels"
-            :people="assignable"
-            :today="today"
-            :can-manage="can('RecurringManage')"
-          />
-        </div>
+        <RecurringList
+          ref="recurringList"
+          :board-id="board.id"
+          :columns="board.columns"
+          :labels="labels"
+          :people="assignable"
+          :today="today"
+          :can-manage="can('RecurringManage')"
+        />
       </div>
 
       <div v-else-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
-        <div class="flex max-w-5xl flex-col gap-3">
+        <!-- Empty: the whole tab, so the empty state is in the middle of it (#180). -->
+        <div :class="['flex min-h-full flex-col gap-3', archived?.length !== 0 && 'max-w-5xl']">
           <p v-if="filterCount" class="text-sm text-muted-foreground" data-testid="archived-filters-note">
             Filters don't apply to archived tickets; they stay on for the board.
             <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
@@ -936,7 +940,7 @@ async function onRestore() {
                 />
               </li>
             </ul>
-            <div v-else data-testid="archived-empty">
+            <div v-else class="flex flex-1 flex-col" data-testid="archived-empty">
               <EmptyState
                 :icon="Archive"
                 title="No archived tickets"
@@ -979,7 +983,8 @@ async function onRestore() {
       </div>
 
       <div v-else-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
-        <div v-if="backlogColumn" class="flex max-w-5xl flex-col gap-1">
+        <!-- Empty: the text and the add button together in the middle of the tab (#180). -->
+        <div v-if="backlogColumn" :class="['flex flex-col gap-1', backlogEmpty ? 'min-h-full justify-center' : 'max-w-5xl']">
           <VueDraggable
             v-if="lists[listKey(ALL, backlogColumn.id)]"
             v-model="lists[listKey(ALL, backlogColumn.id)]!"
@@ -1009,11 +1014,12 @@ async function onRestore() {
               />
             </li>
           </VueDraggable>
-          <div v-if="!lists[listKey(ALL, backlogColumn.id)]?.length && !filtersHideAll" data-testid="backlog-empty">
-            <EmptyState :icon="Inbox" title="The backlog is empty" description="Ideas that aren't planned yet go here." />
+          <div v-if="backlogEmpty" data-testid="backlog-empty">
+            <EmptyState :icon="Inbox" title="The backlog is empty" description="Ideas that aren't planned yet go here." class="pt-0 pb-4" />
           </div>
           <ColumnAddTicket
             v-if="can('TicketCreate')"
+            :class="backlogEmpty && 'mx-auto w-full max-w-xs [&>button]:justify-center'"
             :board-id="board.id"
             :column-id="backlogColumn.id"
             :column-name="backlogColumn.name"

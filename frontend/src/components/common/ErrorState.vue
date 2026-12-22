@@ -10,7 +10,7 @@ defineEmits<{ retry: [] }>();
 </script>
 
 <template>
-  <div class="flex flex-col items-center justify-center gap-4 px-6 py-16 text-center" role="alert" data-testid="error-state">
+  <div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-16 text-center" role="alert" data-testid="error-state">
     <!-- The status-ring language, broken: a ring with a gap and an exclamation mark, in the error colour. -->
     <svg viewBox="0 0 48 48" class="mb-1 size-12 text-destructive" aria-hidden="true">
       <circle cx="24" cy="24" r="22" fill="currentColor" fill-opacity="0.1" />
