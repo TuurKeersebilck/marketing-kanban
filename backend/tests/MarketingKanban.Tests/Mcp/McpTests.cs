@@ -551,7 +551,7 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
     // ---- Tools ----
 
-    private static readonly string[] Reads = ["get_board", "get_ticket", "list_boards", "list_tickets", "my_tasks", "search_tickets"];
+    private static readonly string[] Reads = ["get_board", "get_help", "get_ticket", "list_boards", "list_tickets", "my_permissions", "my_tasks", "search_tickets"];
     private static readonly string[] Writes = ["add_comment", "assign_ticket", "create_ticket", "move_ticket", "unassign_ticket", "update_ticket"];
 
     [Fact]
@@ -578,6 +578,47 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task The_help_pages_can_be_read_by_topic()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann, canWrite: false)).Access);
+
+        var topics = (await OkAsync(client, "get_help")).EnumerateArray().ToList();
+        Assert.Contains(topics, t => t.GetProperty("topic").GetString() == "archive");
+        Assert.All(topics, t => Assert.False(t.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)); // only the list
+        var page = Assert.Single((await OkAsync(client, "get_help", new { topic = "Archive" })).EnumerateArray());
+        Assert.Contains("auto-archive", page.GetProperty("text").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Choose from: boards, tickets", await ErrorAsync(client, "get_help", new { topic = "nonsense" }));
+    }
+
+    [Fact]
+    public async Task Permissions_are_the_callers_own_and_say_who_can_do_the_rest()
+    {
+        await SetUpAsync();
+        await using var member = await OpenAsync((await ConnectAsync(_ann, canWrite: false)).Access);
+        await using var admin = await OpenAsync((await ConnectAsync(_admin, canWrite: false)).Access);
+        static string Texts(JsonElement e, string list) => string.Join("|", e.GetProperty(list).EnumerateArray().Select(x => x.GetString()));
+
+        var workspace = await OkAsync(member, "my_permissions");
+        Assert.Equal("Workspace Member", workspace.GetProperty("workspaceRole").GetString());
+        Assert.Empty(workspace.GetProperty("can").EnumerateArray());
+        Assert.Contains("Create boards: Workspace Admin", Texts(workspace, "cannot"));
+        Assert.Empty((await OkAsync(admin, "my_permissions")).GetProperty("cannot").EnumerateArray());
+
+        var board = await OkAsync(member, "my_permissions", new { board = "SOC" });
+        Assert.Contains("Create tickets", Texts(board, "can"));
+        // Every board permission is on exactly one side.
+        Assert.Equal(Enum.GetValues<Permission>().Count(p => p.Scope() == PermissionScope.Board),
+            board.GetProperty("can").GetArrayLength() + board.GetProperty("cannot").GetArrayLength());
+
+        await NewContext().Boards.Where(b => b.Prefix == "SOC").ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, true));
+        var archived = await OkAsync(member, "my_permissions", new { board = "SOC" });
+        Assert.True(archived.GetProperty("boardIsArchived").GetBoolean());
+        Assert.Contains("read-only once archived", Texts(archived, "cannot"));
+        Assert.DoesNotContain("Create tickets", Texts(archived, "can"));
+    }
+
+    [Fact]
     public async Task A_board_you_are_not_on_does_not_exist_for_any_tool()
     {
         await SetUpAsync();
@@ -588,7 +629,7 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Empty((await OkAsync(client, "search_tickets", new { query = "Secret" })).EnumerateArray());
         foreach (var (tool, args) in new (string, object)[]
                  {
-                     ("get_board", new { board = "WEB" }), ("list_tickets", new { board = "Website" }), ("create_ticket", new { board = "WEB", title = "x" }),
+                     ("get_board", new { board = "WEB" }), ("my_permissions", new { board = "WEB" }), ("list_tickets", new { board = "Website" }), ("create_ticket", new { board = "WEB", title = "x" }),
                      ("get_ticket", new { ticket = "WEB-001" }), ("update_ticket", new { ticket = "WEB-001", title = "x" }), ("move_ticket", new { ticket = "WEB-001", column = "Done" }),
                      ("assign_ticket", new { ticket = "WEB-001", person = "me" }), ("unassign_ticket", new { ticket = "WEB-001", person = "me" }), ("add_comment", new { ticket = "WEB-001", text = "x" }),
                  })

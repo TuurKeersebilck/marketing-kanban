@@ -3,12 +3,14 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Boards;
 using MarketingKanban.Application.Comments;
 using MarketingKanban.Application.Labels;
 using MarketingKanban.Application.Search;
 using MarketingKanban.Application.Tickets;
 using MarketingKanban.Application.Workspaces;
+using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
 using ModelContextProtocol.Server;
@@ -22,6 +24,9 @@ public sealed record McpTicketRow(string Ticket, string Title, string Board, str
 public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tickets);
 public sealed record McpComment(string Author, DateTimeOffset At, string Html);
 public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string? DescriptionHtml, int Attachments, IReadOnlyList<McpComment> Comments);
+public sealed record McpHelp(string Topic, string Title, string Summary, string? Text);
+/// <summary><paramref name="Cannot"/> says for each thing who can.</summary>
+public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
 
 /// <summary>
 /// What an AI assistant can do (#156). Thin on purpose: names and keys are looked up among what the caller can
@@ -32,7 +37,7 @@ public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone
 [McpServerToolType]
 public sealed partial class KanbanTools(
     BoardService boards, LabelService labels, TicketService tickets, CommentService comments, SearchService search,
-    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links)
+    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links, AuthService auth)
 {
     [McpServerTool(Name = "list_boards", Title = "List boards", ReadOnly = true, OpenWorld = false)]
     [Description("The boards the user can see.")]
@@ -87,6 +92,30 @@ public sealed partial class KanbanTools(
     {
         var (b, t) = await TicketAsync(ticket, ct);
         return await DetailsAsync(b, t, ct);
+    }
+
+    [McpServerTool(Name = "get_help", Title = "Read the help", ReadOnly = true, OpenWorld = false)]
+    [Description("The app's own help pages: how boards, tickets, notifications, roles and the rest work. Without a topic: the list of topics. Use it for questions about the app instead of guessing.")]
+    public static IReadOnlyList<McpHelp> GetHelp([Description("A topic from the list, such as tickets")] string? topic = null)
+    {
+        if (string.IsNullOrWhiteSpace(topic))
+            return HelpText.Topics.Select(t => new McpHelp(t.Topic, t.Title, t.Summary, null)).ToList();
+        var found = HelpText.Topics.FirstOrDefault(t => Same(t.Topic, topic.Trim()) || Same(t.Title, topic.Trim()))
+            ?? throw new NotFoundException("HELP_TOPIC_NOT_FOUND", $"No such help topic. Choose from: {string.Join(", ", HelpText.Topics.Select(t => t.Topic))}.");
+        return [new McpHelp(found.Topic, found.Title, found.Summary, found.Text)];
+    }
+
+    [McpServerTool(Name = "my_permissions", Title = "My permissions", ReadOnly = true, OpenWorld = false)]
+    [Description("What the user may do in the app, and for what they can't, who can. With a board: on that board. Without: in the workspace. This connection itself may allow less.")]
+    public async Task<McpPermissions> MyPermissions([Description("Prefix (MKT) or name")] string? board = null, CancellationToken ct = default)
+    {
+        var me = await auth.GetMeAsync(ct);
+        var b = string.IsNullOrWhiteSpace(board) ? null : await BoardAsync(board, ct);
+        var granted = b?.Permissions ?? me.WorkspacePermissions;
+        var scope = b is null ? PermissionScope.Workspace : PermissionScope.Board;
+        var all = Enum.GetValues<Permission>().Where(p => p.Scope() == scope).ToLookup(granted.Contains);
+        return new McpPermissions(me.DisplayName, $"Workspace {me.WorkspaceRole}", b?.Name, b?.IsArchived,
+            all[true].Select(p => HelpText.Permissions[p].Label).ToList(), all[false].Select(p => HelpText.Permissions[p].WhoCan).ToList());
     }
 
     [McpServerTool(Name = "create_ticket", Title = "Create a ticket", Destructive = false, OpenWorld = false)]

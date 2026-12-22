@@ -92,7 +92,7 @@ describe("in-app help (#65)", () => {
         expect(HELP_TOPICS.map((x) => x.title), href).toContain(helpTitle());
       }
     }
-  });
+  }, 30_000); // opens every page: more than the default 5 s on a busy machine
 
   it("adds no main landmark or level-1 heading of its own (the layout has them)", async () => {
     await open("/help/boards");

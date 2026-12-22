@@ -1,0 +1,144 @@
+{
+  "topics": [
+    {
+      "topic": "boards",
+      "title": "Boards and columns",
+      "summary": "Boards, ticket keys, columns and what their categories mean.",
+      "text": "A board holds the work of one team or stream, for example \"Social\" or \"Website\". The sidebar lists the boards you are on; Workspace Admins see every board. Home shows the same boards with how many tickets are open, done and in the backlog, and links to the ones assigned to you and the overdue ones.\n## Ticket keys and the prefix\nEvery board has a short prefix of 2 to 6 letters, such as SOC. Its tickets are numbered from 1 and get keys like SOC-001, SOC-012 or SOC-1000. A number is never used twice on a board, not even after a ticket is deleted, so a key you shared always means the same ticket.\nThe prefix can only change while the board has never had a ticket, and only a Workspace Admin can change it. Anyone who manages the board can rename it at any time.\n## Columns and their categories\nColumns show where a ticket stands. A new board starts with Backlog, To Do, In Progress, Review and Done. Board Admins change them right on the board: the ⋯ menu on a column header (it appears when you point at the column; on a phone it is always there) renames it, changes its category, moves it left or right, or deletes it; + Add column after the last column adds one; and dragging a column header moves the column. Board settings → Columns does the same in a list, and is where the Backlog column is renamed.\nEach column has a category that tells the app what it means:\nBacklog: ideas and work not planned yet. Every board has exactly one, shown on its own Backlog tab, not on the board.\nTo do: planned, not started.\nIn progress: being worked on (In Progress and Review both are).\nDone: finished.\n## What Done means\nA ticket that enters a Done column counts as completed: it is never shown as overdue, gets no due-date reminders, and leaves My tasks. Moving it out of Done reopens it. A board always keeps at least one Done column.\n## Changing columns\nA column that still has tickets (archived ones too) can't be deleted: move them first.\nThe Backlog column can be renamed, but not moved, recategorised or deleted.\nChanging a column's category to or from Done completes or reopens its tickets.\nWho can change board settings is on Roles and permissions."
+    },
+    {
+      "topic": "tickets",
+      "title": "Tickets and the side panel",
+      "summary": "Creating tickets, the fields, due dates and saving.",
+      "text": "## Creating tickets\nClick + Add ticket at the bottom of a column (in an empty column it fills the column), type a title and press Enter. The box stays open, so you can type the next one straight away. A new ticket goes to the bottom of its column.\n## The side panel\nClick a card to open the ticket in the side panel. The address changes to the ticket's key (for example /b/SOC/SOC-012), so you can send it to someone: Copy link at the top of the panel copies it for you. Esc or the close button closes the panel.\nThere is no save button: every field saves by itself. Next to the ticket's key, the panel shows Saving… while a change is on its way and Saved once it is kept. Not saved means it didn't arrive: when the connection dropped your change stays in the field and Retry sends it again; when the value was refused (too long, for example), the field shows what is saved.\nTitle: saved when you press Enter or click away. Up to 200 characters.\nStatus: pick a column; the ticket goes to the bottom of it.\nAssignees, labels and watchers: see Assignees, swimlanes and watchers and Labels, filters and search.\nDue date and priority (Low, Medium, High, Urgent, or none): saved when you change them.\nAdd to calendar, next to a due date, puts it in your own calendar as an all-day event: Google Calendar and Outlook open with the event filled in, and Download .ics is for Apple Calendar and other apps. It is a one-time copy: when the due date changes later, the event in your calendar doesn't move.\nDescription: saved a second after you stop typing. See Descriptions, comments and files.\nThe Activity section lists comments and every change to the ticket, newest first.\n## What a card shows\nA card's date turns red when it is overdue (before today) and amber when it is due today or tomorrow. \"Today\" is the workspace's timezone, set in Settings. Tickets in a Done column never show as overdue.\nSmall icons next to the date show what is inside without opening the ticket: a description, checklist progress such as 2/5 (green once everything is ticked), the number of comments and the number of attached files.\n## Working together\nBoards update live: when someone adds, edits, moves or deletes a ticket, you see it without reloading. If someone changes a ticket you have open, their change appears in the fields you haven't touched, and what you are typing stays.\nWhen you both changed the same field, whoever saves second is told that someone else changed the ticket at the same time: it reloads with their change, and you make yours again. Nobody overwrites the other without noticing. Changes to different fields are simply combined."
+    },
+    {
+      "topic": "backlog",
+      "title": "Backlog and drag-and-drop",
+      "summary": "Planning in the backlog, moving cards, and using a phone.",
+      "text": "## The Backlog tab\nThe Backlog tab of a board lists ideas and work that isn't planned yet. Add tickets there like on the board, put them in the order you want by dragging their handle, and give them assignees, labels and due dates as usual.\nMove to board (the arrow on a row) puts a ticket at the bottom of the board's first To do column; Undo on its message puts it back in its spot in the backlog. To send a ticket back to the backlog, choose Move to backlog in the ⋯ menu on its card (or right-click the card), or choose Backlog as its status in the side panel. Undo on its message puts it back where it was. A row's ⋯ menu also has Archive.\n## Drag-and-drop\nDrag a card to another column to change its status, or within a column to change its order. The card goes to the column under the pointer, anywhere in it: over the cards, the header or the empty space below.\nThe card lands at once. If the move isn't allowed (someone deleted the ticket meanwhile, for example), it jumps back and you get a message.\nGrouped by assignee, dragging a card to another person's lane reassigns it. That only works for a ticket with one assignee; for several, change the assignees in the ticket.\nWith filters on, a dropped card goes between the cards you can see; hidden tickets keep their place.\n## On a phone\nThe app works on a phone: read boards, open tickets, change status, assignees and due dates, and comment. Swipe sideways to go from column to column. Swiping never drags a card, so on a phone you change a ticket's status in the side panel instead of dragging."
+    },
+    {
+      "topic": "people",
+      "title": "Assignees, swimlanes and watchers",
+      "summary": "Who works on a ticket, grouping by person, and who gets told.",
+      "text": "## Assignees\nAssign people in the side panel, or with the person button on a card. A ticket can have several assignees. You can assign the board's members and Workspace Admins. Disabled accounts can't be picked; where they are still assigned, they show struck through.\nSomeone removed from a board stops being an assignee on its tickets (this shows in each ticket's activity).\n## Swimlanes: group by assignee\nOn the board, Group by: Assignee gives each person a row (a lane), plus an Unassigned lane. A ticket with several assignees appears in each of their lanes, marked as shared. The app remembers your choice per board, in this browser.\nDragging a single-assignee ticket to another lane reassigns it. To create tickets, switch back to Group by: Status.\n## Watchers\nWatchers get emails about a ticket's changes (see Notifications and reminders). The person who created a ticket watches it, and so does everyone assigned to it. In the side panel, Watch or Unwatch for yourself, or use the watchers button to add or remove someone else."
+    },
+    {
+      "topic": "finding",
+      "title": "Labels, filters and search",
+      "summary": "Labels, the filter bar, searching, and My tasks.",
+      "text": "## Labels\nLabels sort tickets by theme, channel or campaign. Each board has its own labels, with a name and a colour. Add them to a ticket in the side panel: type to find one, or type a new name and choose Create label (anyone on the board can; it gets a colour of its own). They show as coloured chips on the card. Board Admins rename, recolour and delete labels in Board settings → Labels. Deleting a label removes it from every ticket.\n## Filters\nThe bar above the board and the Backlog tab narrows what you see:\nAssigned to me, Assignee (or Unassigned), Label, Priority (or none) and Due (Overdue, This week, No due date).\nChoices within one filter add up (Ann or Bob); different filters narrow down (Ann's tickets and High priority).\n\"This week\" is today through Sunday.\nClear removes every filter.\nFilters are part of the page address: copy it to share a filtered board. \"Assigned to me\" in a shared link shows each person their own tickets. The Archived tab ignores filters.\n## Searching\nSearch this board, in the filter bar, finds tickets on the board by key, title or description.\nTo search every board you can see, press Ctrl + K (Cmd + K on a Mac) or click Search tickets at the top. Type a key (SOC-12, soc12 or just 12) or at least two characters of a title or description, then press Enter or click a result. Archived tickets are found too, marked as archived. Comments aren't searched.\n## My tasks\nMy tasks, at the top of the sidebar, lists every open ticket assigned to you on all your boards, grouped by due date: Overdue, Today, This week, Later and No due date. Change a ticket's status right there; moving it to Done takes it off the list."
+    },
+    {
+      "topic": "writing",
+      "title": "Descriptions, comments and files",
+      "summary": "Formatting, images, comments and attachments.",
+      "text": "## Formatting a description\nThe description editor in the side panel has buttons for:\nHeading and Subheading, bold, italic and code\nBulleted and numbered lists\nChecklists: tick items off as you go\nLinks: select text, click the link button and paste the address\nThe description saves a second after you stop typing, and when you click away, switch tickets or close the panel. It can be long (up to about 100,000 characters of formatted text); past that, the panel says so and saves the other fields.\n## Images in a description\nPaste an image or drop it into the editor, and it appears in the text. PNG, JPEG, GIF and WebP images work this way. Dropping another kind of file into the editor adds it as an attachment instead.\n## Comments\nWrite comments in the Activity section of the side panel; Ctrl + Enter (Cmd + Enter on a Mac) posts. Comments can have bold, italic, code, lists and links. Type @ and a name to mention someone on the board: they get an email, also when they don't watch the ticket. Adding a mention when you edit a comment notifies only the people newly mentioned. You can edit your own comments (they then show \"edited\") and delete them; Board Admins and Workspace Admins can delete anyone's.\n## Attachments\nAdd files with Add file (several at once), or drop them on the Attachments section.\nEach file can be up to 25 MB. Any type of file is allowed.\nClick a file's name to preview it without downloading: images, PDFs, text files (TXT, CSV, Markdown, JSON), videos and audio open in a window on top of the ticket. The arrows (or the left and right keys) go to the ticket's other files.\nWord, Excel and PowerPoint files, SVG images and other types download when you click them. The download button next to every file always saves it.\nPNG, JPEG, GIF and WebP images also show a thumbnail in the list.\nOnly people who can see the board can open its files, also through a copied link.\nDeleting an attachment asks first, and the file is gone for good."
+    },
+    {
+      "topic": "archive",
+      "title": "Archive or delete",
+      "summary": "Archiving, restoring, deleting, auto-archive and archived boards.",
+      "text": "## Archive or delete?\nArchive when a ticket is finished or no longer needed but may be worth looking up later. It disappears from the board and the backlog, keeps its comments, files and history, and can be restored. Archived by mistake? Click Undo on the message that appears: the ticket goes back exactly where it was.\nDelete only when a ticket should never have existed (a duplicate, a mistake). It is permanent: comments, history and files go with it. The app asks first. Its number isn't reused.\nArchive from the side panel, or without opening the ticket: the ⋯ button on a card or backlog row (it appears when you point at it; right-click works too) has Archive.\n## Archived tickets\nThe board's Archived tab lists its archived tickets, most recently archived first, 100 at a time (Show older loads more). An archived ticket opens read-only. Restore puts it back at the bottom of its column (its message has an Undo too). To find an old one quickly, use the search (Ctrl + K).\n## Auto-archive\nIn Board settings a board can archive its Done tickets automatically, a chosen number of days (1 to 365) after they were done. It is off by default. The settings show how many tickets it would archive now. Auto-archived tickets are ordinary archived tickets: restore them like any other.\n## Archived boards\nA Workspace Admin can archive a whole board. It moves to \"Archived\" in the sidebar and becomes read-only for everyone until a Workspace Admin restores it: no new tickets, changes or comments, and its recurring tickets and reminders stop.\nAn archived board can also be deleted for good, by a Workspace Admin, in its Board settings. You type the board's name to confirm. Everything on it goes with it: tickets, comments, files, history, labels, recurring tickets and open invites. This can't be undone, so archive first and delete only what nobody needs any more. The people stay."
+    },
+    {
+      "topic": "recurring",
+      "title": "Recurring tickets",
+      "summary": "Tickets that create themselves on a schedule.",
+      "text": "For work that comes back on a schedule (the weekly newsletter, the monthly report), a recurring ticket creates a fresh ticket each time.\n## Setting one up\nOn the board's Recurring tab, click New recurring ticket; or open an existing ticket and click Repeat to start from it.\nChoose the title, description, column, priority, assignees and labels the tickets get.\nChoose how often: every day, every few days, every week on chosen weekdays, every month on a day (the 31st falls on the last day of shorter months), every year, or every N days, weeks or months.\nA start date sets the rhythm; an end date is optional.\n## When tickets appear\nEach ticket is created at 06:00 (workspace time) on its date, with that date as its due date. A new one comes even if the previous one isn't done yet. If the server was down, the missed ones are created when it is back, never twice.\n## Changing, pausing and deleting\nEditing a recurring ticket changes the tickets it creates from then on, never the ones it already made. Pause stops it; resuming continues from today without making up for the paused days. Deleting it keeps the tickets it already created."
+    },
+    {
+      "topic": "notifications",
+      "title": "Notifications and reminders",
+      "summary": "Which emails you get and how to change them.",
+      "text": "## The bell\nThe bell at the top right shows every notification below, at once, with a count of the ones you haven't read. Click one to open the ticket: that marks every notification about that ticket as read. Mark all as read clears the count. The bell keeps notifications for 30 days and shows the newest 50; you only see those about boards you're still on.\n## Emails about changes\nYou get an email when:\nsomeone assigns you to a ticket;\na ticket you watch moves to another column, gets a new due date or a new comment.\nsomeone @mentions you in a comment, on any ticket of your boards.\nYou are never told about your own changes. Changes to one ticket within five minutes come together in one email. Title and description edits, archiving and recurring tickets don't send emails.\n## Due-date reminders\nFrom 07:00 (workspace time) the app reminds you of tickets assigned to you that are due tomorrow, due today, or overdue (once, for up to a week after the date). Everything due comes in one email. There are no reminders for tickets in a Done column or archived tickets. If a ticket's due date changes, you are reminded again for the new date.\n## Choosing what you get\nIn Settings → Notifications set each kind of email to On, Off or Default (the workspace's setting). This only chooses what is emailed: the bell always shows everything. Reminders for tickets you only watch (not assigned) are off unless you switch them on there, under the bell too. Workspace Admins set the defaults for everyone on the same page."
+    },
+    {
+      "topic": "assistants",
+      "title": "AI assistants",
+      "summary": "Letting Claude or another assistant read and update tickets for you.",
+      "text": "## What it is\nYou can connect an AI assistant, such as Claude, to your account and ask it things like \"what is due this week?\" or \"make a ticket for the newsletter\". It works as you: it sees only your boards and can do only what you can (see Roles and permissions). What it changes shows in the ticket's activity under your name, and others are notified as usual.\n## Switching it on\nIt is off until a Workspace Admin sets Settings → Workspace → AI assistants to On. Nothing has to be set up on the server, but the app must be reachable from the internet for assistants that run online. Switching it off stops every connection at once, and switching it on again brings them back.\n## Connecting an assistant\nCopy the address under Settings → AI assistants.\nIn Claude, add a custom connector and paste the address. On a Team or Enterprise plan an owner of the Claude organisation adds it first, and then everyone connects their own account. In Claude Code: claude mcp add --transport http kanban followed by the address, then /mcp to sign in.\nYour browser opens this app. Check where the access goes, choose Only read or Read and make changes, and click Connect.\nTo change between reading and making changes, disconnect it and connect again.\n## What an assistant can do\nRead: list boards, columns, labels and people; list and search tickets; open a ticket with its comments; show your tasks.\nAnswer questions about the app itself, such as \"how do I archive a ticket?\" or \"why can't I delete this board?\": it can read these help pages and see what you may do.\nWith changes allowed: create, edit, move, assign and unassign tickets, and add comments.\nNever: delete or archive anything, open attachments, or touch boards' settings, members or users.\n## Privacy and safety\nWhat the assistant reads is sent to the company behind it. Don't connect one if your tickets may not leave your organisation.\nTicket text can come from anyone on the board and may try to mislead an assistant. Keep it asking you before it changes something. If you share boards with people outside your organisation, Only read is the safest choice: an assistant that can also write could be tricked into copying text to a board they see.\nOnly approve a connection you started yourself, just now.\n## When something doesn't work\nSettings → AI assistants shows when each assistant was last used, its latest changes, and its errors with the reason. Disconnect ends its access at once. Changing or resetting your password disconnects all of them, and a connection not used for 60 days ends by itself: connect again."
+    },
+    {
+      "topic": "roles",
+      "title": "Roles and permissions",
+      "summary": "Who can do what, inviting people, and your own account.",
+      "text": "## The roles\nWorkspace Admin: can do everything, on every board, and manages users and workspace settings.\nWorkspace Member: everyone else. Sees only the boards they were added to, and has a board role on each.\nBoard Admin: runs one board: its settings, columns, labels and members, plus everything a Board Member can.\nBoard Member: works on the board's tickets.\nSomeone who isn't on a board (and isn't a Workspace Admin) can't see it at all, and doesn't see who is on it. That is how outside partners work with you: they are Workspace Members on their own board only.\n## Who can do what\nSee the board, its tickets, comments and files: Workspace Admin, Board Admin and Board Member.\nCreate tickets: Workspace Admin, Board Admin and Board Member (read-only once archived).\nEdit, move, assign, label and archive tickets: Workspace Admin, Board Admin and Board Member (read-only once archived).\nDelete tickets: Workspace Admin, Board Admin and Board Member (read-only once archived).\nComment, and edit or delete your own comments: Workspace Admin, Board Admin and Board Member (read-only once archived).\nWatch tickets and change who watches them: Workspace Admin, Board Admin and Board Member (read-only once archived).\nCreate labels (from a ticket's label picker): Workspace Admin, Board Admin and Board Member (read-only once archived).\nCreate, edit, pause and delete recurring tickets: Workspace Admin, Board Admin and Board Member (read-only once archived).\nDelete anyone's comment: Workspace Admin and Board Admin (read-only once archived).\nBoard settings: name, columns, auto-archive; rename, recolour and delete labels: Workspace Admin and Board Admin (read-only once archived).\nAdd, remove and change the role of board members: Workspace Admin and Board Admin (read-only once archived).\nInvite people to the board by email: Workspace Admin and Board Admin (read-only once archived).\nChange a board's prefix (until it has tickets): Workspace Admin (read-only once archived).\nArchive and restore boards: Workspace Admin.\nDelete a board for good (only once it is archived): Workspace Admin.\nCreate boards: Workspace Admin.\nInvite, disable and change the role of users: Workspace Admin.\nWorkspace settings and notification defaults: Workspace Admin.\n\"On an archived board\" shows what still works on a board that is archived, for whoever may do it otherwise: the board is read-only until a Workspace Admin restores it. \"n/a\" marks things that aren't about one board.\n## Inviting people\nThere is no public sign-up: people join by invitation.\nWorkspace Admins invite in Settings → Users. Board Admins add people to their board in Board settings → Members by email address: someone with an account is added at once, anyone else gets an invite email.\nAn invite link works once and for 7 days. Inviting the same address again sends a new link.\nA board always keeps at least one Board Admin, and the workspace at least one Workspace Admin.\nA disabled user can't sign in and gets no email, but stays visible on their old tickets. Enabling them restores everything.\n## Your account\nIn Settings → Profile you change your name, your profile picture and your password. Your picture is shown instead of your initials on cards, tickets and comments; the middle square of the image is used, and removing it brings the initials back. A new password needs your current one, and signs you out on every other device. The eye button in a password field shows what you typed. Forgot it? Sign out and use \"Forgot password\" on the sign-in page. Your email address is how you sign in and can't be changed in the app."
+    }
+  ],
+  "permissions": {
+    "BoardView": {
+      "label": "See the board, its tickets, comments and files",
+      "whoCan": "See the board, its tickets, comments and files: Workspace Admin, Board Admin and Board Member."
+    },
+    "TicketCreate": {
+      "label": "Create tickets",
+      "whoCan": "Create tickets: Workspace Admin, Board Admin and Board Member (read-only once archived)."
+    },
+    "TicketEdit": {
+      "label": "Edit, move, assign, label and archive tickets",
+      "whoCan": "Edit, move, assign, label and archive tickets: Workspace Admin, Board Admin and Board Member (read-only once archived)."
+    },
+    "TicketDelete": {
+      "label": "Delete tickets",
+      "whoCan": "Delete tickets: Workspace Admin, Board Admin and Board Member (read-only once archived)."
+    },
+    "TicketComment": {
+      "label": "Comment, and edit or delete your own comments",
+      "whoCan": "Comment, and edit or delete your own comments: Workspace Admin, Board Admin and Board Member (read-only once archived)."
+    },
+    "TicketWatch": {
+      "label": "Watch tickets and change who watches them",
+      "whoCan": "Watch tickets and change who watches them: Workspace Admin, Board Admin and Board Member (read-only once archived)."
+    },
+    "LabelCreate": {
+      "label": "Create labels (from a ticket's label picker)",
+      "whoCan": "Create labels (from a ticket's label picker): Workspace Admin, Board Admin and Board Member (read-only once archived)."
+    },
+    "RecurringManage": {
+      "label": "Create, edit, pause and delete recurring tickets",
+      "whoCan": "Create, edit, pause and delete recurring tickets: Workspace Admin, Board Admin and Board Member (read-only once archived)."
+    },
+    "CommentDeleteAny": {
+      "label": "Delete anyone's comment",
+      "whoCan": "Delete anyone's comment: Workspace Admin and Board Admin (read-only once archived)."
+    },
+    "BoardManage": {
+      "label": "Board settings: name, columns, auto-archive; rename, recolour and delete labels",
+      "whoCan": "Board settings: name, columns, auto-archive; rename, recolour and delete labels: Workspace Admin and Board Admin (read-only once archived)."
+    },
+    "BoardManageMembers": {
+      "label": "Add, remove and change the role of board members",
+      "whoCan": "Add, remove and change the role of board members: Workspace Admin and Board Admin (read-only once archived)."
+    },
+    "BoardInvite": {
+      "label": "Invite people to the board by email",
+      "whoCan": "Invite people to the board by email: Workspace Admin and Board Admin (read-only once archived)."
+    },
+    "BoardChangePrefix": {
+      "label": "Change a board's prefix (until it has tickets)",
+      "whoCan": "Change a board's prefix (until it has tickets): Workspace Admin (read-only once archived)."
+    },
+    "BoardArchive": {
+      "label": "Archive and restore boards",
+      "whoCan": "Archive and restore boards: Workspace Admin."
+    },
+    "BoardDelete": {
+      "label": "Delete a board for good (only once it is archived)",
+      "whoCan": "Delete a board for good (only once it is archived): Workspace Admin."
+    },
+    "BoardCreate": {
+      "label": "Create boards",
+      "whoCan": "Create boards: Workspace Admin."
+    },
+    "WorkspaceManageUsers": {
+      "label": "Invite, disable and change the role of users",
+      "whoCan": "Invite, disable and change the role of users: Workspace Admin."
+    },
+    "WorkspaceManageSettings": {
+      "label": "Workspace settings and notification defaults",
+      "whoCan": "Workspace settings and notification defaults: Workspace Admin."
+    }
+  }
+}

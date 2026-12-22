@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Added
+- A connected AI assistant can answer questions about the app: it reads the help pages, and sees what you may do in the workspace and on a board, and who can do the rest (#179)
+
 ## 0.10.0 (2026-12-22)
 
 ### Changed
