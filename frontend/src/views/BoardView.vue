@@ -61,10 +61,25 @@ const toast = useAppToast();
 const prefix = computed(() => String(route.params.prefix ?? ""));
 /** The tickets of the board being opened, asked for together with the board instead of after it (#181). */
 let early: { id: string; tickets: Promise<Ticket[]> } | null = null;
+/** Followed live from that moment too, or a change made while the board loads would be missed. */
+const openingId = ref<string>();
+/**
+ * Tickets changed here since the latest list request went out (null: gone from the board). Its answer may
+ * be from before those changes, so they are put over it (#147).
+ */
+let changedSinceRequest = new Map<string, Ticket | null>();
+/** Those that came onto the board here meanwhile (created, restored): the answer may not have them yet. */
+let addedSinceRequest = new Set<string>();
+function listRequested() {
+  changedSinceRequest = new Map();
+  addedSinceRequest = new Set();
+}
 const { board, loading, notFound, error, load, apply, can, title } = useBoard(prefix, (id) => {
   const loading = ticketService.list(id);
   loading.catch(() => {}); // loadTickets handles it; not at all when the board itself fails
   early = { id, tickets: loading };
+  openingId.value = id;
+  listRequested();
 });
 usePageTitle(title);
 
@@ -160,26 +175,18 @@ const ticketsError = ref<string | null>(null);
 /** False until the board's tickets are known: before that, "No tickets" would be a guess (#181). */
 const ticketsReady = ref(false);
 let latestTickets = 0;
-/**
- * Tickets changed here since the latest list request went out (null: gone from the board). Its answer may
- * be from before those changes, so they are put over it (#147).
- */
-let changedSinceRequest = new Map<string, Ticket | null>();
-/** Those that came onto the board here meanwhile (created, restored): the answer may not have them yet. */
-let addedSinceRequest = new Set<string>();
 async function loadTickets() {
   const b = board.value;
   const request = ++latestTickets;
-  changedSinceRequest = new Map();
-  addedSinceRequest = new Set();
   if (!b) {
     tickets.value = [];
     return;
   }
-  const running = early?.id === b.id ? early.tickets : ticketService.list(b.id);
+  const running = early?.id === b.id ? early.tickets : null;
   early = null;
+  if (!running) listRequested();
   try {
-    const loaded = await running;
+    const loaded = await (running ?? ticketService.list(b.id));
     if (request === latestTickets) {
       tickets.value = withLocalChanges(loaded);
       ticketsError.value = null;
@@ -288,9 +295,11 @@ watch(() => board.value?.id, async (id) => {
   }
 }, { immediate: true });
 
+/** The board access was lost to: an answer still on its way must not keep it again. */
+let lostId: string | null = null;
 /** What the page shows is what it starts from next time (#181). Not after a failed list: that shows none. */
 watch([board, tickets, labels, assignable], () => {
-  if (board.value && ticketsReady.value && !ticketsError.value)
+  if (board.value && board.value.id !== lostId && ticketsReady.value && !ticketsError.value)
     keepBoard({ board: board.value, tickets: tickets.value, labels: labels.value, assignable: assignable.value });
 });
 
@@ -632,6 +641,11 @@ async function onDragEnd(event: SortableEvent) {
  */
 const panel = ref<InstanceType<typeof TicketPanel> | null>(null);
 const workspace = useWorkspaceStore();
+/** The board and its tickets are asked for together, so one failing usually means both did. */
+function retry() {
+  if (error.value) void load();
+  void loadTickets();
+}
 let reloadWhenSettled = false;
 function reloadBoard() {
   if (dragging.value || movesInFlight.value > 0) {
@@ -668,12 +682,12 @@ async function refreshBoard() {
 }
 function lostAccess() {
   const name = board.value?.name ?? "this board";
-  if (board.value) forgetBoard(board.value.id);
+  if (board.value) forgetBoard((lostId = board.value.id));
   toast.error(`You no longer have access to ${name}.`);
   void workspace.loadBoards();
   void router.push("/");
 }
-useLiveBoard(computed(() => board.value?.id), {
+useLiveBoard(computed(() => board.value?.id ?? openingId.value), {
   ticketChanged(card) {
     const shown = tickets.value.find((t) => t.id === card.id) ?? archived.value?.find((t) => t.id === card.id);
     if (!isNotOlder(card, shown)) return;
@@ -825,14 +839,14 @@ async function onRestore() {
 
 <template>
   <div class="enter-children-fade flex h-full flex-col">
-    <BoardSkeleton v-if="(loading && !board) || (board && !ticketsReady)" />
+    <BoardSkeleton v-if="(loading && !board) || (board && !ticketsReady && (tab === 'board' || tab === 'backlog'))" />
     <EmptyState
       v-else-if="notFound"
       :icon="SearchX"
       title="Board not found"
       description="It doesn't exist, or you aren't a member of it."
     />
-    <ErrorState v-else-if="error" :message="error.message" @retry="load" />
+    <ErrorState v-else-if="error && !board" :message="error.message" @retry="load" />
 
     <template v-else-if="board">
       <div
@@ -921,8 +935,8 @@ async function onRestore() {
         No tickets match these filters.
         <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
       </p>
-      <p v-if="ticketsError" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
-        {{ ticketsError }} <button class="underline" @click="loadTickets">Try again</button>
+      <p v-if="ticketsError || error" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
+        {{ ticketsError ?? error?.message }} <button class="underline" @click="retry">Try again</button>
       </p>
 
       <div v-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">

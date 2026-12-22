@@ -52,7 +52,10 @@ export function useBoard(prefix: Ref<string>, onOpen?: (boardId: string) => void
       }
       if (onOpen && board.value?.id !== summary.id) {
         onOpen(summary.id);
-        board.value = keptBoard(summary.id)?.board ?? null;
+        const kept = keptBoard(summary.id)?.board;
+        // Renamed meanwhile: its tickets' keys, and so their links, have the old prefix.
+        if (kept && kept.prefix !== summary.prefix) forgetBoard(summary.id);
+        board.value = kept?.prefix === summary.prefix ? kept : null;
       }
       const loaded = await boardService.get(summary.id);
       if (request !== latest) return;
@@ -60,7 +63,13 @@ export function useBoard(prefix: Ref<string>, onOpen?: (boardId: string) => void
     } catch (err) {
       if (request !== latest) return;
       const apiError = toApiError(err);
-      if (board.value && (apiError.status === 404 || apiError.status === 403)) forgetBoard(board.value.id);
+      const gone = apiError.status === 404 || apiError.status === 403;
+      // A board already on screen stays there when only its refresh failed; the page shows the error above it.
+      if (board.value && !gone) {
+        error.value = apiError;
+        return;
+      }
+      if (board.value) forgetBoard(board.value.id);
       if (apiError.status === 404) notFound.value = true;
       else error.value = apiError;
       board.value = null;

@@ -104,6 +104,29 @@ describe("useBoard", () => {
       stop();
     });
 
+    it("stays on screen, with the error, when only the refresh fails", async () => {
+      kept(full("a", "AA"));
+      vi.mocked(boardService.get).mockRejectedValue(new Error("network"));
+      const { state, stop } = run("AA", vi.fn());
+      await flushPromises();
+
+      expect(state.board.value?.id).toBe("a");
+      expect(state.error.value).not.toBeNull();
+      expect(state.loading.value).toBe(false);
+      stop();
+    });
+
+    it("is not used when its prefix changed meanwhile: its links would be dead", async () => {
+      kept(full("a", "OLD"));
+      vi.mocked(boardService.get).mockReturnValue(new Promise(() => {}));
+      const { state, stop } = run("AA", vi.fn());
+      await flushPromises();
+
+      expect(state.board.value).toBeNull();
+      expect(keptBoard("a")).toBeUndefined();
+      stop();
+    });
+
     it("goes away, also from memory, when the user can no longer see it", async () => {
       kept(full("a", "AA"));
       vi.mocked(boardService.get).mockRejectedValue({ isAxiosError: true, response: { status: 404, data: { code: "BOARD_NOT_FOUND", message: "Board not found." } } });
