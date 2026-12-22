@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Added
+- A connected AI assistant can answer questions about the app: it reads the help pages, and sees what you may do in the workspace and on a board, and who can do the rest (#179)
+
 ### Changed
 - After a password change or reset, the confirmation says when connected AI assistants were disconnected too, and where to connect them again. Before, only the assistant asked to reconnect, without saying why (#178)
 - Opening a board is smoother: one you opened before shows its cards at once and refreshes in the background, and a new one no longer flashes empty columns before its cards arrive (#181)

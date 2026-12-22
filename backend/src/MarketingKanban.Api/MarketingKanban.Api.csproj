@@ -17,6 +17,11 @@
     <PackageReference Include="System.Text.Json" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The help pages' text for AI assistants (#179): part of the dll, not a file next to it. -->
+    <Content Remove="Mcp/help.json" />
+    <EmbeddedResource Include="Mcp/help.json" LogicalName="help.json" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="MarketingKanban.Tests" />
   </ItemGroup>
 
