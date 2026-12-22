@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Changed
+- Empty pages and lists ("The backlog is empty", "No recurring tickets yet", "No archived tickets" and the others) show their message in the middle of the space instead of at the top (#180)
+
 ## 0.10.0 (2026-12-22)
 
 ### Changed
