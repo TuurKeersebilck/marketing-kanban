@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
-import { authService } from "@/services/auth";
+import { assistantsDisconnected, authService } from "@/services/auth";
 
 const token = useLinkToken();
 const password = ref("");
@@ -22,12 +22,16 @@ const confirmError = computed(() =>
 );
 
 const { execute: reset, loading, error } = useApiCall((p: string) => authService.resetPassword(token, p));
+/** "Your connected AI assistant was disconnected too…", or "" (#178). */
+const assistants = ref("");
 
 async function submit() {
   touched.value = true;
   if (passwordError.value || confirmError.value || loading.value) return;
-  await reset(password.value);
-  if (!error.value) done.value = true;
+  const changed = await reset(password.value);
+  if (error.value || !changed) return;
+  assistants.value = assistantsDisconnected(changed.disconnectedAssistants);
+  done.value = true;
 }
 
 const fieldError = computed(() => error.value?.fieldErrors.password?.[0] ?? null);
@@ -43,6 +47,7 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
       <p class="text-sm text-muted-foreground">
         Your password is changed. You were signed out everywhere; sign in with the new one.
       </p>
+      <p v-if="assistants" class="text-sm text-muted-foreground" data-testid="reset-assistants">{{ assistants }}</p>
       <Button variant="highlight" size="lg" as-child class="w-full"><RouterLink to="/login">Sign in</RouterLink></Button>
     </div>
 

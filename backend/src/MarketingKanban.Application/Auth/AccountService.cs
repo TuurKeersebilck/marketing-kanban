@@ -15,7 +15,8 @@ public sealed class AccountService(
     IPasswordHasher<User> hasher,
     LoginThrottle throttle,
     ICurrentUser currentUser,
-    Realtime.IBoardEvents events)
+    Realtime.IBoardEvents events,
+    TimeProvider time)
 {
     public const int MaxDisplayNameLength = 100;
 
@@ -36,7 +37,8 @@ public sealed class AccountService(
     /// A wrong one counts towards a lockout like signing in has (its own counter). Every other session ends; the one
     /// making the change (<paramref name="keepSessionId"/>) stays signed in.
     /// </summary>
-    public async Task ChangePasswordAsync(string currentPassword, string newPassword, Guid? keepSessionId, CancellationToken ct)
+    /// <returns>How many connected AI assistants it disconnected, for the confirmation (#178).</returns>
+    public async Task<int> ChangePasswordAsync(string currentPassword, string newPassword, Guid? keepSessionId, CancellationToken ct)
     {
         var user = await CallerAsync(ct);
         // Its own key, not the login one: someone at an unlocked computer guessing here must not
@@ -58,11 +60,17 @@ public sealed class AccountService(
         user.PasswordHash = hasher.HashPassword(user, newPassword);
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == user.Id && s.Id != keepSessionId).ExecuteDeleteAsync(ct);
-        await db.McpConnections.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(ct); // connected AI assistants too (#156)
+        // Connected AI assistants too (#156). The ones that still worked first, for the count: not an unfinished
+        // approval, not one that expired.
+        var now = time.GetUtcNow();
+        var connections = db.McpConnections.Where(c => c.UserId == user.Id);
+        var assistants = await connections.Where(c => c.RefreshTokenHash != null && c.RefreshExpiresAt > now).ExecuteDeleteAsync(ct);
+        await connections.ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         throttle.Reset(key);
         await events.SessionsEndedAsync(user.Id, CancellationToken.None);
+        return assistants;
     }
 
     /// <summary>The app scales a picture to 256 px before upload (a few dozen KB); this only stops abuse.</summary>

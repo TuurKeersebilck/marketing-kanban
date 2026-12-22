@@ -425,11 +425,14 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         await SetUpAsync();
         var ann = (await ConnectAsync(_ann)).Access;
         var bob = await ConnectAsync(_bob);
+        await ConnectAsync(_bob); // a second assistant
 
         await As(_admin).PostAsync($"/api/users/{_ann.Id}/disable", null);
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(ann));
 
-        (await As(_bob).PostAsJsonAsync("/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = "another long password" })).EnsureSuccessStatusCode();
+        var changed = await As(_bob).PostAsJsonAsync("/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = "another long password" });
+        // The page says how many were disconnected (#178).
+        Assert.Equal(2, (await Json(changed)).GetProperty("disconnectedAssistants").GetInt32());
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(bob.Access));
         Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(bob.ClientId, bob.Refresh)).StatusCode);
     }

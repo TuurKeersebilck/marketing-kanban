@@ -22,6 +22,9 @@ public sealed record ResetPasswordRequest(
 
 public sealed record UpdateProfileRequest([Required, MaxLength(AccountService.MaxDisplayNameLength * 2)] string? DisplayName);
 
+/// <summary>After a password change or reset: how many connected AI assistants it disconnected, so the page can say so (#178).</summary>
+public sealed record PasswordChangedDto(int DisconnectedAssistants);
+
 public sealed record ChangePasswordRequest(
     [Required, MaxLength(PasswordRules.MaxLength)] string? CurrentPassword,
     [Required, MaxLength(PasswordRules.MaxLength)] string? NewPassword);
@@ -80,11 +83,8 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     [HttpPost("reset-password")]
     [AllowAnonymous]
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
-    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken ct)
-    {
-        await resets.ResetAsync(request.Token!, request.Password!, ct);
-        return NoContent();
-    }
+    public async Task<PasswordChangedDto> ResetPassword(ResetPasswordRequest request, CancellationToken ct) =>
+        new(await resets.ResetAsync(request.Token!, request.Password!, ct));
 
     [HttpGet("me")]
     [Authorize]
@@ -125,9 +125,6 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     [HttpPost("change-password")]
     [Authorize]
     [EnableRateLimiting(LoginRateLimit.Policy)]
-    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
-    {
-        await account.ChangePasswordAsync(request.CurrentPassword!, request.NewPassword!, AuthCookie.SessionId(User), ct);
-        return NoContent();
-    }
+    public async Task<PasswordChangedDto> ChangePassword(ChangePasswordRequest request, CancellationToken ct) =>
+        new(await account.ChangePasswordAsync(request.CurrentPassword!, request.NewPassword!, AuthCookie.SessionId(User), ct));
 }
