@@ -21,6 +21,7 @@ import { buildTimeline } from "@/lib/timeline";
 import { AUTOMATION, type TicketActivity } from "@/lib/activity";
 import { COMMENT_MAX_BODY, commentService, type Comment } from "@/services/comments";
 import { ticketService } from "@/services/tickets";
+import { vAutoAnimate } from "@/lib/autoAnimate";
 
 // Tiptap: the same chunk as the description editor, loaded with the first editor the panel shows.
 const CommentEditor = defineAsyncComponent(() => import("@/components/tickets/CommentEditor.vue"));
@@ -206,8 +207,10 @@ async function remove() {
       One rail down the left: comments hang off it with their author's avatar and sit on a card (they are
       what people come to read), changes are quiet one-liners with a dot on the rail.
     -->
+    <!-- A comment added or deleted, here or by someone else, slides in or out (#174). -->
     <ul
       v-if="entries.length"
+      v-auto-animate
       class="relative flex flex-col gap-3 before:absolute before:top-3 before:bottom-3 before:left-[13.5px] before:w-px before:bg-border"
     >
       <template v-for="entry in entries" :key="entry.key">
