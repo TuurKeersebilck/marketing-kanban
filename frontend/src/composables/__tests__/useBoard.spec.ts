@@ -7,6 +7,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { boardService, type Board } from "@/services/boards";
 import { authService } from "@/services/auth";
+import { forgetBoard, keepBoard, keptBoard } from "@/lib/keptBoard";
 
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
@@ -22,10 +23,10 @@ const full = (id: string, prefix: string): Board => ({
   id, name: id, prefix, isArchived: false, prefixLocked: false, columns: [], permissions: ["BoardView"],
 });
 
-function run(prefix: string) {
+function run(prefix: string, onOpen?: (id: string) => void) {
   const route = ref(prefix);
   const scope = effectScope();
-  const state = scope.run(() => useBoard(route))!;
+  const state = scope.run(() => useBoard(route, onOpen))!;
   return { route, state, stop: () => scope.stop() };
 }
 
@@ -53,6 +54,90 @@ describe("useBoard", () => {
     expect(state.notFound.value).toBe(true);
     expect(boardService.get).not.toHaveBeenCalled();
     stop();
+  });
+
+  describe("a board shown before (#181)", () => {
+    const kept = (board: Board) => keepBoard({ board, tickets: [], labels: [], assignable: [] });
+    beforeEach(() => {
+      vi.mocked(boardService.list).mockResolvedValue(summaries);
+      forgetBoard("a");
+    });
+
+    it("shows at once and is then replaced by the fresh one; its id is known before that answer", async () => {
+      kept({ ...full("a", "AA"), name: "Old" });
+      let answer!: (b: Board) => void;
+      vi.mocked(boardService.get).mockReturnValue(new Promise((r) => (answer = r)));
+      const onOpen = vi.fn();
+      const { state, stop } = run("AA", onOpen);
+      await flushPromises();
+
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith("a");
+      expect(state.board.value?.name).toBe("Old");
+      answer({ ...full("a", "AA"), name: "New" });
+      await flushPromises();
+      expect(state.board.value?.name).toBe("New");
+      stop();
+    });
+
+    it("is not used without onOpen: Board settings' forms must not start from old values", async () => {
+      kept(full("a", "AA"));
+      vi.mocked(boardService.get).mockReturnValue(new Promise(() => {}));
+      const { state, stop } = run("AA");
+      await flushPromises();
+
+      expect(state.board.value).toBeNull();
+      stop();
+    });
+
+    it("keeps a change made while the fresh one was still loading", async () => {
+      kept(full("a", "AA"));
+      let answer!: (b: Board) => void;
+      vi.mocked(boardService.get).mockReturnValue(new Promise((r) => (answer = r)));
+      const { state, stop } = run("AA", vi.fn());
+      await flushPromises();
+
+      state.apply({ ...full("a", "AA"), name: "Renamed" });
+      answer(full("a", "AA"));
+      await flushPromises();
+      expect(state.board.value?.name).toBe("Renamed");
+      expect(state.loading.value).toBe(false);
+      stop();
+    });
+
+    it("stays on screen, with the error, when only the refresh fails", async () => {
+      kept(full("a", "AA"));
+      vi.mocked(boardService.get).mockRejectedValue(new Error("network"));
+      const { state, stop } = run("AA", vi.fn());
+      await flushPromises();
+
+      expect(state.board.value?.id).toBe("a");
+      expect(state.error.value).not.toBeNull();
+      expect(state.loading.value).toBe(false);
+      stop();
+    });
+
+    it("is not used when its prefix changed meanwhile: its links would be dead", async () => {
+      kept(full("a", "OLD"));
+      vi.mocked(boardService.get).mockReturnValue(new Promise(() => {}));
+      const { state, stop } = run("AA", vi.fn());
+      await flushPromises();
+
+      expect(state.board.value).toBeNull();
+      expect(keptBoard("a")).toBeUndefined();
+      stop();
+    });
+
+    it("goes away, also from memory, when the user can no longer see it", async () => {
+      kept(full("a", "AA"));
+      vi.mocked(boardService.get).mockRejectedValue({ isAxiosError: true, response: { status: 404, data: { code: "BOARD_NOT_FOUND", message: "Board not found." } } });
+      const { state, stop } = run("AA", vi.fn());
+      await flushPromises();
+
+      expect(state.board.value).toBeNull();
+      expect(state.notFound.value).toBe(true);
+      expect(keptBoard("a")).toBeUndefined();
+      stop();
+    });
   });
 
   it("ignores a slower answer for the board the user already left", async () => {
