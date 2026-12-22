@@ -264,9 +264,10 @@ html.is-dragging * {
     & > * { animation: none; }
   }
 }
-/* The column a full page sits in (home, my tasks, settings, help, board settings): same width and margins. */
+/* The column a full page sits in (home, my tasks, settings, help, board settings): same width and margins.
+   At least as high as the window, so an empty state can sit in the middle (#180). */
 @utility page-container {
-  @apply mx-auto flex w-full max-w-5xl flex-col px-4 pt-6 pb-16 sm:px-8 sm:pt-10 enter-children;
+  @apply mx-auto flex min-h-full w-full max-w-5xl flex-col px-4 pt-6 pb-16 sm:px-8 sm:pt-10 enter-children;
 }
 /* The subject of a page, in the display face. */
 @utility page-title {
