@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Changed
+- After a password change or reset, the confirmation says when connected AI assistants were disconnected too, and where to connect them again. Before, only the assistant asked to reconnect, without saying why (#178)
+
 ## 0.10.0 (2026-12-22)
 
 ### Changed

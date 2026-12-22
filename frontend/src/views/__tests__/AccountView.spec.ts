@@ -150,7 +150,7 @@ describe("AccountView", () => {
   });
 
   it("changes the password and clears the form", async () => {
-    vi.mocked(authService.changePassword).mockResolvedValue();
+    vi.mocked(authService.changePassword).mockResolvedValue({ disconnectedAssistants: 0 });
     const wrapper = mountView();
     await wrapper.get("[data-testid=account-current]").setValue("old passphrase");
     await wrapper.get("[data-testid=account-new]").setValue("new passphrase!");
@@ -160,7 +160,22 @@ describe("AccountView", () => {
 
     expect(authService.changePassword).toHaveBeenCalledWith("old passphrase", "new passphrase!");
     expect((wrapper.get("[data-testid=account-current]").element as HTMLInputElement).value).toBe("");
-    expect(success).toHaveBeenCalledWith("Password changed. Other devices were signed out.");
+    expect(success).toHaveBeenCalledWith("Password changed. Other devices were signed out.", undefined);
+  });
+
+  it("says when the change disconnected a connected AI assistant (#178)", async () => {
+    vi.mocked(authService.changePassword).mockResolvedValue({ disconnectedAssistants: 1 });
+    const wrapper = mountView();
+    await wrapper.get("[data-testid=account-current]").setValue("old passphrase");
+    await wrapper.get("[data-testid=account-new]").setValue("new passphrase!");
+    await wrapper.get("[data-testid=account-confirm]").setValue("new passphrase!");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(success).toHaveBeenCalledWith(
+      "Password changed. Other devices were signed out.",
+      "Your connected AI assistant was disconnected too: connect it again under Settings, AI assistants.",
+    );
   });
 
   it("shows a wrong current password next to the field", async () => {

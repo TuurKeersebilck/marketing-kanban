@@ -61,7 +61,8 @@ public sealed class PasswordResetService(
     }
 
     /// <summary>Sets the new password, uses up the token and ends every session of the account.</summary>
-    public async Task ResetAsync(string token, string newPassword, CancellationToken ct)
+    /// <returns>How many connected AI assistants it disconnected, for the confirmation (#178).</returns>
+    public async Task<int> ResetAsync(string token, string newPassword, CancellationToken ct)
     {
         var hash = SecureTokens.Hash(token);
         var now = time.GetUtcNow();
@@ -84,11 +85,14 @@ public sealed class PasswordResetService(
         user.PasswordHash = hasher.HashPassword(user, newPassword);
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
+        // Connected ones only: an approval whose code was never exchanged had no tokens to lose.
+        var assistants = await db.McpConnections.CountAsync(c => c.UserId == user.Id && c.RefreshTokenHash != null, ct);
         await db.McpConnections.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(ct); // connected AI assistants too (#156)
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         // The mailbox is proven: failed tries with the old password no longer block signing in with the new one.
         throttle.Reset(PasswordRules.Normalize(user.Email!));
         await events.SessionsEndedAsync(user.Id, CancellationToken.None);
+        return assistants;
     }
 }

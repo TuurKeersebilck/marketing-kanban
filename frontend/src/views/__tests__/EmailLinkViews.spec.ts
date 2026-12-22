@@ -12,7 +12,8 @@ import { authService } from "@/services/auth";
 import { inviteService } from "@/services/invites";
 import { browser } from "@/router/guards";
 
-vi.mock("@/services/auth", () => ({
+vi.mock("@/services/auth", async (orig) => ({
+  ...(await orig<typeof import("@/services/auth")>()),
   authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn(), forgotPassword: vi.fn(), resetPassword: vi.fn() },
 }));
 vi.mock("@/services/invites", () => ({ inviteService: { lookup: vi.fn(), accept: vi.fn(), inviteToWorkspace: vi.fn() } }));
@@ -133,11 +134,21 @@ describe("ResetPasswordView", () => {
   }
 
   it("saves the new password with the token from the fragment", async () => {
-    vi.mocked(authService.resetPassword).mockResolvedValue();
+    vi.mocked(authService.resetPassword).mockResolvedValue({ disconnectedAssistants: 0 });
     const { wrapper } = await submit("/reset-password#tok456");
 
     expect(authService.resetPassword).toHaveBeenCalledWith("tok456", "a brand new password");
     expect(wrapper.find("[data-testid=reset-done]").exists()).toBe(true);
+    expect(wrapper.find("[data-testid=reset-assistants]").exists()).toBe(false);
+  });
+
+  it("says when connected AI assistants were disconnected too (#178)", async () => {
+    vi.mocked(authService.resetPassword).mockResolvedValue({ disconnectedAssistants: 2 });
+    const { wrapper } = await submit("/reset-password#tok456");
+
+    expect(wrapper.get("[data-testid=reset-assistants]").text()).toBe(
+      "Your 2 connected AI assistants were disconnected too: connect them again under Settings, AI assistants.",
+    );
   });
 
   it("offers a new link when the token is no longer valid", async () => {
