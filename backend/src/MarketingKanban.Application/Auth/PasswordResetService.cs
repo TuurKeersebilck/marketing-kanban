@@ -85,9 +85,11 @@ public sealed class PasswordResetService(
         user.PasswordHash = hasher.HashPassword(user, newPassword);
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
-        // Working ones only, as Settings lists them: not an unfinished approval, not one that expired.
-        var assistants = await db.McpConnections.CountAsync(c => c.UserId == user.Id && c.RefreshTokenHash != null && c.RefreshExpiresAt > now, ct);
-        await db.McpConnections.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(ct); // connected AI assistants too (#156)
+        // Connected AI assistants too (#156). The ones that still worked first, for the count: not an unfinished
+        // approval, not one that expired.
+        var connections = db.McpConnections.Where(c => c.UserId == user.Id);
+        var assistants = await connections.Where(c => c.RefreshTokenHash != null && c.RefreshExpiresAt > now).ExecuteDeleteAsync(ct);
+        await connections.ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         // The mailbox is proven: failed tries with the old password no longer block signing in with the new one.
