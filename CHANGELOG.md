@@ -2,7 +2,7 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
-## Unreleased
+## 0.10.0 (2026-12-22)
 
 ### Changed
 - **Settings** are split into **Your account** (Profile, Notifications, AI assistants) and **Workspace** (General, Users, Notifications, AI assistants), in a menu on the left, or a dropdown on a phone. Your own notification choices and the defaults for everyone are on separate pages now; the test email moved to Workspace → Notifications. Old links keep working (#164)
