@@ -57,8 +57,8 @@ const ticket = { id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC
 const member: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"];
 const admin: BoardPermission[] = [...member, "BoardManage", "BoardManageMembers"];
 
-async function mountView(permissions: BoardPermission[]) {
-  current.value = makeBoard(permissions);
+async function mountView(permissions: BoardPermission[], isArchived = false) {
+  current.value = { ...makeBoard(permissions), isArchived };
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -122,6 +122,12 @@ describe("BoardView: managing columns from the board (#91)", () => {
     answer([{ ...ticket, title: "Relaunch" }]);
     await flushPromises();
     expect(wrapper.text()).toContain("Relaunch");
+  });
+
+  it("links to the settings of an archived board only for who may delete it there", async () => {
+    // What the API gives for an archived board: a Workspace Admin, and everyone else on it.
+    expect((await mountView(["BoardView", "BoardArchive", "BoardDelete"], true)).find("[data-testid=board-settings-link]").exists()).toBe(true);
+    expect((await mountView(["BoardView"], true)).find("[data-testid=board-settings-link]").exists()).toBe(false);
   });
 
   it("shows no column menu and no add slot to a Board Member", async () => {
