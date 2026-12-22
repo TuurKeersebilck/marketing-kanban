@@ -292,8 +292,8 @@ public class BoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
         var archived = await Json(archive);
         Assert.True(archived.GetProperty("isArchived").GetBoolean());
-        // Fresh permissions in the same request: only viewing and restoring are left.
-        Assert.Equal(["BoardView", "BoardArchive"], Permissions(archived));
+        // Fresh permissions in the same request: only viewing, restoring and deleting are left.
+        Assert.Equal(["BoardView", "BoardArchive", "BoardDelete"], Permissions(archived));
 
         var rename = await As(admin).PutAsJsonAsync($"/api/boards/{board.Id}", new { name = "x", prefix = "MKT" });
         Assert.Equal(HttpStatusCode.Forbidden, rename.StatusCode);

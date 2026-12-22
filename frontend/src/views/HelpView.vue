@@ -7,6 +7,8 @@ import { HELP_PAGES, HELP_TOPICS, helpTopic } from "@/help/topics";
 import { headingAnchor } from "@/help/search";
 import { usePageTitle } from "@/composables/usePageTitle";
 import ErrorState from "@/components/common/ErrorState.vue";
+import { APP_NAME } from "@/router/title";
+import { versionLabel } from "@/lib/version";
 
 /** The in-app help (#65): `/help` lists the topics, `/help/<topic>` shows one. */
 const route = useRoute();
@@ -113,14 +115,15 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
       </div>
     </nav>
 
-    <section ref="root" class="min-w-0 flex-1" data-testid="help">
+    <!-- enter-children (#168): the index, and each topic (keyed), fade in when they open. -->
+    <section ref="root" class="enter-children min-w-0 flex-1" data-testid="help">
       <template v-if="unknown">
         <h2 class="page-title" data-testid="help-title">There is no help page here</h2>
         <p class="mt-3 text-sm text-muted-foreground"><RouterLink to="/help" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">See all help topics</RouterLink></p>
       </template>
 
       <template v-else-if="topic">
-        <div class="max-w-[70ch]">
+        <div :key="topic.slug" class="max-w-[70ch]">
           <RouterLink
             to="/help"
             class="-ml-2 mb-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80 xl:hidden"
@@ -173,6 +176,8 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
             </RouterLink>
           </li>
         </ul>
+        <!-- Which version this installation runs (#167): worth giving when asking about a problem. -->
+        <p class="mt-10 text-xs text-muted-foreground tabular-nums" data-testid="help-version">{{ APP_NAME }} version {{ versionLabel }}</p>
       </template>
     </section>
   </div>

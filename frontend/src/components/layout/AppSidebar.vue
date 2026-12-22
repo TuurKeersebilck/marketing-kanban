@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import UserAvatar from "@/components/common/UserAvatar.vue";
+import { versionLabel } from "@/lib/version";
 import BoardMark from "@/components/common/BoardMark.vue";
 import WorkspaceLogo from "./WorkspaceLogo.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
@@ -153,7 +154,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
         </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton as-child tooltip="Settings" :is-active="route.path.startsWith('/settings')">
-            <RouterLink :to="auth.can('WorkspaceManageSettings') ? '/settings' : '/settings/account'">
+            <RouterLink to="/settings">
               <Settings />
               <span>Settings</span>
             </RouterLink>
@@ -188,12 +189,15 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
               </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem as-child>
-                <RouterLink to="/settings/account" data-testid="profile-account"><UserRound class="size-4" /> Account</RouterLink>
+                <RouterLink to="/settings/account" data-testid="profile-account"><UserRound class="size-4" /> Profile</RouterLink>
               </DropdownMenuItem>
               <DropdownMenuItem as-child>
                 <RouterLink to="/settings/notifications" data-testid="profile-notifications"><Bell class="size-4" /> Notifications</RouterLink>
               </DropdownMenuItem>
               <DropdownMenuItem data-testid="sign-out" @select="signOut"><LogOut class="size-4" /> Sign out</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <!-- Which version this installation runs (#167). -->
+              <p class="px-2 py-1 text-xs text-muted-foreground tabular-nums" data-testid="app-version">Version {{ versionLabel }}</p>
             </DropdownMenuContent>
           </DropdownMenu>
         </SidebarMenuItem>

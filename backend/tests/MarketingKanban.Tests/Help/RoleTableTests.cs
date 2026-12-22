@@ -37,10 +37,19 @@ public class RoleTableTests
     {
         var permission = Enum.Parse<Permission>(name);
         var row = Rows.Value.Single(r => r.Permission == name);
+        // The role columns are about a board where the permission exists: deleting one exists only once it is
+        // archived (#172), so its row says who may do it then, and its label says "only once it is archived".
+        var onlyArchived = permission == Permission.BoardDelete;
 
-        Assert.Equal(RolePermissions.Grants(WorkspaceRole.Admin, null, permission), row.WorkspaceAdmin);
-        Assert.Equal(RolePermissions.Grants(WorkspaceRole.Member, BoardRole.Admin, permission), row.BoardAdmin);
-        Assert.Equal(RolePermissions.Grants(WorkspaceRole.Member, BoardRole.Member, permission), row.BoardMember);
+        Assert.Equal(RolePermissions.Grants(WorkspaceRole.Admin, null, permission, onlyArchived), row.WorkspaceAdmin);
+        Assert.Equal(RolePermissions.Grants(WorkspaceRole.Member, BoardRole.Admin, permission, onlyArchived), row.BoardAdmin);
+        Assert.Equal(RolePermissions.Grants(WorkspaceRole.Member, BoardRole.Member, permission, onlyArchived), row.BoardMember);
+        if (onlyArchived)
+        {
+            Assert.False(RolePermissions.Grants(WorkspaceRole.Admin, null, permission));
+            Assert.True(row.ArchivedBoard);
+            return;
+        }
         // A Workspace Member who isn't on the board has none of these: the help says so in words.
         Assert.False(RolePermissions.Grants(WorkspaceRole.Member, null, permission));
         if (permission.Scope() == PermissionScope.Workspace)

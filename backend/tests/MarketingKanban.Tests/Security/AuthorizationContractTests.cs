@@ -51,6 +51,7 @@ public class AuthorizationContractTests
         ["GET /api/boards/{boardId:guid}/auto-archive"] = Requires(Permission.BoardManage),
         ["PUT /api/boards/{boardId:guid}/auto-archive"] = Requires(Permission.BoardManage),
         ["POST /api/boards/{boardId:guid}/archive"] = Requires(Permission.BoardArchive),
+        ["DELETE /api/boards/{boardId:guid}"] = Requires(Permission.BoardDelete),
         ["POST /api/boards/{boardId:guid}/columns"] = Requires(Permission.BoardManage),
         ["PUT /api/boards/{boardId:guid}/columns/{columnId:guid}"] = Requires(Permission.BoardManage),
         ["POST /api/boards/{boardId:guid}/columns/{columnId:guid}/move"] = Requires(Permission.BoardManage),
@@ -147,6 +148,8 @@ public class AuthorizationContractTests
         ["POST /api/oauth/authorize"] = EndpointInventory.Authenticated,
         ["GET /api/me/mcp"] = EndpointInventory.Authenticated,
         ["DELETE /api/me/mcp/{id:guid}"] = EndpointInventory.Authenticated,
+        ["GET /api/settings/mcp/connections"] = Requires(Permission.WorkspaceManageUsers),
+        ["DELETE /api/settings/mcp/connections/{id:guid}"] = Requires(Permission.WorkspaceManageUsers),
         // Docker healthcheck; reports only Healthy/Unhealthy.
         ["ANY /api/health"] = Anonymous,
     };

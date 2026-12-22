@@ -1124,7 +1124,9 @@ async function copyLink() {
               @changed="refresh(ticket)"
             />
 
+            <!-- Keyed: another ticket is a new list, not one whose every entry animates out and in (#174). -->
             <TicketTimeline
+              :key="ticket.id"
               :people="assignable ?? []"
               :board-id="ticket.boardId"
               :ticket-id="ticket.id"

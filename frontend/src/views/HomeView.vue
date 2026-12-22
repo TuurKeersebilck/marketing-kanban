@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { useEventListener } from "@vueuse/core";
+import { useQuery } from "@tanstack/vue-query";
+import { queryClient } from "@/lib/queryClient";
 import { ArrowRight, ArrowUpRight, KanbanSquare, Plus } from "@lucide/vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
@@ -11,8 +12,8 @@ import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { Button } from "@/components/ui/button";
 import { toApiError } from "@/lib/apiError";
-import { boardService, type BoardOverview } from "@/services/boards";
-import { myTasksService } from "@/services/myTasks";
+import { boardOverviewQuery, type BoardOverview } from "@/services/boards";
+import { myTasksQuery } from "@/services/myTasks";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -21,44 +22,40 @@ import { useWorkspaceStore } from "@/stores/workspace";
  * the board with the matching filter, so they agree with what the board then shows.
  */
 const auth = useAuthStore();
-const { boards: sidebarBoards } = storeToRefs(useWorkspaceStore());
-const boards = ref<BoardOverview[]>([]);
-const loading = ref(true);
-const loaded = ref(false);
-const failed = ref<string | null>(null);
+const { boards: sidebarBoards, boardsLoaded: sidebarLoaded } = storeToRefs(useWorkspaceStore());
 const createOpen = ref(false);
-/** Open tickets assigned to you, counted like My tasks (the backlog included), which the tile links to. */
-const assignedToYou = ref<number | null>(null);
-/** "Now" for the greeting and the date; moved on at every reload, so a tab left open doesn't go stale. */
-const now = ref(new Date());
 const canCreate = computed(() => auth.can("BoardCreate"));
 
-let latest = 0;
-async function load() {
-  const mine = ++latest;
-  loading.value = true;
-  now.value = new Date();
-  try {
-    // My tasks only feeds one number: if it fails, the boards' own count stands in (see `assigned`).
-    const [result, tasks] = await Promise.all([boardService.overview(), myTasksService.get().catch(() => null)]);
-    if (mine !== latest) return;
-    boards.value = result;
-    assignedToYou.value = tasks ? tasks.tickets.length : null;
-    failed.value = null;
-    loaded.value = true;
-  } catch (err) {
-    if (mine === latest) failed.value = toApiError(err).message;
-  } finally {
-    if (mine === latest) loading.value = false;
-  }
-}
+// TanStack Query (#166): what Home showed last time shows at once while a fresh copy loads; the router may
+// already have started both requests, and coming back to the tab refreshes them.
+const overview = useQuery(boardOverviewQuery, queryClient);
+const tasks = useQuery(myTasksQuery, queryClient);
+const boards = computed<BoardOverview[]>(() => overview.data.value ?? []);
+// Also while Try again runs: a query without data goes back to pending when it fetches again.
+const loading = computed(() => overview.isPending.value);
+const loaded = computed(() => overview.data.value !== undefined);
+const failed = computed(() => (overview.error.value ? toApiError(overview.error.value).message : null));
+/** Open tickets assigned to you, counted like My tasks (the backlog included), which the tile links to. Only
+ *  when My tasks never loaded does the boards' own count stand in (see `assigned`): a failed refresh keeps
+ *  the last good number. */
+const assignedToYou = computed(() => tasks.data.value?.tickets.length ?? null);
+/** "Now" for the greeting and the date; moved on at every refresh, so a tab left open doesn't go stale. */
+const now = ref(new Date());
+watch(() => overview.dataUpdatedAt.value, () => (now.value = new Date()));
 
-onMounted(load);
-// A board created, renamed, archived or restored elsewhere in the app (the sidebar list follows those).
-watch(sidebarBoards, () => loaded.value && void load());
-// Coming back to the tab: others may have moved tickets meanwhile.
-useEventListener(document, "visibilitychange", () => {
-  if (document.visibilityState === "visible" && loaded.value) void load();
+function load() {
+  void overview.refetch();
+  void tasks.refetch();
+}
+// A board created, renamed, archived or restored elsewhere in the app (the sidebar list follows those): a new
+// request, also when one from before the change is still running. Not the sidebar's own first load.
+let sidebarWasLoaded = sidebarLoaded.value;
+watch(sidebarBoards, () => {
+  if (sidebarWasLoaded && loaded.value) {
+    void queryClient.invalidateQueries({ queryKey: boardOverviewQuery.queryKey });
+    void queryClient.invalidateQueries({ queryKey: myTasksQuery.queryKey });
+  }
+  sidebarWasLoaded = sidebarLoaded.value;
 });
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -105,7 +102,7 @@ const doneShare = (b: BoardOverview) => (b.open + b.done ? Math.round((b.done / 
 <template>
   <div class="page-container gap-8" data-testid="home">
     <LoadingState v-if="loading && !loaded" variant="cards" />
-    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load" />
+    <ErrorState v-else-if="failed && !loaded" :message="failed" @retry="load()" />
     <template v-else-if="!boards.length">
       <EmptyState
         v-if="canCreate"

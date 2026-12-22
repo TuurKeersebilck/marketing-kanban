@@ -37,7 +37,7 @@ describe("AccountView", () => {
     useAuthStore().user = { ...me } as never;
   });
 
-  const mountView = () => mount(AccountView, { global: { stubs: { SettingsTabs: true } } });
+  const mountView = () => mount(AccountView, { global: { stubs: { SettingsNav: true } } });
 
   it("saves the name on blur and updates the signed-in user", async () => {
     vi.mocked(authService.updateMe).mockResolvedValue({ ...me, displayName: "Ann Peeters" } as never);

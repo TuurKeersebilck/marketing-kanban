@@ -1,8 +1,11 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
-import { installAuthGuard } from "./guards";
+import { installAuthGuard, loadComponents } from "./guards";
 import { APP_NAME } from "./title";
 import { useAuthStore } from "@/stores/auth";
+import { queryClient } from "@/lib/queryClient";
+import { boardOverviewQuery } from "@/services/boards";
+import { myTasksQuery } from "@/services/myTasks";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -10,8 +13,13 @@ declare module "vue-router" {
     title?: string;
     /** Reachable without signing in. Everything else requires a session. */
     public?: boolean;
+    /** Starts the page's requests as soon as the user is known, before its code has arrived (#166). */
+    prefetch?: () => Promise<unknown>;
   }
 }
+
+/** The workspace's settings pages: without the permission you land on your own profile instead. */
+const workspaceSettingsOnly = () => useAuthStore().can("WorkspaceManageSettings") || { name: "settings-account" as const };
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -39,24 +47,64 @@ export const routes: RouteRecordRaw[] = [
     path: "/",
     component: AppLayout,
     children: [
-      { path: "", name: "home", component: () => import("@/views/HomeView.vue"), meta: { title: "Home" } },
-      { path: "my-tasks", name: "my-tasks", component: () => import("@/views/MyTasksView.vue"), meta: { title: "My tasks" } },
+      {
+        path: "",
+        name: "home",
+        component: () => import("@/views/HomeView.vue"),
+        meta: { title: "Home", prefetch: () => Promise.all([queryClient.prefetchQuery(boardOverviewQuery), queryClient.prefetchQuery(myTasksQuery)]) },
+      },
+      {
+        path: "my-tasks",
+        name: "my-tasks",
+        component: () => import("@/views/MyTasksView.vue"),
+        meta: { title: "My tasks", prefetch: () => queryClient.prefetchQuery(myTasksQuery) },
+      },
       { path: "help/:topic?", name: "help", component: () => import("@/views/HelpView.vue"), meta: { title: "Help" } },
+      // Settings (#164): your own pages for everyone, the workspace's for those allowed to change them.
+      // /settings itself was the admins' General page: it still opens the first page you can use.
       {
         path: "settings",
         name: "settings",
-        component: () => import("@/views/SettingsView.vue"),
-        meta: { title: "Settings" },
-        // General is the admins' page; everyone else starts on their own account.
-        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || { name: "settings-account" },
+        // Never shown: beforeEnter always moves on. Not a redirect, because those run before the auth guard
+        // has loaded who is signed in.
+        component: () => import("@/views/AccountView.vue"),
+        beforeEnter: () => ({ name: useAuthStore().can("WorkspaceManageSettings") ? "settings-workspace" : "settings-account" }),
       },
-      { path: "settings/account", name: "settings-account", component: () => import("@/views/AccountView.vue"), meta: { title: "Account" } },
-      { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
+      { path: "settings/account", name: "settings-account", component: () => import("@/views/AccountView.vue"), meta: { title: "Profile" } },
       {
         path: "settings/notifications",
         name: "settings-notifications",
         component: () => import("@/views/NotificationsView.vue"),
         meta: { title: "Notifications" },
+      },
+      {
+        path: "settings/assistants",
+        name: "settings-assistants",
+        component: () => import("@/views/AssistantsView.vue"),
+        meta: { title: "AI assistants" },
+      },
+      {
+        path: "settings/workspace",
+        name: "settings-workspace",
+        component: () => import("@/views/SettingsView.vue"),
+        meta: { title: "Workspace" },
+        beforeEnter: workspaceSettingsOnly,
+      },
+      { path: "settings/users", name: "settings-users", component: () => import("@/views/UsersView.vue"), meta: { title: "Users" } },
+      {
+        path: "settings/workspace/notifications",
+        name: "settings-workspace-notifications",
+        component: () => import("@/views/WorkspaceNotificationsView.vue"),
+        meta: { title: "Workspace notifications" },
+        beforeEnter: workspaceSettingsOnly,
+      },
+      {
+        path: "settings/workspace/assistants",
+        name: "settings-workspace-assistants",
+        component: () => import("@/views/WorkspaceAssistantsView.vue"),
+        meta: { title: "Workspace AI assistants" },
+        // The switch needs the settings permission, the list of connections the users permission: either opens it.
+        beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || useAuthStore().can("WorkspaceManageUsers") || { name: "settings-account" },
       },
       {
         // The ticket key is optional: /b/MKT is the board, /b/MKT/MKT-012 the board with that ticket open.
@@ -105,11 +153,31 @@ export const routes: RouteRecordRaw[] = [
 
 export { APP_NAME };
 
+const MAIN_PAGES = ["home", "my-tasks", "board"];
+
+/** A while after the first page is up, then when the browser has nothing to do: never competing with it. */
+function whenIdle(task: () => void) {
+  setTimeout(() => {
+    if ("requestIdleCallback" in window) window.requestIdleCallback(task, { timeout: 4000 });
+    else task();
+  }, 2000);
+}
+
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(), routes });
   installAuthGuard(router);
   router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
+  });
+  // After the first page someone signed in sees (also right after signing in), once the browser has
+  // nothing to do: the code of the pages people go to most, so the first click on them doesn't wait (#166).
+  let mainPagesLoading = false;
+  router.afterEach((to) => {
+    if (mainPagesLoading || to.meta.public || !useAuthStore().isSignedIn) return;
+    mainPagesLoading = true;
+    whenIdle(() => {
+      for (const record of router.getRoutes()) if (MAIN_PAGES.includes(String(record.name))) loadComponents([record]);
+    });
   });
   return router;
 }

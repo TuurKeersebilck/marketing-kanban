@@ -4,6 +4,7 @@ using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MarketingKanban.Application.Boards;
 
@@ -30,7 +31,7 @@ public sealed record BoardDto(
     IReadOnlyList<Permission> Permissions);
 
 public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
-    Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock)
+    Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock, IAttachmentStorage storage, ILogger<BoardService> logger)
 {
     public async Task<IReadOnlyList<BoardSummaryDto>> ListAsync(CancellationToken ct)
     {
@@ -129,6 +130,43 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, archived), ct);
         await events.BoardChangedAsync(boardId, ct); // read-only now (or again editable)
         return await ReadAsync(boardId, ct);
+    }
+
+    /// <summary>
+    /// Deletes an archived board for good (#172, business-rules#Boards): its tickets with their comments, history,
+    /// attachments and notifications, its recurring tickets, columns, labels, members and invites. People stay.
+    /// <list type="bullet">
+    /// <item>One transaction. The first statement locks the board row and checks it is still archived, so a
+    /// restore at the same moment either happens first (then this refuses) or waits and finds nothing.</item>
+    /// <item>Tickets and recurring tickets go first, on their own: they point at the board's columns with
+    /// RESTRICT. Postgres does get the board's cascade alone right today (checked), but this way nothing
+    /// depends on the order it runs those cascades in.</item>
+    /// <item>The files after the commit, as a ticket delete does; one that can't be removed is left for the
+    /// daily orphan sweep, like a file uploaded at the same moment.</item>
+    /// </list>
+    /// </summary>
+    public async Task DeleteAsync(Guid boardId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardDelete, boardId, ct);
+        string prefix;
+        List<Guid> files;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            // A no-op update: it takes the row lock until the commit.
+            if (await db.Boards.Where(b => b.Id == boardId && b.IsArchived)
+                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, true), ct) == 0)
+                throw new ConflictException("BOARD_NOT_ARCHIVED", "Only an archived board can be deleted. Archive it first.");
+            prefix = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Prefix).SingleAsync(ct);
+            files = await db.Attachments.Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
+            await db.Tickets.Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
+            await db.RecurringTasks.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
+            await db.Boards.Where(b => b.Id == boardId).ExecuteDeleteAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        var removed = files.Count(storage.Delete);
+        logger.LogInformation("Board {BoardId} ({Prefix}) deleted for good by user {UserId}: {Files} files removed, {Left} left for the sweep",
+            boardId, prefix, currentUser.UserId, removed, files.Count - removed);
+        await events.BoardChangedAsync(boardId, ct); // open tabs reload it and find it gone
     }
 
     /// <summary>The board as the API returns it; for services that changed it (columns). No permission check.</summary>

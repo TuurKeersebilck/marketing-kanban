@@ -11,6 +11,8 @@ export type BoardPermission =
   | "BoardManageMembers"
   | "BoardInvite"
   | "BoardArchive"
+  /** Only on an archived board, Workspace Admins only (#172). */
+  | "BoardDelete"
   | "TicketCreate"
   | "TicketEdit"
   | "TicketDelete"
@@ -125,6 +127,10 @@ export const boardService = {
   async restore(id: string): Promise<Board> {
     return (await api.post<Board>(`/boards/${id}/restore`)).data;
   },
+  /** For good, with everything on it; only an archived board (#172). */
+  async remove(id: string): Promise<void> {
+    await api.delete(`/boards/${id}`);
+  },
   /** With `previewDays`: how many a run would archive with that many days, before saving it. */
   async getAutoArchive(id: string, previewDays?: number): Promise<AutoArchive> {
     return (await api.get<AutoArchive>(`/boards/${id}/auto-archive`, { params: { days: previewDays } })).data;
@@ -154,3 +160,6 @@ export function suggestPrefix(name: string): string {
 }
 
 export const isValidPrefix = (prefix: string) => /^[A-Z]{2,6}$/.test(prefix);
+
+/** Home's boards for TanStack Query (#166): the page and the router's early request share it. */
+export const boardOverviewQuery = { queryKey: ["boards", "overview"] as const, queryFn: () => boardService.overview() };
