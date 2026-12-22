@@ -27,8 +27,8 @@ export const authService = {
   async forgotPassword(email: string): Promise<void> {
     await api.post("/auth/forgot-password", { email });
   },
-  async resetPassword(token: string, password: string): Promise<void> {
-    await api.post("/auth/reset-password", { token, password });
+  async resetPassword(token: string, password: string): Promise<PasswordChanged> {
+    return (await api.post<PasswordChanged>("/auth/reset-password", { token, password })).data;
   },
   async me(): Promise<Me> {
     return (await api.get<Me>("/auth/me")).data;
@@ -48,7 +48,19 @@ export const authService = {
     return (await api.delete<Me>("/auth/me/avatar")).data;
   },
   /** Signs out every other session; this one stays signed in. */
-  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    await api.post("/auth/change-password", { currentPassword, newPassword });
+  async changePassword(currentPassword: string, newPassword: string): Promise<PasswordChanged> {
+    return (await api.post<PasswordChanged>("/auth/change-password", { currentPassword, newPassword })).data;
   },
 };
+
+/** A new password disconnects every connected AI assistant (#156); the page says how many (#178). */
+export interface PasswordChanged {
+  disconnectedAssistants: number;
+}
+
+/** The sentence after "signed out", or "" when no assistant was connected. */
+export function assistantsDisconnected(count: number): string {
+  if (count <= 0) return "";
+  const which = count === 1 ? "Your connected AI assistant was" : `Your ${count} connected AI assistants were`;
+  return `${which} disconnected too: connect ${count === 1 ? "it" : "them"} again under Settings, AI assistants.`;
+}

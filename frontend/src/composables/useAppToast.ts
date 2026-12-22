@@ -3,7 +3,8 @@ import { toast } from "vue-sonner";
 /** All toasts go through here, so wording and durations stay consistent. */
 export function useAppToast() {
   return {
-    success: (message: string, description?: string) => toast.success(message, { description }),
+    /** With a second line to read, it stays up longer. */
+    success: (message: string, description?: string) => toast.success(message, description ? { description, duration: 10_000 } : {}),
     /** A success toast with an Undo button, kept up long enough to notice a mis-click. */
     successWithUndo: (message: string, onUndo: () => void) =>
       toast.success(message, { duration: 15_000, action: { label: "Undo", onClick: onUndo } }),

@@ -328,7 +328,7 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         var change = await As(_ann, here).PostAsJsonAsync("/api/auth/change-password",
             new { currentPassword = TestUsers.Password, newPassword = "a brand new password" });
-        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, change.StatusCode);
         Assert.True(await ClosesAsync(liveElsewhere));
         Assert.Equal(HubConnectionState.Connected, liveHere.Connection.State);
 

@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import BoardView from "@/views/BoardView.vue";
 import { columnService, type Board, type BoardPermission, type Column } from "@/services/boards";
 import { ticketService, type Ticket } from "@/services/tickets";
+import { queryClient } from "@/lib/queryClient";
+import { keepBoard, keptBoard } from "@/lib/keptBoard";
 import { useLiveBoard } from "@/composables/useLiveBoard";
 import { useAuthStore } from "@/stores/auth";
 
@@ -38,6 +40,8 @@ vi.mock("@/services/tickets", async (orig) => ({
   ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn() },
 }));
 vi.mock("@/services/labels", () => ({ labelService: { list: vi.fn().mockResolvedValue([]) } }));
+// They share one board ref: a page left mounted would keep reacting to the next test.
+enableAutoUnmount(afterEach);
 const success = vi.fn();
 const error = vi.fn();
 const successWithUndo = vi.fn();
@@ -53,8 +57,8 @@ const ticket = { id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC
 const member: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"];
 const admin: BoardPermission[] = [...member, "BoardManage", "BoardManageMembers"];
 
-async function mountView(permissions: BoardPermission[]) {
-  current.value = makeBoard(permissions);
+async function mountView(permissions: BoardPermission[], isArchived = false) {
+  current.value = { ...makeBoard(permissions), isArchived };
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -87,10 +91,43 @@ describe("BoardView: managing columns from the board (#91)", () => {
     vi.clearAllMocks();
     document.body.innerHTML = "";
     localStorage.clear();
+    queryClient.clear();
     setActivePinia(createPinia());
     useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("doesn't show empty columns while the tickets of a board opened for the first time load (#181)", async () => {
+    let answer!: (t: Ticket[]) => void;
+    vi.mocked(ticketService.list).mockReturnValue(new Promise((r) => (answer = r)));
+    const wrapper = await mountView(member);
+
+    expect(wrapper.text()).not.toContain("No tickets");
+    expect(wrapper.find("[data-testid=loading-state]").exists()).toBe(true);
+    answer([ticket]);
+    await flushPromises();
+    expect(wrapper.text()).toContain("Launch");
+    expect(keptBoard("b1")?.tickets).toHaveLength(1);
+  });
+
+  it("shows a board opened before with its last tickets at once, then the fresh ones (#181)", async () => {
+    keepBoard({ board: makeBoard(member), tickets: [ticket], labels: [], assignable: [] });
+    let answer!: (t: Ticket[]) => void;
+    vi.mocked(ticketService.list).mockReturnValue(new Promise((r) => (answer = r)));
+    const wrapper = await mountView(member);
+
+    expect(wrapper.find("[data-testid=loading-state]").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Launch");
+    answer([{ ...ticket, title: "Relaunch" }]);
+    await flushPromises();
+    expect(wrapper.text()).toContain("Relaunch");
+  });
+
+  it("links to the settings of an archived board only for who may delete it there", async () => {
+    // What the API gives for an archived board: a Workspace Admin, and everyone else on it.
+    expect((await mountView(["BoardView", "BoardArchive", "BoardDelete"], true)).find("[data-testid=board-settings-link]").exists()).toBe(true);
+    expect((await mountView(["BoardView"], true)).find("[data-testid=board-settings-link]").exists()).toBe(false);
   });
 
   it("shows no column menu and no add slot to a Board Member", async () => {
@@ -265,6 +302,7 @@ describe("BoardView: quick actions on cards and backlog rows (#145)", () => {
     vi.clearAllMocks();
     document.body.innerHTML = "";
     localStorage.clear();
+    queryClient.clear();
     setActivePinia(createPinia());
     useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket, second, idea]);
@@ -367,6 +405,7 @@ describe("BoardView: a list request that was already running (#147)", () => {
     vi.clearAllMocks();
     document.body.innerHTML = "";
     localStorage.clear();
+    queryClient.clear();
     setActivePinia(createPinia());
     useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
     vi.mocked(ticketService.list).mockResolvedValue([first, second]);

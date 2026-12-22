@@ -112,13 +112,14 @@ const empty = computed(() => !loading.value && !error.value && tasks.value.lengt
 </script>
 
 <template>
-  <div class="flex flex-col gap-3" data-testid="recurring">
-    <div class="flex items-center justify-between gap-x-4 gap-y-3 max-sm:flex-col max-sm:items-start">
+  <!-- The list keeps to the page width; an empty state is centred in the whole tab (#180). -->
+  <div class="flex min-h-full flex-col gap-3" data-testid="recurring">
+    <div class="flex w-full max-w-5xl items-center justify-between gap-x-4 gap-y-3 max-sm:flex-col max-sm:items-start">
       <p class="text-sm text-muted-foreground">Tickets created for you on a schedule, at 06:00 on each date.</p>
       <Button v-if="canManage" size="sm" class="shrink-0" data-testid="recurring-new" @click="openNew"><Plus class="size-4" /> New recurring ticket</Button>
     </div>
 
-    <LoadingState v-if="loading && !tasks.length" />
+    <LoadingState v-if="loading && !tasks.length" class="max-w-5xl" />
     <ErrorState v-else-if="error" :message="error" @retry="load" />
     <EmptyState
       v-else-if="empty"
@@ -129,7 +130,7 @@ const empty = computed(() => !loading.value && !error.value && tasks.value.lengt
 
     <!-- One card, rows divided by rules: a repeat icon (dimmed when it won't run), the title and its rhythm,
          then who gets it and when it runs next. -->
-    <ul v-else class="list-card">
+    <ul v-else class="list-card w-full max-w-5xl">
       <li
         v-for="task in tasks"
         :key="task.id"

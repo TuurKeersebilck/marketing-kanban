@@ -14,7 +14,7 @@ import RolesTable from "../RolesTable.vue";
 
   <h3>Who can do what</h3>
   <RolesTable />
-  <p>"On an archived board" shows what still works on a board that is archived, for whoever may do it otherwise: the board is read-only until a Workspace Admin restores it. "n/a" marks things that aren't about one board.</p>
+  <p>An archived board is read-only until a Workspace Admin restores it: only the few things marked for it still work there, for whoever may do them otherwise.</p>
 
   <h3>Inviting people</h3>
   <ul>

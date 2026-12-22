@@ -20,6 +20,7 @@ import HelpLink from "../HelpLink.vue";
   <h3>What an assistant can do</h3>
   <ul>
     <li>Read: list boards, columns, labels and people; list and search tickets; open a ticket with its comments; show your tasks.</li>
+    <li>Answer questions about the app itself, such as "how do I archive a ticket?" or "why can't I delete this board?": it can read these help pages and see what you may do.</li>
     <li>With changes allowed: create, edit, move, assign and unassign tickets, and add comments.</li>
     <li>Never: delete or archive anything, open attachments, or touch boards' settings, members or users.</li>
   </ul>
