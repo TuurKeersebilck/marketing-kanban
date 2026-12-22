@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using MarketingKanban.Api.Authorization;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Tests.Infrastructure;
+using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace MarketingKanban.Tests.Invites;
@@ -37,7 +38,7 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
         Assert.Equal(HttpStatusCode.Accepted, (await Forgot("Member@Example.test")).StatusCode);
         var token = await TokenFromMailAsync("member@example.test", "reset-password");
 
-        Assert.Equal(HttpStatusCode.NoContent, (await Reset(token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Reset(token)).StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await Login(TestUsers.Password)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Login(NewPassword)).StatusCode);
@@ -45,6 +46,24 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
         me.Headers.Add("Cookie", oldSession);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Anonymous().SendAsync(me)).StatusCode);
         Assert.Equal("RESET_TOKEN_INVALID", await Code(await Reset(token, "yet another password")));
+    }
+
+    [Fact]
+    public async Task A_reset_says_how_many_connected_assistants_it_disconnected()
+    {
+        var member = await TestUsers.AddAsync(Db, "member@example.test");
+        var db = NewContext();
+        // One working, one expired but not swept yet, one approval whose code was never exchanged: only the first counts (#178).
+        db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "a", RefreshTokenHash = "r", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(1), AccessTokenHash = "t", CreatedAt = DateTimeOffset.UtcNow });
+        db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "d", RefreshTokenHash = "old", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(-1), CreatedAt = DateTimeOffset.UtcNow });
+        db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "b", CodeHash = "c", CreatedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+
+        await Forgot("member@example.test");
+        var reset = await Reset(await TokenFromMailAsync("member@example.test", "reset-password"));
+
+        Assert.Equal(1, System.Text.Json.JsonDocument.Parse(await reset.Content.ReadAsStringAsync()).RootElement.GetProperty("disconnectedAssistants").GetInt32());
+        Assert.Equal(0, await NewContext().McpConnections.CountAsync());
     }
 
     [Fact]
@@ -56,7 +75,7 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
         Assert.Equal("TOO_MANY_ATTEMPTS", await Code(await Login(TestUsers.Password)));
 
         await Forgot("member@example.test");
-        Assert.Equal(HttpStatusCode.NoContent, (await Reset(await TokenFromMailAsync("member@example.test", "reset-password"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Reset(await TokenFromMailAsync("member@example.test", "reset-password"))).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await Login(NewPassword)).StatusCode);
     }
@@ -110,7 +129,7 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
         var second = await TokenFromMailAsync("member@example.test", "reset-password");
 
         Assert.Equal("RESET_TOKEN_INVALID", await Code(await Reset(first)));
-        Assert.Equal(HttpStatusCode.NoContent, (await Reset(second)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Reset(second)).StatusCode);
     }
 
     [Fact]
@@ -147,7 +166,7 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(i => Reset(token, $"new password number {i}")));
 
-        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.NoContent));
+        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
         Assert.Equal(4, responses.Count(r => r.StatusCode == HttpStatusCode.BadRequest));
     }
 
@@ -161,6 +180,6 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
         var response = await Reset(token, "short");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await Reset(token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Reset(token)).StatusCode);
     }
 }

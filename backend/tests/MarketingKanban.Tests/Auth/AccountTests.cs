@@ -81,7 +81,7 @@ public class AccountTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var laptop = await LoginAsync();
         var phone = await LoginAsync();
 
-        Assert.Equal(HttpStatusCode.NoContent, (await ChangePassword(laptop, TestUsers.Password, NewPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ChangePassword(laptop, TestUsers.Password, NewPassword)).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Get, "/api/auth/me", laptop)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(HttpMethod.Get, "/api/auth/me", phone)).StatusCode);

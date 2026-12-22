@@ -10,7 +10,7 @@ import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { Label } from "@/components/ui/label";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
-import { authService } from "@/services/auth";
+import { assistantsDisconnected, authService } from "@/services/auth";
 import { AVATAR_SOURCE_MAX_BYTES, toAvatar } from "@/lib/avatarImage";
 import { useAuthStore } from "@/stores/auth";
 
@@ -118,11 +118,12 @@ async function changePassword() {
   touched.value = true;
   passwordError.value = null;
   if (currentError.value || nextError.value || confirmError.value || changing.value) return;
-  await changePasswordCall(current.value, next.value);
-  if (passwordError.value) return;
+  const changed = await changePasswordCall(current.value, next.value);
+  if (passwordError.value || !changed) return;
   current.value = next.value = confirm.value = "";
   touched.value = false;
-  toast.success("Password changed. Other devices were signed out.");
+  const assistants = assistantsDisconnected(changed.disconnectedAssistants);
+  toast.success("Password changed. Other devices were signed out.", assistants || undefined);
 }
 </script>
 

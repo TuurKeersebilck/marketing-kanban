@@ -5,6 +5,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ## Unreleased
 
 ### Changed
+- After a password change or reset, the confirmation says when connected AI assistants were disconnected too, and where to connect them again. Before, only the assistant asked to reconnect, without saying why (#178)
 - Opening a board is smoother: one you opened before shows its cards at once and refreshes in the background, and a new one no longer flashes empty columns before its cards arrive (#181)
 - Empty pages and lists ("The backlog is empty", "No recurring tickets yet", "No archived tickets" and the others) show their message in the middle of the space instead of at the top (#180)
 
