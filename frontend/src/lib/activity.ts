@@ -42,8 +42,9 @@ export function formatDay(iso: string): string {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** A date field's day the way dates are written; anything else as it is. */
-const readable = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDay(value) : value);
+/** A real day the way dates are written; anything else as it is. */
+const readable = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toJSON()?.startsWith(value) ? formatDay(value) : value;
 
 const quoted = (text: string | null) => `“${text ?? ""}”`;
 

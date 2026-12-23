@@ -968,6 +968,58 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
 
+    it("on leaving sends every change, also after one that is refused", async () => {
+      vi.mocked(ticketService.update).mockRejectedValue(offline);
+      vi.mocked(ticketService.get).mockResolvedValue(ticket());
+      vi.mocked(ticketService.setField).mockImplementation(async (_b, _t, id) => (id === "f1" ? Promise.reject(offline) : filled({ f2: "5" })));
+      const wrapper = await mountPanel(withFields());
+      const vm = wrapper.vm as unknown as { onDueDate: (v: string) => void; onField: (id: string, v: string | null) => void };
+      vm.onDueDate("2026-12-24");
+      vm.onField("f1", "Winter");
+      vm.onField("f2", "5");
+      await flushPromises(); // offline: all three wait for Retry
+      vi.mocked(ticketService.setField).mockClear();
+      await wrapper.setProps({ number: null });
+      await flushPromises();
+      expect(vi.mocked(ticketService.setField).mock.calls.map((c) => c[2])).toEqual(["f1", "f2"]);
+      expect(error).toHaveBeenLastCalledWith("Your last 2 changes to SOC-012 weren't saved.");
+      wrapper.unmount();
+    });
+
+    it("doesn't say Saved when one of the changes sent together was refused", async () => {
+      vi.mocked(ticketService.get).mockResolvedValue(ticket());
+      vi.mocked(ticketService.setField).mockImplementation(async (_b, _t, id) =>
+        id === "f1"
+          ? Promise.reject({ isAxiosError: true, response: { status: 400, data: { code: "FIELD_VALUE_INVALID", message: "This value doesn't fit the field." } } })
+          : filled({ f2: "5" }));
+      const wrapper = await mountPanel(withFields());
+      const vm = wrapper.vm as unknown as { onField: (id: string, v: string | null) => void };
+      vm.onField("f1", "x");
+      vm.onField("f2", "5");
+      await flushPromises();
+      expect(ticketService.setField).toHaveBeenCalledTimes(2);
+      expect(status()).toContain("Not saved");
+      wrapper.unmount();
+    });
+
+    it("saves what didn't arrive before archiving, and doesn't archive while it can't", async () => {
+      vi.mocked(ticketService.setField).mockRejectedValueOnce(offline).mockRejectedValueOnce(offline).mockResolvedValue(filled({ f1: "Winter" }, { version: 8 }));
+      vi.mocked(ticketService.archive).mockResolvedValue(filled({ f1: "Winter" }, { isArchived: true, version: 9 }));
+      const wrapper = await mountPanel(withFields());
+      await fill("Winter");
+      const archive = async () => {
+        inBody("[data-testid=ticket-archive]")!.click();
+        await flushPromises();
+      };
+      await archive();
+      expect(ticketService.archive).not.toHaveBeenCalled();
+      expect(status()).toContain("Not saved");
+      await archive();
+      expect(ticketService.archive).toHaveBeenCalledTimes(1);
+      expect(inBody("[data-custom-field=f1]")!.textContent).toContain("Winter");
+      wrapper.unmount();
+    });
+
     it("counts a hidden one that is filled in", async () => {
       vi.mocked(ticketService.getByNumber).mockResolvedValue(filled({ f2: "0" }));
       const wrapper = await mountPanel(withFields("f1", "f2"));

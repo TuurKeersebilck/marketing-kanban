@@ -123,6 +123,18 @@ describe("FieldDialog (#197)", () => {
     w.unmount();
   });
 
+  it("asks for the board again when the options changed meanwhile", async () => {
+    vi.mocked(customFieldService.change).mockRejectedValue({
+      isAxiosError: true, response: { status: 400, data: { code: "FIELDS_CHANGED", message: "The options of this field changed in the meantime." } },
+    });
+    const w = await mountIt(channel);
+    await type(options()[0]!, "Newsletter");
+    await submit();
+    expect(document.querySelector("[role=alert]")!.textContent).toContain("changed in the meantime");
+    expect(w.emitted("stale")).toHaveLength(1);
+    w.unmount();
+  });
+
   it("hands deleting over", async () => {
     const w = await mountIt(channel);
     el("field-delete").click();
