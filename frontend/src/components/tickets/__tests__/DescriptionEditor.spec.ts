@@ -24,6 +24,7 @@ describe("description templates (#192)", () => {
     await flushPromises();
 
     expect(w.emitted("update:content")!.at(-1)![0]).toMatch(/^<h2>Goal<\/h2><p><\/p><h2>Audience<\/h2>/);
+    expect(editorOf(w).state.selection.from).toBe(1); // typing goes on at the start
     await vi.waitFor(() => expect(row(w).exists()).toBe(false)); // the editor's state follows a frame later
 
     editorOf(w).commands.undo();

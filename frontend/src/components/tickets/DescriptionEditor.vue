@@ -115,7 +115,8 @@ const offered = computed(() => (props.editable && editor.value?.isEmpty ? (props
 /** A copy in the editor, as if typed: it saves like any text, and undo brings the empty description back. */
 function startFrom(template: DescriptionTemplate) {
   if (!editor.value?.isEmpty) return;
-  editor.value.chain().setContent(template.body).focus("start").run();
+  editor.value.commands.setContent(template.body);
+  editor.value.commands.focus("start"); // on its own: in one chain it compares with the caret from before, and stays at the end
 }
 
 const linkOpen = ref(false);

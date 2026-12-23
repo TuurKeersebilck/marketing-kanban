@@ -323,6 +323,11 @@ INSERT INTO "TicketFieldValues" ("TicketId", "FieldId", "Value", "OptionId") VAL
   ('de300000-0000-4000-8000-000000000035', 'de300000-0000-4000-8000-000000000201', '245.5', NULL),
   ('de300000-0000-4000-8000-000000000035', 'de300000-0000-4000-8000-000000000202', NULL, 'de300000-0000-4000-8000-000000000203');
 
+-- Two texts to start a description from, on the Social media board.
+INSERT INTO "DescriptionTemplates" ("Id", "BoardId", "Name", "NormalizedName", "Body", "CreatedAt") VALUES
+  ('de300000-0000-4000-8000-000000000211', 'de300000-0000-4000-8000-000000000005', 'Campaign', 'CAMPAIGN', '<h2>Goal</h2><p>What should people do after seeing this?</p><h2>Audience</h2><p></p><h2>Channels and dates</h2><ul><li><p></p></li></ul>', now() - interval '14 days'),
+  ('de300000-0000-4000-8000-000000000212', 'de300000-0000-4000-8000-000000000005', 'Post', 'POST', '<p><strong>Channel:</strong></p><p><strong>Text:</strong></p><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Picture with alt text</p></li><li data-type="taskItem" data-checked="false"><p>Link checked</p></li><li data-type="taskItem" data-checked="false"><p>Read by someone else</p></li></ul>', now() - interval '13 days');
+
 -- A few for you, so My tasks isn't empty.
 INSERT INTO "TicketAssignees" ("TicketId", "UserId", "AssignedAt") SELECT t::uuid, id, now() FROM demo_admin, (VALUES ('de300000-0000-4000-8000-000000000041'), ('de300000-0000-4000-8000-000000000049'), ('de300000-0000-4000-8000-000000000035')) v(t) ON CONFLICT DO NOTHING;
 INSERT INTO "TicketWatchers" ("TicketId", "UserId", "AddedAt") SELECT t::uuid, id, now() FROM demo_admin, (VALUES ('de300000-0000-4000-8000-000000000041'), ('de300000-0000-4000-8000-000000000049'), ('de300000-0000-4000-8000-000000000035')) v(t) ON CONFLICT DO NOTHING;
