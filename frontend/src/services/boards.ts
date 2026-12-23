@@ -51,8 +51,16 @@ export interface Column {
 export interface Board extends BoardSummary {
   prefixLocked: boolean;
   columns: Column[];
+  /** The ticket panel's properties in this board's order, hidden ones included (#196). */
+  fields: BoardField[];
   /** What the signed-in user may do here: for showing actions only, the server checks each one. */
   permissions: BoardPermission[];
+}
+
+/** A property of the ticket panel (lib/ticketFields). */
+export interface BoardField {
+  key: string;
+  isHidden: boolean;
 }
 
 export interface BoardMember {
@@ -120,6 +128,10 @@ export const boardService = {
   },
   async update(id: string, name: string, prefix: string): Promise<Board> {
     return (await api.put<Board>(`/boards/${id}`, { name, prefix })).data;
+  },
+  /** Every field, in the new order. */
+  async arrangeFields(id: string, fields: BoardField[]): Promise<Board> {
+    return (await api.put<Board>(`/boards/${id}/fields`, { fields: fields.map(({ key, isHidden }) => ({ key, isHidden })) })).data;
   },
   async archive(id: string): Promise<Board> {
     return (await api.post<Board>(`/boards/${id}/archive`)).data;

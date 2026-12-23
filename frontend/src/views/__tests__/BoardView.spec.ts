@@ -49,7 +49,7 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, err
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
-  id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
+  id: "b1", name: "Social", prefix: "SOC", isArchived: false, fields: [], prefixLocked: true, permissions,
   columns: [col("bl", "Backlog", "Backlog", "a0"), col("todo", "To Do", "Unstarted", "a1"), col("done", "Done", "Done", "a2")],
 });
 const ticket = { id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "Launch", position: "a0", assignees: [], labels: [] } as unknown as Ticket;

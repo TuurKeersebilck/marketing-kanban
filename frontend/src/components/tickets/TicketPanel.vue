@@ -135,6 +135,31 @@ function statusParts(c: Board["columns"][number] | undefined) {
 }
 const statusShown = computed(() => statusParts(column.value));
 
+/** Hidden fields this ticket shows anyway, after a click on the link under the others. */
+const revealed = ref<string[]>([]);
+const shownFields = computed(() => props.board.fields.filter((f) => !f.isHidden || revealed.value.includes(f.key)));
+/** Hidden for the board, but filled in here. A reporter who also created the ticket adds nothing to "Created by". */
+const hiddenFields = computed(() => props.board.fields.filter((f) => f.isHidden && hasValue(f.key)));
+/** Not opened yet, also when it got its value (or was hidden) after the click. */
+const stillHidden = computed(() => hiddenFields.value.filter((f) => !revealed.value.includes(f.key)));
+const opened = computed(() => props.board.fields.some((f) => f.isHidden && revealed.value.includes(f.key)));
+const hasProperties = computed(() => shownFields.value.length > 0 || stillHidden.value.length > 0);
+function toggleHidden() {
+  revealed.value = stillHidden.value.length ? [...revealed.value, ...stillHidden.value.map((f) => f.key)] : [];
+}
+function hasValue(key: string) {
+  const t = ticket.value;
+  if (!t) return false;
+  switch (key) {
+    case "assignees": return t.assignees.length > 0;
+    case "reporter": return !!t.reporter && t.reporter.id !== t.createdBy.id;
+    case "labels": return t.labels.length > 0;
+    case "dueDate": return !!draft.dueDate;
+    case "priority": return !!draft.priority;
+    default: return false;
+  }
+}
+
 /** Overdue or due soon, as on the card: said in words next to the date (never colour alone). */
 const due = computed(() => dueState(draft.dueDate, column.value?.category === "Done", auth.user?.workspaceTimeZone));
 /** "Add to calendar": the ticket as saved, never a date or title still on its way. */
@@ -277,6 +302,7 @@ watch(
     saveAgain = false;
     outcome.value = "idle";
     fieldRetry.value = false;
+    revealed.value = [];
     if (number === null) {
       latest++;
       ticket.value = null; // closed: nothing left for a later saveLeft to send again
@@ -969,7 +995,10 @@ async function copyLink() {
           the right (below that they would leave the description too narrow). Lines never get wider than is easy to read.
         -->
         <div class="@container flex-1 overflow-y-auto overscroll-contain">
-          <div class="mx-auto flex max-w-3xl flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6 @5xl:grid @5xl:max-w-6xl @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-x-10">
+          <div
+            class="mx-auto flex max-w-3xl flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6"
+            :class="hasProperties && '@5xl:grid @5xl:max-w-6xl @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-x-10'"
+          >
             <header class="flex flex-col gap-3 @5xl:col-span-2">
               <SheetTitle class="sr-only">{{ ticket.key }} {{ ticket.title }}</SheetTitle>
               <SheetDescription class="sr-only">Ticket details. Changes save by themselves.</SheetDescription>
@@ -1022,145 +1051,166 @@ async function copyLink() {
               </div>
             </header>
 
-            <!-- Properties: values read as text, and show they can be changed on hover and focus. -->
-            <dl class="grid grid-cols-[6.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] @5xl:col-start-2 @5xl:row-start-2 @5xl:grid-cols-[6.75rem_minmax(0,1fr)] @5xl:self-start" data-testid="ticket-properties">
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Users class="size-4 opacity-70" aria-hidden="true" />Assignees
-              </dt>
-              <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-assignees">
-                <AssigneeMenu
-                  v-if="editable"
-                  :assignees="ticket.assignees"
-                  :options="assignable ?? []"
-                  :disabled="busy"
-                  @toggle="onToggleAssignee"
-                >
-                  <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-assignees-button">
-                    <AssigneeAvatars v-if="ticket.assignees.length" :assignees="ticket.assignees" :max="5" />
-                    <span v-if="ticket.assignees.length" class="truncate">{{ ticket.assignees.map((a) => a.displayName).join(", ") }}</span>
-                    <span v-else class="text-muted-foreground">Assign</span>
-                  </Button>
-                </AssigneeMenu>
-                <span v-else class="truncate">
-                  {{ ticket.assignees.map(personName).join(", ") || "Nobody" }}
-                </span>
-              </dd>
-
-              <template v-if="ticket.reporter">
-                <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                  <UserRound class="size-4 opacity-70" aria-hidden="true" />Reporter
-                </dt>
-                <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-reporter">
-                  <ReporterMenu v-if="editable" :reporter="ticket.reporter" :options="assignable ?? []" :disabled="busy" @select="onReporter">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      :class="valueClass"
-                      :aria-label="`Reporter: ${personName(ticket.reporter)}`"
-                      data-testid="ticket-reporter-button"
-                    >
-                      <UserAvatar :name="ticket.reporter.displayName" :url="ticket.reporter.avatarUrl" aria-hidden="true" />
-                      <span class="truncate">{{ personName(ticket.reporter) }}</span>
-                    </Button>
-                  </ReporterMenu>
-                  <span v-else class="truncate">{{ personName(ticket.reporter) }}</span>
-                </dd>
-              </template>
-
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Tag class="size-4 opacity-70" aria-hidden="true" />Labels
-              </dt>
-              <dd class="flex min-h-9 min-w-0 items-center" data-testid="ticket-labels">
-                <LabelMenu
-                  v-if="editable"
-                  :selected="ticket.labels"
-                  :options="labels ?? []"
-                  :disabled="busy"
-                  :can-create="can('LabelCreate')"
-                  @toggle="onToggleLabel"
-                  @create="onCreateLabel"
-                >
-                  <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-labels-button">
-                    <LabelChips v-if="ticket.labels.length" :labels="ticket.labels" />
-                    <span v-else class="text-muted-foreground">Add labels</span>
-                  </Button>
-                </LabelMenu>
-                <LabelChips v-else-if="ticket.labels.length" :labels="ticket.labels" />
-                <span v-else class="text-muted-foreground">None</span>
-              </dd>
-
-              <dt class="flex h-9 items-center">
-                <Label for="ticket-due" class="gap-2 font-normal text-muted-foreground">
-                  <CalendarDays class="size-4 opacity-70" aria-hidden="true" />Due date
-                </Label>
-              </dt>
-              <dd class="flex min-h-9 min-w-0 flex-wrap items-center gap-1">
-                <Input
-                  id="ticket-due"
-                  type="date"
-                  :class="[
-                    '-ml-2 h-8 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none hover:bg-accent focus-visible:bg-card disabled:cursor-default disabled:opacity-100 dark:bg-transparent dark:hover:bg-accent/60',
-                    '[&::-webkit-calendar-picker-indicator]:opacity-40 hover:[&::-webkit-calendar-picker-indicator]:opacity-70 dark:[&::-webkit-calendar-picker-indicator]:invert',
-                    !draft.dueDate && 'text-muted-foreground',
-                    due === 'overdue' && 'text-red-700 dark:text-red-300',
-                    due === 'soon' && 'text-amber-800 dark:text-amber-300',
-                  ]"
-                  :model-value="draft.dueDate ?? ''"
-                  :disabled="!editable"
-                  data-testid="ticket-due"
-                  @change="onDueDate(($event.target as HTMLInputElement).value)"
-                />
-                <span
-                  v-if="due"
-                  :class="[
-                    'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium',
-                    due === 'overdue' ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-                  ]"
-                >{{ due === "overdue" ? "Overdue" : "Due soon" }}</span>
-                <!-- Together, so on a phone they wrap below the date instead of squeezing it. -->
-                <div v-if="draft.dueDate" class="ml-auto flex max-w-full flex-wrap items-center gap-1">
-                  <AddToCalendarMenu
-                    v-if="calendarEvent"
-                    :event="calendarEvent"
-                    :file-name="`${ticket.key}.ics`"
-                    :disabled="draft.dueDate !== ticket.dueDate"
-                  />
-                  <Button
-                    v-if="editable"
-                    variant="ghost"
-                    size="sm"
-                    class="text-muted-foreground hover:text-foreground"
-                    data-testid="ticket-due-clear"
-                    @click="clearDueDate"
-                  >
-                    Clear
-                  </Button>
-                </div>
-              </dd>
-
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Flag class="size-4 opacity-70" aria-hidden="true" />Priority
-              </dt>
-              <dd class="flex min-h-9 items-center">
-                <Select :model-value="draft.priority ?? 'none'" :disabled="!editable" @update:model-value="onPriority">
-                  <SelectTrigger size="sm" :class="selectValueClass" aria-label="Priority" data-testid="ticket-priority">
-                    <SelectValue>
-                      <template v-if="draft.priority">
-                        <component :is="PRIORITY_ICON[draft.priority].icon" :class="['size-4', PRIORITY_ICON[draft.priority].class]" aria-hidden="true" />
-                        <span>{{ draft.priority }}</span>
-                      </template>
-                      <span v-else class="text-muted-foreground">No priority</span>
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No priority</SelectItem>
-                    <SelectItem v-for="p in TICKET_PRIORITIES" :key="p" :value="p">
-                      <component :is="PRIORITY_ICON[p].icon" :class="['size-4', PRIORITY_ICON[p].class]" aria-hidden="true" />{{ p }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </dd>
-            </dl>
+            <!-- Properties, in the board's own order (#196): values read as text, and show they can be changed on hover and focus. -->
+            <div v-if="hasProperties" class="@5xl:col-start-2 @5xl:row-start-2 @5xl:self-start">
+              <dl class="grid grid-cols-[6.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] @5xl:grid-cols-[6.75rem_minmax(0,1fr)]" data-testid="ticket-properties">
+                <template v-for="field in shownFields" :key="field.key">
+                  <template v-if="field.key === 'assignees'">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <Users class="size-4 opacity-70" aria-hidden="true" />Assignees
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-assignees">
+                      <AssigneeMenu
+                        v-if="editable"
+                        :assignees="ticket.assignees"
+                        :options="assignable ?? []"
+                        :disabled="busy"
+                        @toggle="onToggleAssignee"
+                      >
+                        <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-assignees-button">
+                          <AssigneeAvatars v-if="ticket.assignees.length" :assignees="ticket.assignees" :max="5" />
+                          <span v-if="ticket.assignees.length" class="truncate">{{ ticket.assignees.map((a) => a.displayName).join(", ") }}</span>
+                          <span v-else class="text-muted-foreground">Assign</span>
+                        </Button>
+                      </AssigneeMenu>
+                      <span v-else class="truncate">
+                        {{ ticket.assignees.map(personName).join(", ") || "Nobody" }}
+                      </span>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'reporter' && ticket.reporter">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <UserRound class="size-4 opacity-70" aria-hidden="true" />Reporter
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-reporter">
+                      <ReporterMenu v-if="editable" :reporter="ticket.reporter" :options="assignable ?? []" :disabled="busy" @select="onReporter">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          :class="valueClass"
+                          :aria-label="`Reporter: ${personName(ticket.reporter)}`"
+                          data-testid="ticket-reporter-button"
+                        >
+                          <UserAvatar :name="ticket.reporter.displayName" :url="ticket.reporter.avatarUrl" aria-hidden="true" />
+                          <span class="truncate">{{ personName(ticket.reporter) }}</span>
+                        </Button>
+                      </ReporterMenu>
+                      <span v-else class="truncate">{{ personName(ticket.reporter) }}</span>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'labels'">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <Tag class="size-4 opacity-70" aria-hidden="true" />Labels
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 items-center" data-testid="ticket-labels">
+                      <LabelMenu
+                        v-if="editable"
+                        :selected="ticket.labels"
+                        :options="labels ?? []"
+                        :disabled="busy"
+                        :can-create="can('LabelCreate')"
+                        @toggle="onToggleLabel"
+                        @create="onCreateLabel"
+                      >
+                        <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-labels-button">
+                          <LabelChips v-if="ticket.labels.length" :labels="ticket.labels" />
+                          <span v-else class="text-muted-foreground">Add labels</span>
+                        </Button>
+                      </LabelMenu>
+                      <LabelChips v-else-if="ticket.labels.length" :labels="ticket.labels" />
+                      <span v-else class="text-muted-foreground">None</span>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'dueDate'">
+                    <dt class="flex h-9 items-center">
+                      <Label for="ticket-due" class="gap-2 font-normal text-muted-foreground">
+                        <CalendarDays class="size-4 opacity-70" aria-hidden="true" />Due date
+                      </Label>
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 flex-wrap items-center gap-1">
+                      <Input
+                        id="ticket-due"
+                        type="date"
+                        :class="[
+                          '-ml-2 h-8 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none hover:bg-accent focus-visible:bg-card disabled:cursor-default disabled:opacity-100 dark:bg-transparent dark:hover:bg-accent/60',
+                          '[&::-webkit-calendar-picker-indicator]:opacity-40 hover:[&::-webkit-calendar-picker-indicator]:opacity-70 dark:[&::-webkit-calendar-picker-indicator]:invert',
+                          !draft.dueDate && 'text-muted-foreground',
+                          due === 'overdue' && 'text-red-700 dark:text-red-300',
+                          due === 'soon' && 'text-amber-800 dark:text-amber-300',
+                        ]"
+                        :model-value="draft.dueDate ?? ''"
+                        :disabled="!editable"
+                        data-testid="ticket-due"
+                        @change="onDueDate(($event.target as HTMLInputElement).value)"
+                      />
+                      <span
+                        v-if="due"
+                        :class="[
+                          'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium',
+                          due === 'overdue' ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+                        ]"
+                      >{{ due === "overdue" ? "Overdue" : "Due soon" }}</span>
+                      <!-- Together, so on a phone they wrap below the date instead of squeezing it. -->
+                      <div v-if="draft.dueDate" class="ml-auto flex max-w-full flex-wrap items-center gap-1">
+                        <AddToCalendarMenu
+                          v-if="calendarEvent"
+                          :event="calendarEvent"
+                          :file-name="`${ticket.key}.ics`"
+                          :disabled="draft.dueDate !== ticket.dueDate"
+                        />
+                        <Button
+                          v-if="editable"
+                          variant="ghost"
+                          size="sm"
+                          class="text-muted-foreground hover:text-foreground"
+                          data-testid="ticket-due-clear"
+                          @click="clearDueDate"
+                        >
+                          Clear
+                        </Button>
+                      </div>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'priority'">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <Flag class="size-4 opacity-70" aria-hidden="true" />Priority
+                    </dt>
+                    <dd class="flex min-h-9 items-center">
+                      <Select :model-value="draft.priority ?? 'none'" :disabled="!editable" @update:model-value="onPriority">
+                        <SelectTrigger size="sm" :class="selectValueClass" aria-label="Priority" data-testid="ticket-priority">
+                          <SelectValue>
+                            <template v-if="draft.priority">
+                              <component :is="PRIORITY_ICON[draft.priority].icon" :class="['size-4', PRIORITY_ICON[draft.priority].class]" aria-hidden="true" />
+                              <span>{{ draft.priority }}</span>
+                            </template>
+                            <span v-else class="text-muted-foreground">No priority</span>
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">No priority</SelectItem>
+                          <SelectItem v-for="p in TICKET_PRIORITIES" :key="p" :value="p">
+                            <component :is="PRIORITY_ICON[p].icon" :class="['size-4', PRIORITY_ICON[p].class]" aria-hidden="true" />{{ p }}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </dd>
+                  </template>
+                </template>
+              </dl>
+              <!-- A value nobody sees would be missed (a due date): the board hides these, this ticket has them. -->
+              <Button
+                v-if="stillHidden.length || opened"
+                variant="ghost"
+                size="sm"
+                class="-ml-2 text-muted-foreground hover:text-foreground"
+                :aria-expanded="!stillHidden.length"
+                data-testid="hidden-fields"
+                @click="toggleHidden"
+              >
+                <component :is="stillHidden.length ? ChevronDown : ChevronUp" class="size-4" aria-hidden="true" />
+                {{ stillHidden.length ? `${stillHidden.length} hidden ${stillHidden.length === 1 ? "field" : "fields"}` : "Show fewer fields" }}
+              </Button>
+            </div>
 
             <div class="flex min-w-0 flex-col gap-8 @5xl:col-start-1 @5xl:row-start-2">
               <section class="flex flex-col gap-2" data-testid="ticket-description">

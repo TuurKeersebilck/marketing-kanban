@@ -31,6 +31,14 @@ public partial class Board
     /// </summary>
     public int? AutoArchiveDays { get; set; }
 
+    /// <summary>
+    /// The ticket panel's properties in this board's order (#196, keys of <see cref="TicketFields"/>). Empty: the default order.
+    /// </summary>
+    public string[] FieldOrder { get; set; } = [];
+
+    /// <summary>The ones the panel leaves out. Display only: their values stay.</summary>
+    public string[] HiddenFields { get; set; } = [];
+
     public ICollection<BoardMember> Members { get; } = new List<BoardMember>();
     public ICollection<Column> Columns { get; } = new List<Column>();
 

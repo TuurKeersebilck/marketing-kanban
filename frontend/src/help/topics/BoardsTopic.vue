@@ -28,5 +28,9 @@ import HelpLink from "../HelpLink.vue";
     <li>The Backlog column can be renamed, but not moved, recategorised or deleted.</li>
     <li>Changing a column's category to or from Done completes or reopens its tickets.</li>
   </ul>
+  <h3>Which fields a ticket shows</h3>
+  <p>Not every team uses everything. In <strong>Board settings → Fields</strong>, Board Admins put the ticket's properties (assignees, reporter, labels, due date and priority) in their own order: drag them, or use the arrows. The switch hides one. It is the same for everyone on the board.</p>
+  <p>Hiding a field only takes it out of sight. What was filled in stays, and reminders, notifications and filters keep working. A ticket that has something in a hidden field says so under the others, for example <strong>2 hidden fields</strong>: click it to see them.</p>
+
   <p>Who can change board settings is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
 </template>

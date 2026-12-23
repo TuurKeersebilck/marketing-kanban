@@ -12,6 +12,8 @@ public sealed class BoardConfiguration : IEntityTypeConfiguration<Board>
         builder.Property(b => b.Prefix).HasMaxLength(6).IsRequired();
         builder.HasIndex(b => b.Prefix).IsUnique();
         builder.Ignore(b => b.PrefixLocked);
+        builder.Property(b => b.FieldOrder).HasDefaultValueSql("'{}'::text[]");
+        builder.Property(b => b.HiddenFields).HasDefaultValueSql("'{}'::text[]");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("CK_Boards_Prefix", "\"Prefix\" ~ '^[A-Z]{2,6}$'");

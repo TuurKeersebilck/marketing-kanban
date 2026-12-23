@@ -34,7 +34,7 @@ vi.mock("@/services/boards", async (orig) => ({
 
 function mountWith(permissions: BoardPermission[], prefixLocked = false, isArchived = false) {
   setActivePinia(createPinia());
-  board.value = { id: "b1", name: "Social", prefix: "SOC", isArchived, prefixLocked, permissions, columns: [] };
+  board.value = { id: "b1", name: "Social", prefix: "SOC", isArchived, fields: [], prefixLocked, permissions, columns: [] };
   return mount(BoardSettingsView, {
     global: { stubs: { BoardColumnsSection: true, BoardMembersSection: true, BoardLabelsSection: true } },
     attachTo: document.body,

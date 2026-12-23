@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<RecurringTicketGenerator>();
         services.AddScoped<ReminderProcessor>();
         services.AddScoped<AutoArchiveService>();
+        services.AddScoped<BoardFieldService>();
         services.AddScoped<Realtime.BoardViewCheck>();
         services.AddScoped<Search.SearchService>();
         services.AddScoped<Mcp.McpConnectionService>();
