@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import { workspaceService, type SignInMethod, type WorkspaceInfo } from "@/services/workspace";
+import { workspaceService, type WorkspaceInfo } from "@/services/workspace";
 import { boardService, type BoardSummary } from "@/services/boards";
 
 export type { BoardSummary } from "@/services/boards";
@@ -9,8 +9,8 @@ export type { BoardSummary } from "@/services/boards";
 export const useWorkspaceStore = defineStore("workspace", () => {
   const name = ref("Marketing Kanban");
   const logoUrl = ref<string | null>(null);
-  /** How people sign in here (#200). Null until the server has answered: the sign-in pages wait for it, not guess. */
-  const signInMethod = ref<SignInMethod | null>(null);
+  /** Whether people can sign in with Google too (#214). Null until the server has answered: the sign-in pages wait for it. */
+  const googleSignIn = ref<boolean | null>(null);
   const infoFailed = ref(false);
   /** Every board the user can see, archived ones included. */
   const allBoards = ref<BoardSummary[]>([]);
@@ -26,7 +26,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     try {
       const info = await workspaceService.info();
       setInfo(info);
-      signInMethod.value = info.signInMethod;
+      googleSignIn.value = info.googleSignIn;
     } catch {
       infoFailed.value = true;
     }
@@ -71,7 +71,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const boardByPrefix = (prefix: string) => allBoards.value.find((b) => b.prefix === prefix.toUpperCase());
 
   return {
-    name, logoUrl, signInMethod, infoFailed, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
+    name, logoUrl, googleSignIn, infoFailed, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
     loadInfo, setInfo, loadBoards, resetBoards, upsertBoard, boardByPrefix,
   };
 });

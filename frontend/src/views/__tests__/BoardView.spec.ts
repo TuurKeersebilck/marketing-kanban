@@ -93,7 +93,7 @@ describe("BoardView: managing columns from the board (#91)", () => {
     localStorage.clear();
     queryClient.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
   });
@@ -304,7 +304,7 @@ describe("BoardView: quick actions on cards and backlog rows (#145)", () => {
     localStorage.clear();
     queryClient.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket, second, idea]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
   });
@@ -407,7 +407,7 @@ describe("BoardView: a list request that was already running (#147)", () => {
     localStorage.clear();
     queryClient.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([first, second]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
   });

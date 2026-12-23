@@ -496,14 +496,43 @@ public class GoogleInviteTests(PostgresFixture fixture) : GoogleTestBase(fixture
     }
 
     [Fact]
-    public async Task The_invitation_mail_speaks_of_Google_not_of_a_password()
+    public async Task The_invitation_mail_offers_both_ways()
     {
         var admin = await AddUserAsync("admin@example.test", "google-admin", role: WorkspaceRole.Admin);
         var api = CreateApi(cs => new GoogleApiFactory(cs, Google, testAuth: true));
         await api.CreateClient().As(admin.Id).PostAsJsonAsync("/api/invites", new { email = "ann@example.test" });
         var mail = await NewContext().EmailMessages.SingleAsync();
-        Assert.Contains("Google account of ann@example.test", mail.TextBody);
-        Assert.DoesNotContain("password", mail.TextBody, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Choose a name and password to get started, or continue with the Google account of ann@example.test", mail.TextBody);
+    }
+
+    [Fact]
+    public async Task With_Google_on_an_invited_person_can_choose_a_password_instead()
+    {
+        var token = await AddInviteAsync("ann@example.test");
+        var browser = Browser();
+        var accepted = await browser.SendAsync(HttpMethod.Post, "/api/invites/accept", new { token, displayName = "Ann", password = "a good long password" });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.NotNull((await People().SingleAsync()).PasswordHash);
+        Assert.Equal(1, await NewContext().UserLogins.CountAsync()); // only the inviter's
+
+        // The invitation is used up for Google too, and the same address there doesn't get in by itself.
+        Assert.Equal("INVITE_INVALID", await Code(await Browser().StartAsync("Invite", token)));
+        var google = Browser();
+        await AssertRefusedAsync(google, "/login?error=GOOGLE_NOT_CONNECTED", await google.GoAsync("Login", Ann));
+    }
+
+    [Fact]
+    public async Task An_invite_accepted_with_a_password_during_the_trip_to_Google_makes_one_account()
+    {
+        var token = await AddInviteAsync("ann@example.test");
+        var browser = Browser();
+        var (code, state) = Google.Approve(await browser.StartUrlAsync("Invite", token), Ann);
+        var accepted = await Browser().SendAsync(HttpMethod.Post, "/api/invites/accept", new { token, displayName = "Ann", password = "a good long password" });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+
+        await AssertRefusedAsync(browser, $"/invite?error=INVITE_INVALID#{token}", await browser.CallbackAsync($"?code={code}&state={Uri.EscapeDataString(state)}"));
+        Assert.NotNull((await People().SingleAsync()).PasswordHash);
+        Assert.Equal(1, await NewContext().UserLogins.CountAsync());
     }
 }
 
@@ -628,67 +657,84 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
     }
 
     [Fact]
-    public async Task Back_to_passwords_an_account_sets_one_through_forgot_password()
+    public async Task Choosing_a_password_replaces_Google_and_connecting_replaces_the_password()
+    {
+        const string password = "a brand new password";
+        await AddUserAsync("ann@example.test", Ann.Subject);
+        async Task<HttpStatusCode> PasswordLoginAsync(string p) =>
+            (await Browser().SendAsync(HttpMethod.Post, "/api/auth/login", new { email = "ann@example.test", password = p })).StatusCode;
+
+        // Without a password nothing signs in, and the answer doesn't tell that this account uses Google.
+        var refused = await Browser().SendAsync(HttpMethod.Post, "/api/auth/login", new { email = "ann@example.test", password = TestUsers.Password });
+        Assert.Equal((HttpStatusCode.Unauthorized, "INVALID_CREDENTIALS"), (refused.StatusCode, await Code(refused)));
+        var ann = Browser();
+        Assert.Equal("/", await ann.GoAsync("Login", Ann));
+        Assert.Equal("NO_PASSWORD_YET", await Code(await ann.SendAsync(HttpMethod.Post, "/api/auth/change-password", new { currentPassword = "anything", newPassword = password })));
+
+        await Browser().SendAsync(HttpMethod.Post, "/api/auth/forgot-password", new { email = "ann@example.test" });
+        Assert.Contains("You sign in with Google now", await LastMailAsync());
+        var reset = await TokenFromMailAsync("ann@example.test", "reset-password");
+        Assert.Equal(HttpStatusCode.OK, (await Browser().SendAsync(HttpMethod.Post, "/api/auth/reset-password", new { token = reset, password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await PasswordLoginAsync(password));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ann.MeAsync()).StatusCode); // the Google session ended
+        var google = Browser();
+        await AssertRefusedAsync(google, "/login?error=GOOGLE_NOT_CONNECTED", await google.GoAsync("Login", Ann));
+
+        var connect = await ConnectTokenAsync(google, "ann@example.test");
+        Assert.Contains("your password here stops working", await LastMailAsync());
+        Assert.Equal("/", await google.GoAsync("Connect", Ann, connect));
+        Assert.Equal(HttpStatusCode.Unauthorized, await PasswordLoginAsync(password));
+    }
+
+    [Fact]
+    public async Task Asking_for_one_link_ends_the_other()
+    {
+        await AddUserAsync("ann@example.test");
+        var connect = await ConnectTokenAsync(Browser(), "ann@example.test");
+        await Browser().SendAsync(HttpMethod.Post, "/api/auth/forgot-password", new { email = "ann@example.test" });
+        Assert.Equal("CONNECT_LINK_INVALID", await Code(await Browser().StartAsync("Connect", connect)));
+    }
+
+    [Fact]
+    public async Task The_profile_says_which_way_someone_signs_in()
     {
         await AddUserAsync("ann@example.test", Ann.Subject);
-        var client = CreateApi().CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
-
-        // Without a password nothing signs in, also not an empty one.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { email = "ann@example.test", password = TestUsers.Password })).StatusCode);
-        // Still signed in from before the switch: told what to do, not that a password they never had is wrong.
-        var before = Browser();
-        Assert.Equal("/", await before.GoAsync("Login", Ann));
-        var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password") { Content = JsonContent.Create(new { currentPassword = "anything", newPassword = "a brand new password" }) };
-        change.Headers.Add("Cookie", string.Join("; ", before.Cookies.Select(c => $"{c.Key}={c.Value}")));
-        Assert.Equal("NO_PASSWORD_YET", await Code(await client.SendAsync(change)));
-
-        await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = "ann@example.test" });
-        var token = await TokenFromMailAsync("ann@example.test", "reset-password");
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/reset-password", new { token, password = "a brand new password" })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/login", new { email = "ann@example.test", password = "a brand new password" })).StatusCode);
-
-        // And after switching to Google once more, the old Google account doesn't get in by itself.
-        var later = Browser();
-        await AssertRefusedAsync(later, "/login?error=GOOGLE_NOT_CONNECTED", await later.GoAsync("Login", Ann));
+        await AddUserAsync("bob@example.test");
+        static async Task<bool> HasPasswordAsync(GoogleBrowser b) =>
+            JsonDocument.Parse(await (await b.MeAsync()).Content.ReadAsStringAsync()).RootElement.GetProperty("hasPassword").GetBoolean();
+        var ann = Browser();
+        await ann.GoAsync("Login", Ann);
+        Assert.False(await HasPasswordAsync(ann));
+        var bob = Browser();
+        await bob.SendAsync(HttpMethod.Post, "/api/auth/login", new { email = "bob@example.test", password = TestUsers.Password });
+        Assert.True(await HasPasswordAsync(bob));
     }
+
+    private async Task<string> LastMailAsync() =>
+        (await NewContext().EmailMessages.OrderByDescending(m => m.CreatedAt).FirstAsync()).TextBody;
 }
 
 [Collection(DatabaseCollection.Name)]
 public class SignInMethodTests(PostgresFixture fixture) : GoogleTestBase(fixture)
 {
     [Theory]
-    [InlineData("/api/auth/login")]
-    [InlineData("/api/auth/forgot-password")]
-    [InlineData("/api/auth/reset-password")]
-    [InlineData("/api/auth/change-password")]
-    [InlineData("/api/invites/accept")]
-    public async Task With_Google_the_password_endpoints_do_not_exist(string path)
-    {
-        var admin = await AddUserAsync("ann@example.test");
-        var api = CreateApi(cs => new GoogleApiFactory(cs, Google, testAuth: true));
-        var response = await api.CreateClient().As(admin.Id).PostAsJsonAsync(path, new { });
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("SIGN_IN_METHOD_OFF", await Code(response));
-    }
-
-    [Theory]
     [InlineData("/api/auth/google")]
     [InlineData("/api/auth/connect-link")]
-    public async Task With_passwords_the_Google_endpoints_do_not_exist(string path)
+    public async Task Without_a_setup_the_Google_endpoints_do_not_exist(string path)
     {
         var response = await CreateClient().PostAsJsonAsync(path, new { flow = "Login", email = "ann@example.test" });
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("SIGN_IN_METHOD_OFF", await Code(response));
+        Assert.Equal("GOOGLE_SIGN_IN_OFF", await Code(response));
         Assert.Equal(HttpStatusCode.NotFound, (await CreateClient().GetAsync(GoogleSignIn.CallbackPath + "?code=x&state=y")).StatusCode);
     }
 
     [Fact]
-    public async Task The_sign_in_page_learns_the_method()
+    public async Task The_sign_in_page_learns_whether_Google_is_there()
     {
-        static async Task<string?> Method(HttpClient c) =>
-            (await c.GetFromJsonAsync<JsonElement>("/api/workspace")).GetProperty("signInMethod").GetString();
-        Assert.Equal("Password", await Method(CreateClient()));
-        Assert.Equal("Google", await Method(Api.CreateClient()));
+        static async Task<bool> Google(HttpClient c) =>
+            (await c.GetFromJsonAsync<JsonElement>("/api/workspace")).GetProperty("googleSignIn").GetBoolean();
+        Assert.False(await Google(CreateClient()));
+        Assert.True(await Google(Api.CreateClient()));
     }
 
     [Theory]
@@ -712,10 +758,10 @@ public class SignInMethodTests(PostgresFixture fixture) : GoogleTestBase(fixture
     public void The_secret_is_never_printed() =>
         Assert.DoesNotContain("s3cret", SignInSettings.From("id", "s3cret").ToString());
 
-    private Task BootstrapAsync(string email)
+    private Task BootstrapAsync(string email, string? password = null)
     {
         var scope = Api.Services.CreateScope();
-        return scope.ServiceProvider.GetRequiredService<AdminBootstrapper>().RunAsync(email, null, "Ann", CancellationToken.None);
+        return scope.ServiceProvider.GetRequiredService<AdminBootstrapper>().RunAsync(email, password, "Ann", CancellationToken.None);
     }
 
     [Fact]
@@ -733,6 +779,19 @@ public class SignInMethodTests(PostgresFixture fixture) : GoogleTestBase(fixture
 
         // Connected: from here ADMIN_EMAIL does nothing.
         await BootstrapAsync("mallory@example.test");
+        Assert.Equal("ann@example.test", (await NewContext().Users.SingleAsync()).Email);
+    }
+
+    [Fact]
+    public async Task With_a_password_from_the_environment_the_first_admin_gets_no_mail()
+    {
+        await BootstrapAsync("ann@example.test", "a good long password");
+        Assert.Equal(0, await NewContext().EmailMessages.CountAsync());
+        var browser = Browser();
+        await browser.SendAsync(HttpMethod.Post, "/api/auth/login", new { email = "ann@example.test", password = "a good long password" });
+        await AssertSignedInAsync(browser, "ann@example.test");
+        // Their address isn't one waiting to be connected, so ADMIN_EMAIL can't change it.
+        await BootstrapAsync("mallory@example.test", "another long password");
         Assert.Equal("ann@example.test", (await NewContext().Users.SingleAsync()).Email);
     }
 

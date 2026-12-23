@@ -10,10 +10,13 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
 import { inviteService } from "@/services/invites";
 import { browser } from "@/router/guards";
-import SignInMethodGate from "@/components/auth/SignInMethodGate.vue";
+import SignInGate from "@/components/auth/SignInGate.vue";
+import OrDivider from "@/components/auth/OrDivider.vue";
+import { useWorkspaceStore } from "@/stores/workspace";
 import GoogleButton from "@/components/auth/GoogleButton.vue";
 import { useGoogleError } from "@/composables/useGoogleError";
 
+const workspace = useWorkspaceStore();
 // Before the token: reading that takes the query off the address too.
 const googleError = useGoogleError();
 const token = useLinkToken();
@@ -80,22 +83,18 @@ const gives = computed(() => {
       <Button variant="outline" size="lg" as-child><RouterLink to="/login">Go to sign in</RouterLink></Button>
     </div>
 
-    <SignInMethodGate v-else>
-      <template #google>
-        <div class="flex flex-col gap-5">
-          <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
-            {{ gives }}
-            Use the Google account with the address {{ details.email }}.
-          </p>
+    <SignInGate v-else>
+      <div class="flex flex-col gap-5">
+        <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
+          {{ gives }}
+          {{ workspace.googleSignIn ? `Use the Google account of ${details.email}, or choose a name and password.` : "Choose your name and a password to get started." }}
+        </p>
+        <template v-if="workspace.googleSignIn">
           <GoogleButton :start="{ flow: 'Invite', token }" :refused="googleError" :expected-email="details.email" />
-        </div>
-      </template>
-      <template #password>
-        <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-          <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
-            {{ gives || "Choose your name and a password to get started." }}
-          </p>
+          <OrDivider>or with a password</OrDivider>
+        </template>
 
+        <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
           <p
             v-if="formError"
             role="alert"
@@ -150,7 +149,7 @@ const gives = computed(() => {
             Create account
           </Button>
         </form>
-      </template>
-    </SignInMethodGate>
+      </div>
+    </SignInGate>
   </AuthCard>
 </template>

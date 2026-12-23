@@ -44,7 +44,6 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
 {
     [HttpPost("login")]
     [AllowAnonymous]
-    [ForSignInMethod(SignInMethod.Password)]
     [EnableRateLimiting(LoginRateLimit.Policy)]
     public async Task<ActionResult<MeDto>> Login(LoginRequest request, CancellationToken ct)
     {
@@ -65,7 +64,7 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     /// </summary>
     [HttpPost("google")]
     [AllowAnonymous]
-    [ForSignInMethod(SignInMethod.Google)]
+    [NeedsGoogleSignIn]
     [EnableRateLimiting(LoginRateLimit.GooglePolicy)]
     public async Task<ActionResult<GoogleStartDto>> Google(GoogleStartRequest request, [FromServices] InviteService invites, CancellationToken ct)
     {
@@ -108,21 +107,22 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     /// <summary>Always 202, whether or not the email has an account, and never sooner than <see cref="ForgotPasswordMinimumTime"/>.</summary>
     [HttpPost("forgot-password")]
     [AllowAnonymous]
-    [ForSignInMethod(SignInMethod.Password)]
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
-    public Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct) => RequestLinkAsync(request.Email!, ct);
+    public Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct) =>
+        RequestLinkAsync(() => resets.RequestPasswordAsync(request.Email!, ct), ct);
 
-    /// <summary>With Google sign-in (#200): the same, for a link that connects a Google account to an existing account.</summary>
+    /// <summary>The same, for a link that connects a Google account to an existing account (#200).</summary>
     [HttpPost("connect-link")]
     [AllowAnonymous]
-    [ForSignInMethod(SignInMethod.Google)]
+    [NeedsGoogleSignIn]
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
-    public Task<IActionResult> ConnectLink(ForgotPasswordRequest request, CancellationToken ct) => RequestLinkAsync(request.Email!, ct);
+    public Task<IActionResult> ConnectLink(ForgotPasswordRequest request, CancellationToken ct) =>
+        RequestLinkAsync(() => resets.RequestGoogleAsync(request.Email!, ct), ct);
 
-    private async Task<IActionResult> RequestLinkAsync(string email, CancellationToken ct)
+    private async Task<IActionResult> RequestLinkAsync(Func<Task> request, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
-        await resets.RequestAsync(email, ct);
+        await request();
         var left = ForgotPasswordMinimumTime - Stopwatch.GetElapsedTime(started);
         if (left > TimeSpan.Zero)
             await Task.Delay(left, ct);
@@ -132,7 +132,6 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     /// <summary>Sets a new password and signs out every session; the user then signs in again.</summary>
     [HttpPost("reset-password")]
     [AllowAnonymous]
-    [ForSignInMethod(SignInMethod.Password)]
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
     public async Task<PasswordChangedDto> ResetPassword(ResetPasswordRequest request, CancellationToken ct) =>
         new(await resets.ResetAsync(request.Token!, request.Password!, ct));
@@ -175,7 +174,6 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     /// <summary>Settings → Account (#87): needs the current password; every other session is signed out.</summary>
     [HttpPost("change-password")]
     [Authorize]
-    [ForSignInMethod(SignInMethod.Password)]
     [EnableRateLimiting(LoginRateLimit.Policy)]
     public async Task<PasswordChangedDto> ChangePassword(ChangePasswordRequest request, CancellationToken ct) =>
         new(await account.ChangePasswordAsync(request.CurrentPassword!, request.NewPassword!, AuthCookie.SessionId(User), ct));

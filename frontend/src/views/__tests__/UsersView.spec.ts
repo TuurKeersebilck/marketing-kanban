@@ -38,7 +38,7 @@ async function mountAs(permissions: Me["workspacePermissions"]) {
   const pinia = createPinia();
   setActivePinia(pinia);
   vi.mocked(authService.login).mockResolvedValue({
-    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Admin", workspacePermissions: permissions, workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
+    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Admin", workspacePermissions: permissions, workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true,
   });
   await useAuthStore().login("ann@example.test", "pw");
   const router = createRouter({ history: createMemoryHistory(), routes });

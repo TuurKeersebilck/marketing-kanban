@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace MarketingKanban.Application.Workspaces;
 
 /// <summary>What anyone may see, also before signing in: the login page and emails show it.</summary>
-public sealed record WorkspaceInfo(string Name, string? LogoUrl, SignInMethod SignInMethod);
+public sealed record WorkspaceInfo(string Name, string? LogoUrl, bool GoogleSignIn);
 
 public sealed record WorkspaceSettings(string Name, string TimeZone, string? LogoUrl, bool McpEnabled);
 
@@ -24,7 +24,7 @@ public sealed class WorkspaceService(IAppDbContext db, IAccessService access, Si
     public async Task<WorkspaceInfo> GetInfoAsync(CancellationToken ct)
     {
         var w = await Current().Select(w => new { w.Name, HasLogo = w.LogoContentType != null, w.LogoVersion }).SingleAsync(ct);
-        return new WorkspaceInfo(w.Name, w.HasLogo ? LogoPath(w.LogoVersion) : null, signIn.Method);
+        return new WorkspaceInfo(w.Name, w.HasLogo ? LogoPath(w.LogoVersion) : null, signIn.HasGoogle);
     }
 
     public async Task<WorkspaceSettings> GetSettingsAsync(CancellationToken ct)

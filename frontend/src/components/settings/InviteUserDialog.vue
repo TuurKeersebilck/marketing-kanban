@@ -116,8 +116,8 @@ async function submit() {
           }}
         </DialogDescription>
         <DialogDescription v-else>
-          They get an email to {{ workspace.signInMethod === "Google" ? "sign in with the Google account of this address" : "choose a name and password" }}. What you set here is
-          ready when they accept.
+          They get an email to choose a name and password{{ workspace.googleSignIn ? ", or to continue with the Google account of this address" : "" }}.
+          What you set here is ready when they accept.
         </DialogDescription>
       </DialogHeader>
 

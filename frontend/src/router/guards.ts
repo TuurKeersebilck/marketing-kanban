@@ -61,6 +61,7 @@ export function installAuthGuard(router: Router) {
   setUnauthorizedHandler(() => {
     useAuthStore().clear();
     const current = router.currentRoute.value;
-    if (current.name !== "login") browser.assign(loginUrl(current.fullPath));
+    // Not back to a page from an emailed link: that link is used up, and its token stays out of the address.
+    if (current.name !== "login") browser.assign(loginUrl(current.meta.public ? undefined : current.fullPath));
   });
 }

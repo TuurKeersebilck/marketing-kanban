@@ -25,16 +25,16 @@ Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploade
 
 ## Choose how people sign in
 
-The app is invite-only: nobody can register by themselves. How invited people sign in is up to you:
+The app is invite-only: nobody can register by themselves. Invited people sign in with:
 
-| | Set in `.env` | People use |
+| | Set in `.env` | For |
 |---|---|---|
-| **Passwords** (default) | nothing | their email address and a password |
-| **Google** | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | only "Continue with Google", no passwords |
+| **Email and password** | nothing, always there | everyone |
+| **Google**, next to it | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | whoever prefers "Continue with Google". You choose at Google whether that is only your own organization, or also people from outside |
 
-It is one or the other for the whole installation, and you can switch later in both directions. **[Set up Google sign-in, step by step](docs/google-sign-in.md)**: creating the client at Google, the first admin, moving existing accounts, and what to do when it doesn't work.
+You can add or remove Google later. **[Set up Google sign-in, step by step](docs/google-sign-in.md)**: creating the client at Google, the first admin, accounts that already have a password, and what to do when it doesn't work.
 
-The first Workspace Admin comes from `ADMIN_EMAIL` when the database has no users: with `ADMIN_PASSWORD`, or with Google through a link sent to that address (so email has to work).
+The first Workspace Admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the database has no users. With Google set up you can leave the password out: that address then gets a link to connect its Google account (so email has to work).
 
 ## AI assistants (MCP)
 
