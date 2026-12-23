@@ -55,8 +55,6 @@ function describeBoardChange(a: ActivityLine): ActivityText {
   const { oldValue: from, newValue: to } = a;
   const subject = a.subject ? (SUBJECTS[a.subject] ?? "board") : "board";
   const it = a.subject === "Board" ? "the board" : `the ${subject} ${quoted(a.name)}`;
-  /** Someone's own name: not "Ben removed Ben". */
-  const self = a.actor !== null && a.actor.displayName === a.name;
 
   switch (a.action) {
     case "Added":
@@ -84,14 +82,16 @@ function describeBoardChange(a: ActivityLine): ActivityText {
       return { text: `showed the field ${quoted(a.name)} on tickets again` };
     case "Joined":
       return { text: `joined the board as ${role(to)}${from ? `, invited by ${from}` : ""}` };
+    case "Left":
+      return { text: "left the board", was: role(from) };
     case "Deleted":
-      if (a.subject === "Member") return self ? { text: "left the board", was: role(from) } : { text: `removed ${a.name} from the board`, was: role(from) };
+      if (a.subject === "Member") return { text: `removed ${a.name} from the board`, was: role(from) };
       return { text: `deleted ${it}` };
     case "Restored":
       return { text: `restored the deleted ${subject} ${quoted(a.name)}`, was: from ? quoted(from) : undefined };
     case "DeletedForGood": {
       const what = a.subject === "Ticket" ? "this ticket" : a.subject === "Comment" || a.subject === "Attachment" ? `a ${subject}` : it;
-      const first = from && from !== a.actor?.displayName ? ` (first deleted by ${from})` : "";
+      const first = from ? ` (first deleted by ${from})` : "";
       return { text: `deleted ${what} for good${a.actor ? "" : " after 30 days"}${first}` };
     }
     case "Changed":
@@ -113,7 +113,7 @@ function describeBoardChange(a: ActivityLine): ActivityText {
         case "Description":
           return { text: `edited the description of ${it}` };
         case "Role":
-          return { text: self ? `changed their own role from ${role(from)} to ${role(to)}` : `changed the role of ${a.name} from ${role(from)} to ${role(to)}` };
+          return { text: `changed the role of ${a.name} from ${role(from)} to ${role(to)}` };
         case "Schedule": {
           const now = schedule(to);
           const was = schedule(from);

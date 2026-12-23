@@ -37,10 +37,12 @@ public enum BoardAction
     Shown,
     /// <summary>Accepted an invitation. New value: the role; old value: who invited them.</summary>
     Joined,
-    /// <summary>For a member: taken off the board.</summary>
+    /// <summary>A member who took themselves off the board. Old value: the role.</summary>
+    Left,
+    /// <summary>For a member: taken off the board by someone else.</summary>
     Deleted,
     Restored,
-    /// <summary>By a Board Admin, or by the cleanup (no actor). Old value: who had deleted it.</summary>
+    /// <summary>By a Board Admin, or by the cleanup (no actor). Old value: who had deleted it, when that was someone else.</summary>
     DeletedForGood,
 }
 

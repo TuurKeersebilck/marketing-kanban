@@ -157,7 +157,8 @@ const remove = (row: Deletion) =>
   <div class="flex min-h-full flex-col gap-4" data-testid="activity">
     <ActivityFilterBar :view="view" :people="people.data.value ?? []" :prefix="prefix" @change="setView" />
     <ErrorState v-if="list.failed && list.count === undefined" :message="list.failed" @retry="retry()" />
-    <div v-else-if="list.count === undefined" class="list-card max-w-5xl" aria-busy="true">
+    <!-- Also while another filter loads after an empty one: "nothing" would be about the one before it. -->
+    <div v-else-if="list.count === undefined || (!list.count && list.stale)" class="list-card max-w-5xl" aria-busy="true">
       <div v-for="i in 5" :key="i" class="flex flex-col gap-2 px-4 py-3.5">
         <Skeleton class="h-4 w-2/3" />
         <Skeleton class="h-3 w-48" />

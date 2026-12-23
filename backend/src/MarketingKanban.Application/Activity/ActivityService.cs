@@ -184,8 +184,14 @@ public sealed class ActivityService(IAppDbContext db, IAccessService access, Del
                 Actor = a.Actor == null ? null : new UserRefDto(a.Actor.Id, a.Actor.DisplayName, User.AvatarUrlOf(a.Actor.Id, a.Actor.HasAvatar, a.Actor.AvatarVersion)),
             })
             .ToListAsync(ct);
+        // Of a comment or file that was deleted for good the ticket is usually still there.
+        var numbers = rows.Where(r => r.Line.TicketNumber != null).Select(r => r.Line.TicketNumber!.Value).Distinct().ToList();
+        var tickets = numbers.Count == 0 ? [] : await db.Tickets.AsNoTracking().WithDeleted().Where(t => t.BoardId == boardId && numbers.Contains(t.Number))
+            .Select(t => new { t.Number, t.Title, IsDeleted = t.DeletedAt != null }).ToDictionaryAsync(t => t.Number, ct);
         return rows.Select(r => new ActivityDto(r.Line.Id, r.Line.Step, r.Line.CreatedAt, r.Actor, r.Line.OldValue, r.Line.NewValue, null, null,
-            r.Line.TicketNumber is { } n ? new ActivityTicketDto(Ticket.FormatKey(prefix, n), null, true) : null,
+            r.Line.TicketNumber is not { } n ? null
+                : tickets.TryGetValue(n, out var ticket) ? new ActivityTicketDto(Ticket.FormatKey(prefix, n), ticket.Title, ticket.IsDeleted)
+                : new ActivityTicketDto(Ticket.FormatKey(prefix, n), null, true),
             r.Line.Subject, r.Line.Action, r.Line.Detail, r.Line.Name, null)).ToList();
     }
 }

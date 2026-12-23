@@ -80,6 +80,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                 INSERT INTO "BoardActivity" ("Id", "Step", "BoardId", "ActorId", "Subject", "Action", "Name", "CreatedAt")
                 SELECT "ActivityId", 0, "BoardId", "DeletedById", "Kind", 'Deleted', "Name", "DeletedAt" FROM "Deletions"
                 WHERE "Kind" IN ('Label', 'Field', 'Template', 'RecurringTicket');
+                UPDATE "TicketActivity" a SET "FromBoardChange" = true FROM "Deletions" d
+                WHERE d."Kind" = 'Label' AND a."BoardId" = d."BoardId" AND a."Type" = 'LabelRemoved' AND a."CreatedAt" = d."DeletedAt"
+                    AND a."ActorId" = d."DeletedById";
                 """);
             // Only there to add the columns: from now on one without a board is refused.
             migrationBuilder.Sql("""

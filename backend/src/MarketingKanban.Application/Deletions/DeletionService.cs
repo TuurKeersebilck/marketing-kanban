@@ -190,12 +190,12 @@ public sealed class DeletionService(
         {
             await db.LockBoardAsync(boardId, ct);
             var one = db.Deletions.Where(d => d.Id == id && d.BoardId == boardId);
-            if (await one.WithDeleted().Select(d => new { d.Kind, d.ItemId, d.Name, Ticket = (int?)d.Ticket!.Number, By = d.DeletedBy.DisplayName })
+            if (await one.WithDeleted().Select(d => new { d.Kind, d.ItemId, d.Name, Ticket = (int?)d.Ticket!.Number, d.DeletedById, By = d.DeletedBy.DisplayName })
                     .SingleOrDefaultAsync(ct) is not { } deletion)
                 return null;
             // Not what a ticket, comment or file was called: deleting for good is also for what nobody may see anymore.
             log.Add(boardId, BoardLog.SubjectOf(deletion.Kind), BoardAction.DeletedForGood, deletion.Ticket is null ? deletion.Name : "",
-                deletion.By, ticketNumber: deletion.Ticket);
+                deletion.DeletedById == currentUser.UserId ? null : deletion.By, ticketNumber: deletion.Ticket);
             var itemId = deletion.ItemId;
             switch (kind = deletion.Kind)
             {

@@ -252,7 +252,14 @@ public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         await SetUpAsync();
         await Logs(() => Put($"members/{_member.Id}", new { role = "Admin" }), "anna: Member Changed Role ben [Member > Admin]");
         await Logs(() => Delete($"members/{_member.Id}"), "anna: Member Deleted ben [Admin > ]");
-        await Logs(() => Post("invites", new { email = _outsider.Email, role = "Member" }), "anna: Member Added outsider [ > Member]");
+        await Logs(() => Post("invites", new { email = _outsider.Email, role = "Admin" }), "anna: Member Added outsider [ > Admin]");
+
+        await using (var db = NewContext()) // the same name: only who did it says whether someone left or was removed
+            await db.Users.Where(u => u.Id == _outsider.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.DisplayName, "anna"));
+        await Logs(() => Delete($"members/{_outsider.Id}"), "anna: Member Deleted anna [Admin > ]");
+        await Forget();
+        await Delete($"members/{_admin.Id}");
+        Assert.Equal(["anna: Member Left anna [Admin > ]"], (await Lines(by: _owner)).Select(Text));
     }
 
     [Fact]
@@ -444,7 +451,7 @@ public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         {
             await Delete($"deletions/{await Deletion("Ticket")}");
             await Delete($"deletions/{await Deletion("Label")}");
-        }, "anna: SOC-001 Ticket DeletedForGood [ben > ]", "anna: Label DeletedForGood Video [anna > ]");
+        }, "anna: SOC-001 Ticket DeletedForGood [ben > ]", "anna: Label DeletedForGood Video");
         Assert.DoesNotContain("Salary", (await Ok(As(_admin).GetAsync($"{Url}/activity"))).ToString());
         Assert.Equal(["anna: SOC-001 Ticket DeletedForGood [ben > ]"], await Texts("?ticket=1"));
 
@@ -453,6 +460,26 @@ public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         _time.Advance(TimeSpan.FromDays(31));
         await Run((DeletionService s) => s.CleanupAsync(CancellationToken.None));
         Assert.Equal(["Automation: SOC-002 Ticket DeletedForGood [anna > ]"], await Texts());
+    }
+
+    [Fact]
+    public async Task A_comment_deleted_for_good_still_leads_to_its_ticket()
+    {
+        await SetUpAsync();
+        var ticket = await AddTicket();
+        await Post($"tickets/{ticket}/comments", new { body = "<p>Private</p>" });
+        await Delete($"comments/{NewContext().Comments.Single().Id}");
+        await Logs(async () => await Delete($"deletions/{NewContext().Deletions.Single().Id}"), "anna: SOC-001 Comment DeletedForGood");
+        async Task Leads(string? title, bool isDeleted)
+        {
+            var line = (await Lines()).Single(l => l.GetProperty("action").ToString() == "DeletedForGood" && l.GetProperty("subject").ToString() == "Comment").GetProperty("ticket");
+            Assert.Equal((title, isDeleted), (line.GetProperty("title").GetString(), line.GetProperty("isDeleted").GetBoolean()));
+        }
+        await Leads("Launch", false);
+        await Delete($"tickets/{ticket}");
+        await Leads("Launch", true);
+        await Delete($"deletions/{NewContext().Deletions.Single().Id}");
+        await Leads(null, true);
     }
 
     [Fact]

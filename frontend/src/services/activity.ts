@@ -15,7 +15,7 @@ export type BoardSubject =
   | "Board" | "Column" | "Label" | "Field" | "Template" | "RecurringTicket" | "Member" | "Ticket" | "Comment" | "Attachment";
 export type BoardAction =
   | "Added" | "Renamed" | "Changed" | "Moved" | "Archived" | "Unarchived" | "Paused" | "Resumed" | "Hidden" | "Shown" | "Joined"
-  | "Deleted" | "Restored" | "DeletedForGood";
+  | "Left" | "Deleted" | "Restored" | "DeletedForGood";
 export type BoardDetail =
   | "Prefix" | "AutoArchive" | "Category" | "Color" | "Option" | "Text" | "Role" | "Schedule" | "StartDate" | "Column" | "Priority"
   | "Description" | "Assignees" | "Labels";

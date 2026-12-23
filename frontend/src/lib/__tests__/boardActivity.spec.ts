@@ -32,7 +32,7 @@ describe("the Activity tab in words (#232)", () => {
     [["Label", "Added", null, "Video", null, "Blue"], "added the label “Video”"],
     [["Label", "Changed", "Color", "Video", "Blue", "Red"], "changed the colour of the label “Video” from Blue to Red"],
     [["Label", "Restored", null, "Film", "Video", null], "restored the deleted label “Film” | “Video”"],
-    [["Label", "DeletedForGood", null, "Video", "Ann", null], "deleted the label “Video” for good"],
+    [["Label", "DeletedForGood", null, "Video", null, null], "deleted the label “Video” for good"],
     [["Field", "Added", null, "Budget", null, "Number"], "added the field “Budget” (number)"],
     [["Field", "Changed", "Option", "Channel", "Mail", "Email"], "renamed the option “Mail” of the field “Channel” to “Email”"],
     [["Field", "Changed", "Option", "Channel", null, "Radio"], "added the option “Radio” to the field “Channel”"],
@@ -52,12 +52,12 @@ describe("the Activity tab in words (#232)", () => {
     [["RecurringTicket", "Resumed", null, "Numbers", null, null], "resumed the recurring ticket “Numbers”"],
     [["Member", "Added", null, "Ben", null, "Admin"], "added Ben as Board Admin"],
     [["Member", "Changed", "Role", "Ben", "Member", "Admin"], "changed the role of Ben from Member to Board Admin"],
-    [["Member", "Changed", "Role", "Ann", "Admin", "Member"], "changed their own role from Board Admin to Member"],
     [["Member", "Deleted", null, "Ben", "Member", null], "removed Ben from the board | Member"],
-    [["Member", "Deleted", null, "Ann", "Admin", null], "left the board | Board Admin"],
+    [["Member", "Deleted", null, "Ann", "Member", null], "removed Ann from the board | Member"], // someone else with the same name
+    [["Member", "Left", null, "Ann", "Admin", null], "left the board | Board Admin"],
     [["Member", "Joined", null, "Ann", "Ben", "Member"], "joined the board as Member, invited by Ben"],
     [["Ticket", "DeletedForGood", null, "", "Ben", null], "deleted this ticket for good (first deleted by Ben)"],
-    [["Comment", "DeletedForGood", null, "", "Ann", null], "deleted a comment for good"],
+    [["Comment", "DeletedForGood", null, "", null, null], "deleted a comment for good"],
   ];
   it.each(cases)("%j", (row, expected) => expect(describeRow(row)).toBe(expected));
 

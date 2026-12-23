@@ -298,6 +298,19 @@ describe("BoardActivity: everything (#232)", () => {
     expect(el("activity-more")).toBeNull();
   });
 
+  it("doesn't say there is nothing while the next filter loads", async () => {
+    vi.mocked(activityService.list).mockResolvedValue([]);
+    await mountIt("?kind=Files");
+    let answer!: (l: ActivityLine[]) => void;
+    vi.mocked(activityService.list).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await click(el("activity-clear-empty"));
+    expect(el("empty-state")).toBeNull();
+    expect(document.querySelector("[aria-busy=true]")).not.toBeNull();
+    answer([moved]);
+    await flushPromises();
+    expect(lines()).toHaveLength(1);
+  });
+
   it("follows the board, and reads a burst of changes once", async () => {
     await mountIt();
     const live = vi.mocked(useLiveBoard).mock.calls.at(-1)![1];
