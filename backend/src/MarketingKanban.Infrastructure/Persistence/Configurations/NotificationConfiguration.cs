@@ -35,6 +35,9 @@ public sealed class PendingNotificationConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(n => n.CreatedAt);
         // A deleted ticket sends nothing.
         builder.HasOne(n => n.Ticket).WithMany().HasForeignKey(n => n.TicketId).OnDelete(DeleteBehavior.Cascade);
+        // Neither does a deleted comment (#216). The index is for that delete.
+        builder.HasIndex(n => n.CommentId).HasFilter("\"CommentId\" IS NOT NULL");
+        builder.HasOne<Comment>().WithMany().HasForeignKey(n => n.CommentId).OnDelete(DeleteBehavior.Cascade);
         // Users are disabled, never deleted.
         builder.HasOne(n => n.Recipient).WithMany().HasForeignKey(n => n.RecipientId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(n => n.Actor).WithMany().HasForeignKey(n => n.ActorId).OnDelete(DeleteBehavior.Restrict);
@@ -52,6 +55,9 @@ public sealed class InboxItemConfiguration : IEntityTypeConfiguration<InboxItem>
         builder.HasIndex(n => new { n.RecipientId, n.TicketId }).HasFilter("\"ReadAt\" IS NULL");
         builder.HasIndex(n => n.CreatedAt);
         builder.HasOne(n => n.Ticket).WithMany().HasForeignKey(n => n.TicketId).OnDelete(DeleteBehavior.Cascade);
+        // A deleted comment leaves the bell (#216). The index is for that delete.
+        builder.HasIndex(n => n.CommentId).HasFilter("\"CommentId\" IS NOT NULL");
+        builder.HasOne<Comment>().WithMany().HasForeignKey(n => n.CommentId).OnDelete(DeleteBehavior.Cascade);
         // Users are disabled, never deleted.
         builder.HasOne(n => n.Recipient).WithMany().HasForeignKey(n => n.RecipientId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(n => n.Actor).WithMany().HasForeignKey(n => n.ActorId).OnDelete(DeleteBehavior.Restrict);

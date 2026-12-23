@@ -28,25 +28,26 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
 
     /// <param name="text">What happened, after the actor's name ("moved it from To Do to In Progress").</param>
     /// <param name="onlyTo">For "assigned to you": that person instead of every watcher.</param>
+    /// <param name="commentId">The comment it is about: the notification goes when the comment does.</param>
     /// <param name="already">Who already got something about the same change (a mention), per channel, so nobody gets it twice there.</param>
     public async Task QueueAsync(Guid ticketId, NotificationEvent notificationEvent, string text, CancellationToken ct,
-        Guid? onlyTo = null, Delivered? already = null)
+        Guid? onlyTo = null, Delivered? already = null, Guid? commentId = null)
     {
         var candidates = onlyTo is { } one
             ? db.Users.Where(u => u.Id == one)
             : db.Users.Where(u => db.TicketWatchers.Any(w => w.TicketId == ticketId && w.UserId == u.Id));
-        await AddAsync(ticketId, notificationEvent, text, candidates, already ?? Delivered.None, ct);
+        await AddAsync(ticketId, notificationEvent, text, candidates, already ?? Delivered.None, commentId, ct);
     }
 
     /// <summary>To these people whether or not they watch (mentions, #94), minus the actor and disabled accounts.</summary>
     public Task<Delivered> QueueToAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
-        IReadOnlyCollection<Guid> recipients, CancellationToken ct) =>
+        IReadOnlyCollection<Guid> recipients, CancellationToken ct, Guid? commentId = null) =>
         recipients.Count == 0
             ? Task.FromResult(Delivered.None)
-            : AddAsync(ticketId, notificationEvent, text, db.Users.Where(u => recipients.Contains(u.Id)), Delivered.None, ct);
+            : AddAsync(ticketId, notificationEvent, text, db.Users.Where(u => recipients.Contains(u.Id)), Delivered.None, commentId, ct);
 
     private async Task<Delivered> AddAsync(Guid ticketId, NotificationEvent notificationEvent, string text,
-        IQueryable<User> candidates, Delivered already, CancellationToken ct)
+        IQueryable<User> candidates, Delivered already, Guid? commentId, CancellationToken ct)
     {
         var actorId = currentUser.UserId!.Value;
         // Only people who can see the board now (enabled members, Workspace Admins): a watcher who left it
@@ -65,7 +66,7 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
             db.InboxItems.Add(new InboxItem
             {
                 Id = Guid.NewGuid(), TicketId = ticketId, RecipientId = recipient, ActorId = actorId,
-                Event = notificationEvent, Text = text, CreatedAt = now,
+                Event = notificationEvent, CommentId = commentId, Text = text, CreatedAt = now,
             });
         signals.Add(inApp);
         var email = recipients.Where(wanted.Contains).Except(already.Email).ToList();
@@ -73,10 +74,29 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
             db.PendingNotifications.Add(new PendingNotification
             {
                 Id = Guid.NewGuid(), TicketId = ticketId, RecipientId = recipient, ActorId = actorId,
-                Event = notificationEvent, Text = text, CreatedAt = now,
+                Event = notificationEvent, CommentId = commentId, Text = text, CreatedAt = now,
             });
         return new Delivered(inApp, email);
     }
+
+    /// <summary>An edited comment: what is under the bell, and in mail that still has to go out, gets the new text (#216).</summary>
+    public async Task UpdateCommentAsync(Guid commentId, string body, CancellationToken ct)
+    {
+        foreach (var e in new[] { NotificationEvent.Commented, NotificationEvent.Mentioned })
+        {
+            var text = CommentText(e, body);
+            await db.InboxItems.Where(i => i.CommentId == commentId && i.Event == e).ExecuteUpdateAsync(s => s.SetProperty(i => i.Text, text), ct);
+            await db.PendingNotifications.Where(n => n.CommentId == commentId && n.Event == e).ExecuteUpdateAsync(s => s.SetProperty(n => n.Text, text), ct);
+        }
+        signals.Add(await InBellOfAsync(commentId, ct));
+    }
+
+    /// <summary>Whose bell shows something about this comment.</summary>
+    public Task<List<Guid>> InBellOfAsync(Guid commentId, CancellationToken ct) =>
+        db.InboxItems.Where(i => i.CommentId == commentId).Select(i => i.RecipientId).Distinct().ToListAsync(ct);
+
+    public static string CommentText(NotificationEvent notificationEvent, string body) =>
+        $"{(notificationEvent == NotificationEvent.Mentioned ? "mentioned you" : "commented")}: “{Excerpt(body)}”";
 
     /// <summary>"12 Dec 2026", the same in every mail whatever the server's culture.</summary>
     public static string Day(DateOnly? date) => date?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "none";
