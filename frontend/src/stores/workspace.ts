@@ -9,6 +9,9 @@ export type { BoardSummary } from "@/services/boards";
 export const useWorkspaceStore = defineStore("workspace", () => {
   const name = ref("Marketing Kanban");
   const logoUrl = ref<string | null>(null);
+  /** Whether people can sign in with Google too (#214). Null until the server has answered: the sign-in pages wait for it. */
+  const googleSignIn = ref<boolean | null>(null);
+  const infoFailed = ref(false);
   /** Every board the user can see, archived ones included. */
   const allBoards = ref<BoardSummary[]>([]);
   const boardsLoading = ref(false);
@@ -17,12 +20,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const boards = computed(() => allBoards.value.filter((b) => !b.isArchived));
   const archivedBoards = computed(() => allBoards.value.filter((b) => b.isArchived));
 
-  /** Never throws: on failure the default name stays, which is fine for branding. */
+  /** Never throws: on failure the default name stays; the sign-in pages offer to try again. */
   async function loadInfo() {
+    infoFailed.value = false;
     try {
-      setInfo(await workspaceService.info());
+      const info = await workspaceService.info();
+      setInfo(info);
+      googleSignIn.value = info.googleSignIn;
     } catch {
-      // Keep the defaults.
+      infoFailed.value = true;
     }
   }
 
@@ -31,14 +37,24 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     logoUrl.value = info.logoUrl;
   }
 
-  /** Never throws: the sidebar shows what it has. */
-  async function loadBoards() {
+  /** Counts changes made here (a new board, a rename), so an answer from before one never undoes it. */
+  let changes = 0;
+
+  /** Never throws: the sidebar shows what it has. False when the list couldn't be read. */
+  async function loadBoards(): Promise<boolean> {
     boardsLoading.value = true;
     try {
-      allBoards.value = await boardService.list();
+      let before: number;
+      let list: BoardSummary[];
+      do {
+        before = changes;
+        list = await boardService.list();
+      } while (before !== changes);
+      allBoards.value = list;
       boardsLoaded.value = true;
+      return true;
     } catch {
-      // Keep the current list.
+      return false; // the current list stays
     } finally {
       boardsLoading.value = false;
     }
@@ -46,12 +62,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   /** Forget the boards: they belong to whoever was signed in. */
   function resetBoards() {
+    changes++;
     allBoards.value = [];
     boardsLoaded.value = false;
   }
 
   /** After a create, rename, archive or restore: keeps the sidebar in step without a reload. */
   function upsertBoard(board: BoardSummary) {
+    changes++;
     const summary = { id: board.id, name: board.name, prefix: board.prefix, isArchived: board.isArchived };
     const rest = allBoards.value.filter((b) => b.id !== board.id);
     allBoards.value = [...rest, summary].sort((a, b) => a.name.localeCompare(b.name) || a.prefix.localeCompare(b.prefix));
@@ -59,13 +77,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   /** After a board was deleted for good (#172). */
   function removeBoard(id: string) {
+    changes++;
     allBoards.value = allBoards.value.filter((b) => b.id !== id);
   }
 
   const boardByPrefix = (prefix: string) => allBoards.value.find((b) => b.prefix === prefix.toUpperCase());
 
   return {
-    name, logoUrl, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
+    name, logoUrl, googleSignIn, infoFailed, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
     loadInfo, setInfo, loadBoards, resetBoards, upsertBoard, boardByPrefix,
   };
 });

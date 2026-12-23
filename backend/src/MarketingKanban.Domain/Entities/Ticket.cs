@@ -66,6 +66,9 @@ public class Ticket
     public DateTimeOffset? RestoredAt { get; set; }
 
     public Guid CreatedById { get; set; }
+
+    /// <summary>Who asked for the work (#194): the creator until someone changes it. Stays when they leave the board.</summary>
+    public Guid ReporterId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -75,11 +78,13 @@ public class Ticket
     public Board Board { get; set; } = null!;
     public Column Column { get; set; } = null!;
     public User CreatedBy { get; set; } = null!;
+    public User Reporter { get; set; } = null!;
     public ICollection<TicketActivity> Activity { get; } = new List<TicketActivity>();
     public ICollection<TicketAssignee> Assignees { get; } = new List<TicketAssignee>();
     public ICollection<TicketLabel> Labels { get; } = new List<TicketLabel>();
     public ICollection<Attachment> Attachments { get; } = new List<Attachment>();
     public ICollection<Comment> Comments { get; } = new List<Comment>();
+    public ICollection<TicketFieldValue> FieldValues { get; } = new List<TicketFieldValue>();
     public ICollection<TicketWatcher> Watchers { get; } = new List<TicketWatcher>();
 
     /// <summary><c>MKT-001</c>: at least three digits, more when needed (<c>MKT-1000</c>).</summary>

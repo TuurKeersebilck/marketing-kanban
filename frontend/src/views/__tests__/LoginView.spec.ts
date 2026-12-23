@@ -4,12 +4,13 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import { routes } from "@/router";
+import { useWorkspaceStore } from "@/stores/workspace";
 import LoginView from "@/views/LoginView.vue";
 import { authService } from "@/services/auth";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 
-const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
+const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
 function apiError(status: number, code: string, message: string) {
   const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig;
@@ -19,6 +20,7 @@ function apiError(status: number, code: string, message: string) {
 async function mountAt(path: string) {
   const pinia = createPinia();
   setActivePinia(pinia);
+  useWorkspaceStore().googleSignIn = false;
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push(path);
   const wrapper = mount(LoginView, { global: { plugins: [pinia, router] } });

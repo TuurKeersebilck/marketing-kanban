@@ -44,6 +44,10 @@ export interface Ticket {
   badges: TicketBadges;
   /** Who gets its notifications, by name. Only when one ticket is read; null in board and backlog lists. */
   watchers?: Assignee[] | null;
+  /** Who asked for it (#194). Only when one ticket is read, like the watchers. */
+  reporter?: Assignee | null;
+  /** What is filled in in the board's own fields (#197). Only when one ticket is read, like the watchers. */
+  fields?: { fieldId: string; value: string }[] | null;
 }
 
 /** Counts for the card (#88). Attachments: files in the list, not images in the description. */
@@ -155,6 +159,13 @@ export const ticketService = {
   },
   async assign(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/assignees`, { userId })).data;
+  },
+  async setReporter(boardId: string, ticketId: string, userId: string): Promise<Ticket> {
+    return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}/reporter`, { userId })).data;
+  },
+  /** One of the board's own fields (#197); null empties it. */
+  async setField(boardId: string, ticketId: string, fieldId: string, value: string | null): Promise<Ticket> {
+    return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}/fields/${fieldId}`, { value })).data;
   },
   async addLabel(boardId: string, ticketId: string, labelId: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/labels`, { labelId })).data;

@@ -125,6 +125,7 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
         Assert.Equal(("Daily standup notes", "<p>Write them up</p>", new DateOnly(2026, 12, 12), TicketPriority.Medium, _todo, 1),
             (ticket.Title, ticket.Description, ticket.DueDate, ticket.Priority, ticket.ColumnId, ticket.Number));
         Assert.Equal(_member.Id, ticket.CreatedById);
+        Assert.Equal(_member.Id, ticket.ReporterId);
         var db = NewContext();
         Assert.Equal(new[] { _colleague.Id, _leaver.Id }.Order(), db.TicketAssignees.Where(a => a.TicketId == ticket.Id).Select(a => a.UserId).ToList().Order());
         Assert.Equal(_label, db.TicketLabels.Single(l => l.TicketId == ticket.Id).LabelId);

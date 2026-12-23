@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { until, useResizeObserver } from "@vueuse/core";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { until } from "@vueuse/core";
 import {
   Archive,
   ArchiveRestore,
@@ -11,14 +11,17 @@ import {
   ChevronUp,
   CircleAlert,
   Eye,
-  EyeOff,
   Flag,
   Link,
   Loader2,
+  Maximize2,
+  Minimize2,
   OctagonAlert,
   Repeat,
   Tag,
   Trash2,
+  UserPlus,
+  UserRound,
   Users,
   X,
 } from "@lucide/vue";
@@ -34,14 +37,17 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
+import { oneLine, useGrowingText } from "@/composables/useGrowingText";
+import { useTicketPanelSize } from "@/composables/useTicketPanelSize";
 import { useAuthStore } from "@/stores/auth";
 import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
+import { selectValueClass, valueClass } from "@/lib/propertyClasses";
+import { fieldIcon } from "@/lib/ticketFields";
 import { copyText, ticketUrl } from "@/lib/ticketLink";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
@@ -49,6 +55,7 @@ import {
   TICKET_MAX_TITLE,
   TICKET_PRIORITIES,
   ticketService,
+  type Assignee,
   type Ticket,
   type TicketFields,
   type TicketPriority,
@@ -60,15 +67,21 @@ import { dueState } from "@/lib/dueDates";
 import AddToCalendarMenu from "@/components/tickets/AddToCalendarMenu.vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
+import CustomFieldValue from "@/components/tickets/CustomFieldValue.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
+import DayInput from "@/components/tickets/DayInput.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
+import ReporterMenu from "@/components/tickets/ReporterMenu.vue";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import TicketAttachments from "@/components/tickets/TicketAttachments.vue";
 import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
+import { descriptionTemplateService, type DescriptionTemplate } from "@/services/descriptionTemplates";
 import { labelService, pickLabelColor, type Label as BoardLabel } from "@/services/labels";
+import { lazyComponent } from "@/lib/lazyComponent";
 
 // Tiptap is most of the editor's weight: loaded when a panel first shows a description, not with the board.
-const DescriptionEditor = defineAsyncComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
+const DescriptionEditor = lazyComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
 
 const props = defineProps<{
   board: Board;
@@ -93,6 +106,7 @@ const emit = defineEmits<{
 
 const toast = useAppToast();
 const auth = useAuthStore();
+const { fullScreen } = useTicketPanelSize();
 const ticket = ref<Ticket | null>(null);
 const loading = ref(false);
 const draft = reactive<TicketFields>({ title: "", description: null, dueDate: null, priority: null });
@@ -127,6 +141,31 @@ function statusParts(c: Board["columns"][number] | undefined) {
 }
 const statusShown = computed(() => statusParts(column.value));
 
+/** Hidden fields this ticket shows anyway, after a click on the link under the others. */
+const revealed = ref<string[]>([]);
+const shownFields = computed(() => props.board.fields.filter((f) => !f.isHidden || revealed.value.includes(f.key)));
+/** Hidden for the board, but filled in here. A reporter who also created the ticket adds nothing to "Created by". */
+const hiddenFields = computed(() => props.board.fields.filter((f) => f.isHidden && hasValue(f.key)));
+/** Not opened yet, also when it got its value (or was hidden) after the click. */
+const stillHidden = computed(() => hiddenFields.value.filter((f) => !revealed.value.includes(f.key)));
+const opened = computed(() => props.board.fields.some((f) => f.isHidden && revealed.value.includes(f.key)));
+const hasProperties = computed(() => shownFields.value.length > 0 || stillHidden.value.length > 0);
+function toggleHidden() {
+  revealed.value = stillHidden.value.length ? [...revealed.value, ...stillHidden.value.map((f) => f.key)] : [];
+}
+function hasValue(key: string) {
+  const t = ticket.value;
+  if (!t) return false;
+  switch (key) {
+    case "assignees": return t.assignees.length > 0;
+    case "reporter": return !!t.reporter && t.reporter.id !== t.createdBy.id;
+    case "labels": return t.labels.length > 0;
+    case "dueDate": return !!draft.dueDate;
+    case "priority": return !!draft.priority;
+    default: return valueOf(key) !== null;
+  }
+}
+
 /** Overdue or due soon, as on the card: said in words next to the date (never colour alone). */
 const due = computed(() => dueState(draft.dueDate, column.value?.category === "Done", auth.user?.workspaceTimeZone));
 /** "Add to calendar": the ticket as saved, never a date or title still on its way. */
@@ -145,36 +184,20 @@ const PRIORITY_ICON: Record<TicketPriority, { icon: typeof Flag; class: string }
   Low: { icon: ChevronDown, class: "text-sky-600 dark:text-sky-400" },
 };
 
-/** A property's value: reads as plain text, shows it is a control on hover and focus (ghost button underneath). */
-const valueClass = "-ml-2 h-auto min-h-8 max-w-full justify-start gap-2 px-2 py-1 font-normal";
-/** The same for a Select: no border or shadow at rest, the chevron only when it is being used. */
-const selectValueClass = [
-  "-ml-2 h-8 w-auto gap-2 border-transparent bg-transparent px-2 shadow-none hover:bg-accent dark:bg-transparent dark:hover:bg-accent/60",
-  "data-[state=open]:bg-accent disabled:cursor-default disabled:opacity-100",
-  "[&>svg:last-child]:opacity-0 hover:[&>svg:last-child]:opacity-50 focus-visible:[&>svg:last-child]:opacity-50 data-[state=open]:[&>svg:last-child]:opacity-50 disabled:[&>svg:last-child]:hidden",
-];
-
 /**
  * The title is a textarea that grows with its text, so a long title wraps like a heading instead of
  * scrolling sideways. It stays one line of text: Enter commits (as before) and pasted line breaks become spaces.
  */
 const titleField = ref<HTMLTextAreaElement | null>(null);
-function fitTitle() {
-  const el = titleField.value;
-  if (!el) return;
-  el.style.height = "auto";
-  if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`;
-}
+useGrowingText(titleField, () => draft.title);
 function onTitleInput(event: Event) {
-  draft.title = (event.target as HTMLTextAreaElement).value.replace(/\s*[\r\n]+\s*/g, " ");
+  draft.title = oneLine((event.target as HTMLTextAreaElement).value);
 }
-watch(() => draft.title, () => void nextTick(fitTitle));
-watch(titleField, () => void nextTick(fitTitle));
-useResizeObserver(titleField, () => fitTitle());
 
 /** `keepDescription`: leave the editor alone (a failed save mustn't throw away what was typed). */
 function fill(from: Ticket, keepDescription = false) {
   ticket.value = from;
+  if (!editable.value) pending.value = {}; // read-only (now): show what the server has
   loadedWithEdit = props.board.permissions.includes("TicketEdit");
   draft.title = committedTitle.value = from.title;
   draft.dueDate = from.dueDate;
@@ -187,6 +210,19 @@ function fill(from: Ticket, keepDescription = false) {
 
 const saving = ref(false);
 let saveAgain = false;
+
+/**
+ * Values of the board's own fields (#197) the server doesn't have yet, by field id. They go through the same save queue as
+ * the title and due date, one request each: the server keeps them apart, so nobody else's change is in the way.
+ */
+const pending = ref<Record<string, string | null>>({});
+const valueOf = (fieldId: string) =>
+  fieldId in pending.value ? pending.value[fieldId]! : (ticket.value?.fields?.find((f) => f.fieldId === fieldId)?.value ?? null);
+function onField(fieldId: string, value: string | null, now = true) {
+  pending.value[fieldId] = value;
+  if (now) void save();
+  else saveSoon();
+}
 
 // Up here: the save status below reads it while the panel sets up.
 const descriptionTooLong = computed(() => (draft.description?.length ?? 0) > TICKET_MAX_DESCRIPTION);
@@ -207,7 +243,7 @@ const fieldAction = ref(false);
 /** Fields with a committed change the server doesn't have yet (a title still being typed doesn't count). */
 const unsaved = computed(() => {
   const current = ticket.value;
-  return !!current && Object.values(changes(current, descriptionBase.value, fieldsToSave())).some(Boolean);
+  return !!current && (Object.keys(pending.value).length > 0 || Object.values(changes(current, descriptionBase.value, fieldsToSave())).some(Boolean));
 });
 const retryable = computed(() => fieldRetry.value && unsaved.value);
 const saveStatus = computed(() => {
@@ -224,8 +260,12 @@ watch(unsaved, (now) => {
 });
 /** Only for the ticket still shown: an answer for the one left behind doesn't speak for this one. */
 function settle(current: Ticket, ok: boolean) {
-  if (ticket.value?.id === current.id) outcome.value = ok ? "saved" : "failed";
+  if (ticket.value?.id !== current.id) return;
+  if (!ok) runFailed = true;
+  outcome.value = ok && !runFailed ? "saved" : "failed";
 }
+/** One of the changes sent together was refused: the ones after it don't make that "Saved". */
+let runFailed = false;
 /** A field save's outcome: like settle, and it decides whether Retry is offered. */
 function settleFields(current: Ticket, ok: boolean, canRetry = false) {
   if (ticket.value?.id !== current.id) return;
@@ -238,10 +278,28 @@ function retry() {
 /** Settles when the running save (and whatever it queued) is done. */
 let saveDone: Promise<void> = Promise.resolve();
 let mergeRetries = 0;
-/** The description's pending autosave (see onDescription). Declared up here: the ticket watcher reads it at once. */
-let descriptionTimer: ReturnType<typeof setTimeout> | undefined;
+/** The pending autosave of what is being typed (see saveSoon). Declared up here: the ticket watcher reads it at once. */
+let typingTimer: ReturnType<typeof setTimeout> | undefined;
 /** TicketEdit on the board the shown ticket was loaded from: props.board may already be the next board. */
 let loadedWithEdit = false;
+
+/**
+ * The board's description templates (#192), read only when this ticket has an empty description to start. When that fails
+ * the description is just empty, as without them. Declared up here: the ticket watcher below runs at once.
+ */
+const templates = ref<DescriptionTemplate[]>([]);
+let templatesFor: string | undefined;
+watch(() => (editable.value && draft.description === null ? ticket.value?.id : undefined), async (ticketId) => {
+  if (!ticketId || !ticket.value || templatesFor === ticketId) return;
+  templatesFor = ticketId;
+  templates.value = [];
+  try {
+    const loaded = await descriptionTemplateService.list(ticket.value.boardId);
+    if (templatesFor === ticketId) templates.value = loaded;
+  } catch {
+    if (templatesFor === ticketId) templatesFor = undefined;
+  }
+});
 
 /** Answers for a ticket the user has since left are dropped. */
 let latest = 0;
@@ -263,12 +321,15 @@ async function load(number: number) {
 
 // The board too: the view is reused between boards, and MKT-1 and HR-1 share the number 1.
 watch(
-  () => [props.board.id, props.number] as const,
+  [() => props.board.id, () => props.number],
   ([boardId, number]) => {
     saveLeft();
+    pending.value = {};
     saveAgain = false;
     outcome.value = "idle";
     fieldRetry.value = false;
+    revealed.value = [];
+    templatesFor = undefined; // read again: they may have changed
     if (number === null) {
       latest++;
       ticket.value = null; // closed: nothing left for a later saveLeft to send again
@@ -279,6 +340,31 @@ watch(
   },
   { immediate: true },
 );
+/**
+ * The same board, read again: someone changed its fields, labels, columns or members, or the live connection was away for
+ * a while. The ticket may have changed with it. Whatever is being typed or waits to be saved stays.
+ */
+watch(() => props.board, async (board, before) => {
+  if (board.id !== before.id || !ticket.value) return;
+  const couldEdit = loadedWithEdit;
+  loadedWithEdit = board.permissions.includes("TicketEdit"); // may have changed with it: saveLeft goes by this
+  if (!(await settled(ticket.value))) return; // an action still running brings the ticket itself
+  const current = ticket.value;
+  let fresh: Ticket;
+  try {
+    fresh = await ticketService.get(current.boardId, current.id);
+  } catch (err) {
+    if (toApiError(err).status !== 404 || ticket.value?.id !== current.id) return; // the next action reports what is wrong
+    toast.error("Ticket not found."); // deleted while the connection was away
+    emit("removed", current.id);
+    emit("close", true);
+    return;
+  }
+  if (ticket.value !== current || saving.value || busy.value) return; // changed here meanwhile: that answer is newer
+  emit("changed", fresh);
+  if (couldEdit && !editable.value) fill(fresh); // only reading from now on: nothing of ours is left to keep
+  else take(fresh);
+});
 
 /**
  * Saves the fields, one request at a time. They stay editable meanwhile: an answer only overwrites a
@@ -293,15 +379,17 @@ async function save() {
     return;
   }
   saving.value = true;
+  runFailed = false;
   let finished!: () => void;
   saveDone = new Promise((resolve) => (finished = resolve));
   try {
     do {
       saveAgain = false;
-      await saveOnce();
+      if (await saveOnce()) await saveCustomFields();
     } while (saveAgain && editable.value && !busy.value);
   } finally {
     saving.value = false;
+    runFailed = false;
     finished();
   }
 }
@@ -317,6 +405,45 @@ function fieldsToSave(): TicketFields {
   };
 }
 
+type Changed = ReturnType<typeof changes>;
+/** Which fields differ between two answers of the server. */
+const between = (a: Ticket, b: Ticket): Changed => ({
+  title: a.title !== b.title,
+  description: a.description !== b.description,
+  dueDate: a.dueDate !== b.dueDate,
+  priority: a.priority !== b.priority,
+});
+/** Shows `fresh`, with the fields someone else changed. False, and nothing taken, when `mine` has one of those too. */
+function takeTheirs(current: Ticket, fresh: Ticket, mine: Changed): boolean {
+  const theirs = between(current, fresh);
+  if ((Object.keys(theirs) as (keyof Changed)[]).some((k) => theirs[k] && mine[k])) return false;
+  ticket.value = fresh;
+  if (theirs.title) draft.title = committedTitle.value = fresh.title;
+  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
+  if (theirs.priority) draft.priority = fresh.priority;
+  if (theirs.description) {
+    draft.description = descriptionBase.value = fresh.description;
+    editorRevision.value++;
+  }
+  return true;
+}
+/** What the user changed and the server doesn't have, a half-typed title included. */
+function unsavedFields(current: Ticket): Changed {
+  const local = fieldsToSave();
+  return { ...changes(current, descriptionBase.value, local), title: local.title !== current.title || draft.title !== current.title };
+}
+/**
+ * The ticket as an action that isn't a field edit (a status, a label, a custom field) returned it. It can carry a field
+ * someone else changed just before: that shows too, or our next save would put the old one back. When we changed that
+ * field as well, the old version stays, so our save meets theirs and the usual conflict handling decides.
+ */
+function take(updated: Ticket) {
+  const current = ticket.value;
+  if (current?.id !== updated.id || takeTheirs(current, updated, unsavedFields(current))) return;
+  const { title, description, dueDate, priority, version } = current;
+  ticket.value = { ...updated, title, description, dueDate, priority, version };
+}
+
 /** Which fields `sent` changes compared with `base` (its description compared with `baseDescription`). */
 function changes(base: Ticket, baseDescription: string | null, sent: TicketFields) {
   return {
@@ -327,12 +454,13 @@ function changes(base: Ticket, baseDescription: string | null, sent: TicketField
   };
 }
 
-async function saveOnce() {
+/** False: no use sending the custom fields after it now (offline, or the ticket is gone). */
+async function saveOnce(): Promise<boolean> {
   const current = ticket.value;
-  if (!current) return;
+  if (!current) return false;
   const baseDescription = descriptionBase.value;
   const sent = fieldsToSave();
-  if (!Object.values(changes(current, baseDescription, sent)).some(Boolean)) return;
+  if (!Object.values(changes(current, baseDescription, sent)).some(Boolean)) return true;
 
   try {
     const updated = await ticketService.update(current.boardId, current.id, sent, current.version);
@@ -353,7 +481,7 @@ async function saveOnce() {
     if (error.code === "TICKET_CHANGED" && mergeRetries < 3 && (await merge(current, baseDescription, sent))) {
       mergeRetries++;
       saveAgain = true; // our changes again, on top of theirs
-      return;
+      return true;
     }
     mergeRetries = 0;
     saveAgain = false;
@@ -366,16 +494,57 @@ async function saveOnce() {
       settleFields(current, false);
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
+      return false;
     } else if (transient(error)) {
       // Offline or a server hiccup: the change stays in the fields for Retry (or the next save, or closing).
       toast.error(error.message);
       settleFields(current, false, true);
+      return false;
     } else {
       // Refused (an invalid value): sending it again won't help, so show what is saved.
       toast.error(error.message);
       if (ticket.value?.id === current.id) fill(ticket.value, true);
       settleFields(current, false);
     }
+  }
+  return true;
+}
+
+async function saveCustomFields() {
+  const current = ticket.value;
+  if (!current) return;
+  const mine = pending.value; // another ticket gets its own; what is left in here then goes with saveLeft
+  for (const fieldId of Object.keys(mine)) {
+    const value = mine[fieldId]!;
+    const drop = () => {
+      if (mine[fieldId] === value) delete mine[fieldId]; // unless it changed again meanwhile
+    };
+    try {
+      const updated = await ticketService.setField(current.boardId, current.id, fieldId, value);
+      drop();
+      take(updated);
+      if (ticket.value?.id === current.id && !unsaved.value) fieldRetry.value = false; // a Retry that worked
+      settle(current, true);
+      emit("changed", updated);
+    } catch (err) {
+      const error = toApiError(err);
+      toast.error(error.message);
+      if (transient(error)) {
+        saveAgain = false;
+        settleFields(current, false, true); // stays for Retry
+        return;
+      }
+      drop();
+      settle(current, false);
+      if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+        emit("removed", current.id);
+        if (ticket.value?.id === current.id) emit("close");
+        return;
+      }
+      if (error.status === 409) await reload(current); // archived meanwhile: read-only now
+      else await refresh(current); // the field or option was deleted
+    }
+    if (ticket.value?.id !== current.id) return;
   }
 }
 
@@ -397,25 +566,10 @@ async function merge(current: Ticket, baseDescription: string | null, sent: Tick
   }
   if (ticket.value?.id !== current.id) return false;
   const ours = changes(current, baseDescription, sent);
-  const theirs = {
-    title: fresh.title !== current.title,
-    description: fresh.description !== current.description,
-    dueDate: fresh.dueDate !== current.dueDate,
-    priority: fresh.priority !== current.priority,
-  };
   // Theirs also clashes with what we changed after sending (the draft moved on since).
   const since = changes(current, baseDescription, fieldsToSave());
-  const keys = Object.keys(theirs) as (keyof typeof theirs)[];
-  if (keys.some((k) => theirs[k] && (ours[k] || since[k]))) return false;
-
-  ticket.value = fresh;
-  if (theirs.title) draft.title = committedTitle.value = fresh.title;
-  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
-  if (theirs.priority) draft.priority = fresh.priority;
-  if (theirs.description) {
-    draft.description = descriptionBase.value = fresh.description;
-    editorRevision.value++;
-  }
+  const mine = { title: ours.title || since.title, description: ours.description || since.description, dueDate: ours.dueDate || since.dueDate, priority: ours.priority || since.priority };
+  if (!takeTheirs(current, fresh, mine)) return false;
   emit("changed", fresh);
   return true;
 }
@@ -438,16 +592,22 @@ async function uploadImage(file: File): Promise<string | null> {
   }
 }
 
-/** While typing, save a second after the last keystroke; leaving the editor saves at once. */
+/** While typing (the description, a date), save a second after the last keystroke; leaving the field saves at once. */
 function onDescription(html: string | null) {
   draft.description = html;
-  clearTimeout(descriptionTimer);
-  typing.value = true;
-  descriptionTimer = setTimeout(flushDescription, 1000);
+  saveSoon();
 }
-function flushDescription() {
-  clearTimeout(descriptionTimer);
-  descriptionTimer = undefined;
+function saveSoon() {
+  clearTimeout(typingTimer);
+  typing.value = true;
+  typingTimer = setTimeout(flush, 1000);
+}
+function flushTyped() {
+  if (typing.value) flush();
+}
+function flush() {
+  clearTimeout(typingTimer);
+  typingTimer = undefined;
   typing.value = false;
   void save();
 }
@@ -458,29 +618,47 @@ function flushDescription() {
  * save, on top of whatever that ticket now is.
  */
 function saveLeft() {
-  clearTimeout(descriptionTimer);
-  descriptionTimer = undefined;
+  // One of the board's own fields still being typed in: leaving it hands over what is there.
+  const typingIn = document.activeElement;
+  if (typingIn instanceof HTMLElement && typingIn.closest("[data-custom-field]")) typingIn.blur();
+  clearTimeout(typingTimer);
+  typingTimer = undefined;
   typing.value = false;
   const left = ticket.value;
   if (!left || left.isArchived || !loadedWithEdit) return;
   const snapshot = fieldsToSave();
   const changed = changes(left, descriptionBase.value, snapshot);
-  if (!Object.values(changed).some(Boolean)) return;
+  const fieldsChanged = Object.values(changed).some(Boolean);
+  const custom = pending.value;
+  if (!fieldsChanged && !Object.keys(custom).length) return;
   const running = saveDone;
   void (async () => {
     await running;
-    try {
-      const fresh = await ticketService.get(left.boardId, left.id);
-      const fields: TicketFields = {
-        title: changed.title ? snapshot.title : fresh.title,
-        description: changed.description ? snapshot.description : fresh.description,
-        dueDate: changed.dueDate ? snapshot.dueDate : fresh.dueDate,
-        priority: changed.priority ? snapshot.priority : fresh.priority,
-      };
-      emit("changed", await ticketService.update(left.boardId, left.id, fields, fresh.version));
-    } catch {
-      toast.error(`Your last change to ${left.key} wasn't saved.`);
+    // Each on its own: one the server refuses doesn't take the others with it.
+    const sends: (() => Promise<Ticket>)[] = [];
+    if (fieldsChanged)
+      sends.push(async () => {
+        const fresh = await ticketService.get(left.boardId, left.id);
+        const fields: TicketFields = {
+          title: changed.title ? snapshot.title : fresh.title,
+          description: changed.description ? snapshot.description : fresh.description,
+          dueDate: changed.dueDate ? snapshot.dueDate : fresh.dueDate,
+          priority: changed.priority ? snapshot.priority : fresh.priority,
+        };
+        return ticketService.update(left.boardId, left.id, fields, fresh.version);
+      });
+    // What the running save got through is gone from here already.
+    for (const [fieldId, value] of Object.entries(custom))
+      sends.push(() => ticketService.setField(left.boardId, left.id, fieldId, value));
+    let failed = 0;
+    for (const send of sends) {
+      try {
+        emit("changed", await send());
+      } catch {
+        failed++;
+      }
     }
+    if (failed) toast.error(failed === 1 ? `Your last change to ${left.key} wasn't saved.` : `Your last ${failed} changes to ${left.key} weren't saved.`);
   })();
 }
 onBeforeUnmount(saveLeft);
@@ -500,24 +678,7 @@ async function remoteChanged(card: Ticket) {
     return; // gone or not allowed: the board's own update says so
   }
   if (ticket.value !== current || saving.value || busy.value) return; // moved on meanwhile
-  const local = fieldsToSave();
-  const mine = { ...changes(current, descriptionBase.value, local), title: local.title !== current.title || draft.title !== current.title };
-  const theirs = {
-    title: fresh.title !== current.title,
-    description: fresh.description !== current.description,
-    dueDate: fresh.dueDate !== current.dueDate,
-    priority: fresh.priority !== current.priority,
-  };
-  const keys = Object.keys(theirs) as (keyof typeof theirs)[];
-  if (keys.some((k) => theirs[k] && mine[k])) return;
-  ticket.value = fresh;
-  if (theirs.title) draft.title = committedTitle.value = fresh.title;
-  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
-  if (theirs.priority) draft.priority = fresh.priority;
-  if (theirs.description) {
-    draft.description = descriptionBase.value = fresh.description;
-    editorRevision.value++;
-  }
+  takeTheirs(current, fresh, unsavedFields(current));
 }
 
 defineExpose({ remoteChanged });
@@ -537,7 +698,7 @@ async function refresh(stale: Ticket) {
   try {
     const fresh = await ticketService.get(stale.boardId, stale.id);
     emit("changed", fresh);
-    if (ticket.value?.id === stale.id) ticket.value = fresh;
+    take(fresh);
   } catch {
     // The next action reports what is wrong.
   }
@@ -563,9 +724,10 @@ function onPriority(value: unknown) {
   void save();
 }
 
-function onDueDate(value: string | number) {
-  draft.dueDate = String(value) || null;
-  void save();
+function onDueDate(value: string | null, now = true) {
+  draft.dueDate = value;
+  if (now) void save();
+  else saveSoon();
 }
 
 function clearDueDate() {
@@ -586,7 +748,7 @@ async function onStatus(value: unknown) {
   fieldAction.value = true;
   try {
     const moved = await ticketService.move(current.boardId, current.id, columnId, null, null);
-    if (ticket.value?.id === current.id) ticket.value = moved; // the fields haven't changed: keep the draft
+    take(moved);
     emit("changed", moved);
     settle(current, true);
   } catch (err) {
@@ -622,17 +784,19 @@ async function onRepeat() {
   emit("repeat", ticket.value);
 }
 
+const onToggleAssignee = (userId: string, assign: boolean) =>
+  changePeople((t) => (assign ? ticketService.assign(t.boardId, t.id, userId) : ticketService.unassign(t.boardId, t.id, userId)));
+const onReporter = (userId: string) => changePeople((t) => ticketService.setReporter(t.boardId, t.id, userId));
+
 /** Like a status change: not a field edit, so it waits for a running save and is never queued with one. */
-async function onToggleAssignee(userId: string, assign: boolean) {
+async function changePeople(send: (current: Ticket) => Promise<Ticket>) {
   if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
   busy.value = true;
   fieldAction.value = true;
   try {
-    const updated = assign
-      ? await ticketService.assign(current.boardId, current.id, userId)
-      : await ticketService.unassign(current.boardId, current.id, userId);
-    if (ticket.value?.id === current.id) ticket.value = updated; // the fields haven't changed: keep the draft
+    const updated = await send(current);
+    take(updated);
     emit("changed", updated);
     settle(current, true);
   } catch (err) {
@@ -662,7 +826,7 @@ async function onToggleLabel(labelId: string, add: boolean) {
     const updated = add
       ? await ticketService.addLabel(current.boardId, current.id, labelId)
       : await ticketService.removeLabel(current.boardId, current.id, labelId);
-    if (ticket.value?.id === current.id) ticket.value = updated;
+    take(updated);
     emit("changed", updated);
     settle(current, true);
   } catch (err) {
@@ -702,7 +866,7 @@ async function onCreateLabel(name: string) {
     created = true;
     emit("labelsStale");
     const updated = await ticketService.addLabel(current.boardId, current.id, label.id);
-    if (ticket.value?.id === current.id) ticket.value = updated;
+    take(updated);
     emit("changed", updated);
     settle(current, true);
   } catch (err) {
@@ -725,6 +889,8 @@ async function onCreateLabel(name: string) {
 }
 
 const watchers = computed(() => ticket.value?.watchers ?? []);
+const personName = (p: Assignee) => (p.isDisabled ? `${p.displayName} (disabled)` : p.displayName);
+const watcherNames = computed(() => watchers.value.map(personName).join(", "));
 const watching = computed(() => watchers.value.some((w) => w.id === auth.user?.id));
 
 /**
@@ -772,6 +938,11 @@ async function setArchived(archived: boolean, undo = false) {
   // After a running save: its answer, arriving last, would undo the archive on screen.
   if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
+  if (archived && unsaved.value) {
+    // Something that didn't arrive before (Retry): archived it can't be saved any more. When it fails again, that says why.
+    await save();
+    if (ticket.value?.id !== current.id || unsaved.value || busy.value) return;
+  }
   busy.value = true;
   try {
     const updated = await sendArchived(current, archived, undo);
@@ -847,7 +1018,8 @@ async function copyLink() {
 <template>
   <Sheet :open="number !== null" @update:open="(open) => !open && emit('close')">
     <SheetContent
-      class="w-full gap-0 sm:max-w-xl xl:max-w-2xl"
+      :class="['w-full gap-0 sm:max-w-none', fullScreen ? 'border-l-0' : 'sm:w-[max(36rem,66.667vw)]']"
+      :data-size="fullScreen ? 'full' : 'wide'"
       :show-close="false"
       data-testid="ticket-panel"
       @interact-outside="keepOpenForToasts"
@@ -856,7 +1028,7 @@ async function copyLink() {
         <!-- The bar stays put while the ticket scrolls: where it lives, whether it saved, and the way out. -->
         <div class="flex h-14 shrink-0 items-center gap-2 border-b pr-2 pl-4 sm:pl-6">
           <div class="flex min-w-0 items-center gap-2 text-sm">
-            <BoardMark :prefix="board.prefix" class="size-5 rounded-[5px] text-[9px]" />
+            <BoardMark :prefix="board.prefix" class="size-5 rounded-[5px] text-[9px] max-sm:hidden" />
             <span class="truncate text-muted-foreground max-sm:hidden">{{ board.name }}</span>
             <span class="text-muted-foreground/60 max-sm:hidden" aria-hidden="true">/</span>
             <span class="shrink-0 font-mono text-[13px] font-medium tracking-tight" data-testid="ticket-key">{{ ticket.key }}</span>
@@ -865,11 +1037,61 @@ async function copyLink() {
             <template v-if="saveStatus === 'saving'"><Loader2 class="size-3.5 animate-spin" aria-hidden="true" />Saving…</template>
             <template v-else-if="saveStatus === 'saved'"><Check class="size-3.5" aria-hidden="true" />Saved</template>
             <template v-else-if="saveStatus === 'failed'">
-              <span class="flex items-center gap-1 text-destructive"><CircleAlert class="size-3.5" aria-hidden="true" />Not saved</span>
+              <span class="flex items-center gap-1 whitespace-nowrap text-destructive"><CircleAlert class="size-3.5" aria-hidden="true" /><span :class="retryable && 'max-sm:sr-only'">Not saved</span></span>
               <Button v-if="retryable" variant="link" size="sm" class="h-auto p-0 text-xs" data-testid="save-retry" @click="retry">Retry</Button>
             </template>
           </span>
           <div class="ml-auto flex shrink-0 items-center gap-0.5">
+            <!-- Watchers (#195): the eye is for yourself, the faces open the list with everyone. -->
+            <div class="flex items-center" role="group" aria-label="Watchers" data-testid="ticket-watchers">
+              <Button
+                v-if="can('TicketWatch')"
+                variant="ghost"
+                size="icon"
+                :class="[
+                  'size-8 max-sm:size-10',
+                  watching
+                    ? 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight dark:hover:bg-highlight/25 dark:hover:text-highlight'
+                    : 'text-muted-foreground hover:text-foreground',
+                ]"
+                :disabled="busy || !auth.user"
+                aria-label="Watch this ticket"
+                :aria-pressed="watching"
+                :title="watching ? 'You watch this ticket. Click to stop' : 'Watch this ticket'"
+                data-testid="ticket-watch-toggle"
+                @click="auth.user && onToggleWatcher(auth.user.id, !watching)"
+              >
+                <Eye class="size-4" aria-hidden="true" />
+              </Button>
+              <Eye v-else class="mx-1.5 size-4 text-muted-foreground" aria-hidden="true" />
+              <AssigneeMenu
+                v-if="can('TicketWatch') || watchers.length"
+                :readonly="!can('TicketWatch')"
+                :assignees="watchers"
+                :options="assignable ?? []"
+                :disabled="busy"
+                label="Watchers"
+                empty-text="Nobody to add"
+                testid="watcher"
+                @toggle="onToggleWatcher"
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-8 px-1.5 text-muted-foreground hover:text-foreground max-sm:h-10 max-sm:min-w-9"
+                  :aria-label="watchers.length ? `Watchers: ${watcherNames}` : 'Add watchers'"
+                  :title="watchers.length ? undefined : 'Add watchers'"
+                  data-testid="ticket-watchers-button"
+                >
+                  <template v-if="watchers.length">
+                    <AssigneeAvatars class="max-sm:hidden" :assignees="watchers" :max="4" sr-prefix="Watched by" />
+                    <span class="text-sm tabular-nums sm:hidden" aria-hidden="true">{{ watchers.length }}</span>
+                  </template>
+                  <UserPlus v-else class="size-4" aria-hidden="true" />
+                </Button>
+              </AssigneeMenu>
+              <span v-else class="px-1.5 text-sm text-muted-foreground"><span aria-hidden="true">0</span><span class="sr-only">Nobody watches this ticket</span></span>
+            </div>
             <Button
               variant="ghost"
               size="sm"
@@ -881,6 +1103,17 @@ async function copyLink() {
             >
               <Link class="size-4" aria-hidden="true" /><span class="max-sm:hidden" aria-hidden="true">Copy link</span>
             </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-8 text-muted-foreground hover:text-foreground max-sm:hidden"
+              :aria-label="fullScreen ? 'Make the ticket smaller' : 'Show the ticket full screen'"
+              :title="fullScreen ? 'Make smaller' : 'Full screen'"
+              data-testid="panel-size"
+              @click="fullScreen = !fullScreen"
+            >
+              <component :is="fullScreen ? Minimize2 : Maximize2" class="size-4" aria-hidden="true" />
+            </Button>
             <SheetClose as-child>
               <Button variant="ghost" size="icon" class="size-8 text-muted-foreground hover:text-foreground max-sm:size-10">
                 <X class="size-4.5" aria-hidden="true" />
@@ -890,9 +1123,16 @@ async function copyLink() {
           </div>
         </div>
 
-        <div class="flex-1 overflow-y-auto overscroll-contain">
-          <div class="flex flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6">
-            <header class="flex flex-col gap-3">
+        <!--
+          The panel's own width decides the layout, not the window's: from 64rem the properties sit in a column on
+          the right (below that they would leave the description too narrow). Lines never get wider than is easy to read.
+        -->
+        <div class="@container flex-1 overflow-y-auto overscroll-contain">
+          <div
+            class="mx-auto flex max-w-3xl flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6"
+            :class="hasProperties && '@5xl:grid @5xl:max-w-6xl @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-x-10'"
+          >
+            <header class="flex flex-col gap-3 @5xl:col-span-2">
               <SheetTitle class="sr-only">{{ ticket.key }} {{ ticket.title }}</SheetTitle>
               <SheetDescription class="sr-only">Ticket details. Changes save by themselves.</SheetDescription>
               <textarea
@@ -944,197 +1184,223 @@ async function copyLink() {
               </div>
             </header>
 
-            <!-- Properties: values read as text, and show they can be changed on hover and focus. -->
-            <dl class="grid grid-cols-[6.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Users class="size-4 opacity-70" aria-hidden="true" />Assignees
-              </dt>
-              <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-assignees">
-                <AssigneeMenu
-                  v-if="editable"
-                  :assignees="ticket.assignees"
-                  :options="assignable ?? []"
-                  :disabled="busy"
-                  @toggle="onToggleAssignee"
-                >
-                  <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-assignees-button">
-                    <AssigneeAvatars v-if="ticket.assignees.length" :assignees="ticket.assignees" :max="5" />
-                    <span v-if="ticket.assignees.length" class="truncate">{{ ticket.assignees.map((a) => a.displayName).join(", ") }}</span>
-                    <span v-else class="text-muted-foreground">Assign</span>
-                  </Button>
-                </AssigneeMenu>
-                <span v-else class="truncate">
-                  {{ ticket.assignees.map((a) => (a.isDisabled ? `${a.displayName} (disabled)` : a.displayName)).join(", ") || "Nobody" }}
-                </span>
-              </dd>
-
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Tag class="size-4 opacity-70" aria-hidden="true" />Labels
-              </dt>
-              <dd class="flex min-h-9 min-w-0 items-center" data-testid="ticket-labels">
-                <LabelMenu
-                  v-if="editable"
-                  :selected="ticket.labels"
-                  :options="labels ?? []"
-                  :disabled="busy"
-                  :can-create="can('LabelCreate')"
-                  @toggle="onToggleLabel"
-                  @create="onCreateLabel"
-                >
-                  <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-labels-button">
-                    <LabelChips v-if="ticket.labels.length" :labels="ticket.labels" />
-                    <span v-else class="text-muted-foreground">Add labels</span>
-                  </Button>
-                </LabelMenu>
-                <LabelChips v-else-if="ticket.labels.length" :labels="ticket.labels" />
-                <span v-else class="text-muted-foreground">None</span>
-              </dd>
-
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Eye class="size-4 opacity-70" aria-hidden="true" />Watchers
-              </dt>
-              <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-watchers">
-                <template v-if="can('TicketWatch')">
-                  <AssigneeMenu
-                    :assignees="watchers"
-                    :options="assignable ?? []"
-                    :disabled="busy"
-                    label="Watchers"
-                    empty-text="Nobody to add"
-                    testid="watcher"
-                    @toggle="onToggleWatcher"
-                  >
-                    <Button variant="ghost" size="sm" :class="[valueClass, 'min-w-0']" data-testid="ticket-watchers-button">
-                      <AssigneeAvatars v-if="watchers.length" :assignees="watchers" :max="4" sr-prefix="Watched by" />
-                      <span class="truncate" :class="!watchers.length && 'text-muted-foreground'">{{ watchers.length ? `${watchers.length} watching` : "Nobody" }}</span>
-                    </Button>
-                  </AssigneeMenu>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="ml-auto shrink-0 text-muted-foreground hover:text-foreground"
-                    :disabled="busy || !auth.user"
-                    :aria-pressed="watching"
-                    data-testid="ticket-watch-toggle"
-                    @click="auth.user && onToggleWatcher(auth.user.id, !watching)"
-                  >
-                    <component :is="watching ? EyeOff : Eye" class="size-4" />
-                    {{ watching ? "Unwatch" : "Watch" }}
-                  </Button>
+            <!-- Properties, in the board's own order (#196): values read as text, and show they can be changed on hover and focus. -->
+            <div v-if="hasProperties" class="@5xl:col-start-2 @5xl:row-start-2 @5xl:self-start">
+              <dl class="grid grid-cols-[6.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] @5xl:grid-cols-[6.75rem_minmax(0,1fr)]" data-testid="ticket-properties">
+                <template v-for="field in shownFields" :key="field.key">
+                  <template v-if="field.key === 'assignees'">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <Users class="size-4 opacity-70" aria-hidden="true" />Assignees
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-assignees">
+                      <AssigneeMenu
+                        v-if="editable"
+                        :assignees="ticket.assignees"
+                        :options="assignable ?? []"
+                        :disabled="busy"
+                        @toggle="onToggleAssignee"
+                      >
+                        <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-assignees-button">
+                          <AssigneeAvatars v-if="ticket.assignees.length" :assignees="ticket.assignees" :max="5" />
+                          <span v-if="ticket.assignees.length" class="truncate">{{ ticket.assignees.map((a) => a.displayName).join(", ") }}</span>
+                          <span v-else class="text-muted-foreground">Assign</span>
+                        </Button>
+                      </AssigneeMenu>
+                      <span v-else class="truncate">
+                        {{ ticket.assignees.map(personName).join(", ") || "Nobody" }}
+                      </span>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'reporter' && ticket.reporter">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <UserRound class="size-4 opacity-70" aria-hidden="true" />Reporter
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-reporter">
+                      <ReporterMenu v-if="editable" :reporter="ticket.reporter" :options="assignable ?? []" :disabled="busy" @select="onReporter">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          :class="valueClass"
+                          :aria-label="`Reporter: ${personName(ticket.reporter)}`"
+                          data-testid="ticket-reporter-button"
+                        >
+                          <UserAvatar :name="ticket.reporter.displayName" :url="ticket.reporter.avatarUrl" aria-hidden="true" />
+                          <span class="truncate">{{ personName(ticket.reporter) }}</span>
+                        </Button>
+                      </ReporterMenu>
+                      <span v-else class="truncate">{{ personName(ticket.reporter) }}</span>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'labels'">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <Tag class="size-4 opacity-70" aria-hidden="true" />Labels
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 items-center" data-testid="ticket-labels">
+                      <LabelMenu
+                        v-if="editable"
+                        :selected="ticket.labels"
+                        :options="labels ?? []"
+                        :disabled="busy"
+                        :can-create="can('LabelCreate')"
+                        @toggle="onToggleLabel"
+                        @create="onCreateLabel"
+                      >
+                        <Button variant="ghost" size="sm" :class="valueClass" data-testid="ticket-labels-button">
+                          <LabelChips v-if="ticket.labels.length" :labels="ticket.labels" />
+                          <span v-else class="text-muted-foreground">Add labels</span>
+                        </Button>
+                      </LabelMenu>
+                      <LabelChips v-else-if="ticket.labels.length" :labels="ticket.labels" />
+                      <span v-else class="text-muted-foreground">None</span>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'dueDate'">
+                    <dt class="flex h-9 items-center">
+                      <Label for="ticket-due" class="gap-2 font-normal text-muted-foreground">
+                        <CalendarDays class="size-4 opacity-70" aria-hidden="true" />Due date
+                      </Label>
+                    </dt>
+                    <dd class="flex min-h-9 min-w-0 flex-wrap items-center gap-1">
+                      <DayInput
+                        id="ticket-due"
+                        :key="ticket.id"
+                        :class="due === 'overdue' ? 'text-red-700 dark:text-red-300' : due === 'soon' ? 'text-amber-800 dark:text-amber-300' : undefined"
+                        :value="draft.dueDate"
+                        :disabled="!editable"
+                        data-testid="ticket-due"
+                        @save="onDueDate"
+                        @leave="flushTyped"
+                      />
+                      <span
+                        v-if="due"
+                        :class="[
+                          'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium',
+                          due === 'overdue' ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+                        ]"
+                      >{{ due === "overdue" ? "Overdue" : "Due soon" }}</span>
+                      <!-- Together, so on a phone they wrap below the date instead of squeezing it. -->
+                      <div v-if="draft.dueDate" class="ml-auto flex max-w-full flex-wrap items-center gap-1">
+                        <AddToCalendarMenu
+                          v-if="calendarEvent"
+                          :event="calendarEvent"
+                          :file-name="`${ticket.key}.ics`"
+                          :disabled="draft.dueDate !== ticket.dueDate"
+                        />
+                        <Button
+                          v-if="editable"
+                          variant="ghost"
+                          size="sm"
+                          class="text-muted-foreground hover:text-foreground"
+                          data-testid="ticket-due-clear"
+                          @click="clearDueDate"
+                        >
+                          Clear
+                        </Button>
+                      </div>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.key === 'priority'">
+                    <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                      <Flag class="size-4 opacity-70" aria-hidden="true" />Priority
+                    </dt>
+                    <dd class="flex min-h-9 items-center">
+                      <Select :model-value="draft.priority ?? 'none'" :disabled="!editable" @update:model-value="onPriority">
+                        <SelectTrigger size="sm" :class="selectValueClass" aria-label="Priority" data-testid="ticket-priority">
+                          <SelectValue>
+                            <template v-if="draft.priority">
+                              <component :is="PRIORITY_ICON[draft.priority].icon" :class="['size-4', PRIORITY_ICON[draft.priority].class]" aria-hidden="true" />
+                              <span>{{ draft.priority }}</span>
+                            </template>
+                            <span v-else class="text-muted-foreground">No priority</span>
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">No priority</SelectItem>
+                          <SelectItem v-for="p in TICKET_PRIORITIES" :key="p" :value="p">
+                            <component :is="PRIORITY_ICON[p].icon" :class="['size-4', PRIORITY_ICON[p].class]" aria-hidden="true" />{{ p }}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.type">
+                    <!-- From the top: a long name takes more lines, and its value starts beside the first. -->
+                    <dt class="flex min-h-9 items-start py-2">
+                      <Label :for="`field-${field.key}`" class="min-w-0 items-start gap-2 leading-5 font-normal text-muted-foreground">
+                        <component :is="fieldIcon(field)" class="mt-0.5 size-4 shrink-0 opacity-70" aria-hidden="true" />
+                        <span class="min-w-0 wrap-anywhere">{{ field.name }}</span>
+                      </Label>
+                    </dt>
+                    <dd class="min-w-0">
+                      <!-- Keyed by ticket: something wrong typed on one doesn't stay on screen for the next. -->
+                      <CustomFieldValue
+                        :id="`field-${field.key}`"
+                        :key="ticket.id"
+                        :field="field"
+                        :value="valueOf(field.key)"
+                        :editable="editable"
+                        @save="(value, now) => onField(field.key, value, now)"
+                        @leave="flushTyped"
+                      />
+                    </dd>
+                  </template>
                 </template>
-                <span v-else class="truncate">{{ watchers.map((w) => w.displayName).join(", ") || "Nobody" }}</span>
-              </dd>
+              </dl>
+              <!-- A value nobody sees would be missed (a due date): the board hides these, this ticket has them. -->
+              <Button
+                v-if="stillHidden.length || opened"
+                variant="ghost"
+                size="sm"
+                class="-ml-2 text-muted-foreground hover:text-foreground"
+                :aria-expanded="!stillHidden.length"
+                data-testid="hidden-fields"
+                @click="toggleHidden"
+              >
+                <component :is="stillHidden.length ? ChevronDown : ChevronUp" class="size-4" aria-hidden="true" />
+                {{ stillHidden.length ? `${stillHidden.length} hidden ${stillHidden.length === 1 ? "field" : "fields"}` : "Show fewer fields" }}
+              </Button>
+            </div>
 
-              <dt class="flex h-9 items-center">
-                <Label for="ticket-due" class="gap-2 font-normal text-muted-foreground">
-                  <CalendarDays class="size-4 opacity-70" aria-hidden="true" />Due date
-                </Label>
-              </dt>
-              <dd class="flex min-h-9 min-w-0 flex-wrap items-center gap-1">
-                <Input
-                  id="ticket-due"
-                  type="date"
-                  :class="[
-                    '-ml-2 h-8 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none hover:bg-accent focus-visible:bg-card disabled:cursor-default disabled:opacity-100 dark:bg-transparent dark:hover:bg-accent/60',
-                    '[&::-webkit-calendar-picker-indicator]:opacity-40 hover:[&::-webkit-calendar-picker-indicator]:opacity-70 dark:[&::-webkit-calendar-picker-indicator]:invert',
-                    !draft.dueDate && 'text-muted-foreground',
-                    due === 'overdue' && 'text-red-700 dark:text-red-300',
-                    due === 'soon' && 'text-amber-800 dark:text-amber-300',
-                  ]"
-                  :model-value="draft.dueDate ?? ''"
-                  :disabled="!editable"
-                  data-testid="ticket-due"
-                  @change="onDueDate(($event.target as HTMLInputElement).value)"
+            <div class="flex min-w-0 flex-col gap-8 @5xl:col-start-1 @5xl:row-start-2">
+              <section class="flex flex-col gap-2" data-testid="ticket-description">
+                <h3 class="flex items-center gap-3 font-display text-[15px] font-semibold tracking-tight after:h-px after:flex-1 after:bg-border">Description</h3>
+                <DescriptionEditor
+                  v-if="editable || draft.description"
+                  :content="draft.description"
+                  :revision="editorRevision"
+                  :editable="editable"
+                  :upload-image="uploadImage"
+                  :templates="templates"
+                  @update:content="onDescription"
+                  @blur="flush"
+                  @files="(files) => attachmentsSection?.upload(files)"
                 />
-                <span
-                  v-if="due"
-                  :class="[
-                    'shrink-0 rounded px-1.5 py-0.5 text-xs font-medium',
-                    due === 'overdue' ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-                  ]"
-                >{{ due === "overdue" ? "Overdue" : "Due soon" }}</span>
-                <!-- Together, so on a phone they wrap below the date instead of squeezing it. -->
-                <div v-if="draft.dueDate" class="ml-auto flex shrink-0 items-center gap-1">
-                  <AddToCalendarMenu
-                    v-if="calendarEvent"
-                    :event="calendarEvent"
-                    :file-name="`${ticket.key}.ics`"
-                    :disabled="draft.dueDate !== ticket.dueDate"
-                  />
-                  <Button
-                    v-if="editable"
-                    variant="ghost"
-                    size="sm"
-                    class="text-muted-foreground hover:text-foreground"
-                    data-testid="ticket-due-clear"
-                    @click="clearDueDate"
-                  >
-                    Clear
-                  </Button>
-                </div>
-              </dd>
+                <p v-else class="text-sm text-muted-foreground" data-testid="description-none">None</p>
+                <p v-if="descriptionTooLong && editable" class="text-sm text-destructive" data-testid="description-too-long">
+                  Too long to save. Shorten the description; your other changes still save.
+                </p>
+              </section>
 
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Flag class="size-4 opacity-70" aria-hidden="true" />Priority
-              </dt>
-              <dd class="flex min-h-9 items-center">
-                <Select :model-value="draft.priority ?? 'none'" :disabled="!editable" @update:model-value="onPriority">
-                  <SelectTrigger size="sm" :class="selectValueClass" aria-label="Priority" data-testid="ticket-priority">
-                    <SelectValue>
-                      <template v-if="draft.priority">
-                        <component :is="PRIORITY_ICON[draft.priority].icon" :class="['size-4', PRIORITY_ICON[draft.priority].class]" aria-hidden="true" />
-                        <span>{{ draft.priority }}</span>
-                      </template>
-                      <span v-else class="text-muted-foreground">No priority</span>
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No priority</SelectItem>
-                    <SelectItem v-for="p in TICKET_PRIORITIES" :key="p" :value="p">
-                      <component :is="PRIORITY_ICON[p].icon" :class="['size-4', PRIORITY_ICON[p].class]" aria-hidden="true" />{{ p }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </dd>
-            </dl>
-
-            <section class="flex flex-col gap-2" data-testid="ticket-description">
-              <h3 class="flex items-center gap-3 font-display text-[15px] font-semibold tracking-tight after:h-px after:flex-1 after:bg-border">Description</h3>
-              <DescriptionEditor
-                v-if="editable || draft.description"
-                :content="draft.description"
-                :revision="editorRevision"
+              <TicketAttachments
+                ref="attachmentsSection"
+                :board-id="ticket.boardId"
+                :ticket-id="ticket.id"
                 :editable="editable"
-                :upload-image="uploadImage"
-                @update:content="onDescription"
-                @blur="flushDescription"
-                @files="(files) => attachmentsSection?.upload(files)"
+                @changed="refresh(ticket)"
               />
-              <p v-else class="text-sm text-muted-foreground" data-testid="description-none">None</p>
-              <p v-if="descriptionTooLong && editable" class="text-sm text-destructive" data-testid="description-too-long">
-                Too long to save. Shorten the description; your other changes still save.
-              </p>
-            </section>
 
-            <TicketAttachments
-              ref="attachmentsSection"
-              :board-id="ticket.boardId"
-              :ticket-id="ticket.id"
-              :editable="editable"
-              @changed="refresh(ticket)"
-            />
+              <!-- Keyed: another ticket is a new list, not one whose every entry animates out and in (#174). -->
+              <TicketTimeline
+                :key="ticket.id"
+                :people="assignable ?? []"
+                :board-id="ticket.boardId"
+                :ticket-id="ticket.id"
+                :can-comment="!ticket.isArchived && can('TicketComment')"
+                :revision="`${ticket.version}:${ticket.updatedAt}`"
+              />
 
-            <!-- Keyed: another ticket is a new list, not one whose every entry animates out and in (#174). -->
-            <TicketTimeline
-              :key="ticket.id"
-              :people="assignable ?? []"
-              :board-id="ticket.boardId"
-              :ticket-id="ticket.id"
-              :can-comment="!ticket.isArchived && can('TicketComment')"
-              :revision="`${ticket.version}:${ticket.updatedAt}`"
-            />
-
-            <p class="-mt-4 pl-10 text-xs text-muted-foreground">{{ created }}</p>
+              <p class="-mt-4 pl-10 text-xs text-muted-foreground">{{ created }}</p>
+            </div>
           </div>
         </div>
 

@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { Search } from "@lucide/vue";
 import { useRoute } from "vue-router";
+import { useEventListener } from "@vueuse/core";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import AppSidebar from "./AppSidebar.vue";
@@ -12,7 +13,12 @@ import { pageTitleOverride } from "@/composables/usePageTitle";
 
 const route = useRoute();
 // The layout only renders for signed-in users, so this is the moment to load their boards.
-void useWorkspaceStore().loadBoards();
+const workspace = useWorkspaceStore();
+void workspace.loadBoards();
+// Back in this tab: someone may have been added to a board meanwhile (#219).
+useEventListener(document, "visibilitychange", () => {
+  if (document.visibilityState === "visible") void workspace.loadBoards();
+});
 const searching = ref(false);
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /**
@@ -21,11 +27,10 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
  * once the board has loaded, which is when it sets the title override; while it loads or when the board
  * isn't found, the bar shows the title.
  */
-const OWN_HEADER_ROUTES = new Set(["settings", "settings-account", "settings-users", "settings-notifications", "help"]);
 const BOARD_HEADER_ROUTES = new Set(["board", "board-backlog", "board-archived", "board-recurring", "board-settings"]);
 const titleInPage = computed(() => {
   const name = String(route.name);
-  return OWN_HEADER_ROUTES.has(name) || (BOARD_HEADER_ROUTES.has(name) && pageTitleOverride.value !== null);
+  return name.startsWith("settings") || name === "help" || (BOARD_HEADER_ROUTES.has(name) && pageTitleOverride.value !== null);
 });
 const title = computed(() => pageTitleOverride.value ?? (route.meta.title as string | undefined) ?? "");
 </script>

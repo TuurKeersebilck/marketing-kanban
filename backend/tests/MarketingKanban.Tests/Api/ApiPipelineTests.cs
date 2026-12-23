@@ -82,19 +82,42 @@ public class ApiPipelineTests(ApiPipelineTests.Factory factory) : IClassFixture<
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
-    [Fact]
-    public async Task Client_ip_is_taken_exactly_three_proxy_hops_back_so_it_cannot_be_spoofed()
+    /// <summary>What the API receives from a visitor who sent a made-up X-Forwarded-For (6.6.6.6) themselves.</summary>
+    [Theory]
+    [InlineData("", "6.6.6.6, 203.0.113.7, 172.18.0.1")] // host proxy -> frontend nginx, the setup in the README
+    [InlineData("3", "6.6.6.6, 203.0.113.7, 198.51.100.1, 172.18.0.1")] // Cloudflare -> host proxy -> frontend nginx
+    [InlineData("1", "6.6.6.6, 203.0.113.7")] // only the frontend nginx
+    public async Task The_visitors_address_cannot_be_made_up(string hops, string forwardedFor)
     {
-        // What the API receives through Cloudflare -> host nginx -> frontend nginx, from a client
-        // that sent its own forged X-Forwarded-For: forged, real client, Cloudflare edge, host nginx.
+        await using var api = factory.WithWebHostBuilder(b => b.UseSetting("TRUSTED_PROXY_HOPS", hops));
         var request = new HttpRequestMessage(HttpMethod.Get, "/api/pipeline-test/client");
-        request.Headers.Add("X-Forwarded-For", "6.6.6.6, 203.0.113.7, 198.51.100.1, 172.18.0.1");
+        request.Headers.Add("X-Forwarded-For", forwardedFor);
         request.Headers.Add("X-Forwarded-Proto", "https");
 
-        var body = await ReadJson(await _client.SendAsync(request));
+        var body = await ReadJson(await api.CreateClient().SendAsync(request));
 
         Assert.Equal("203.0.113.7", body.GetProperty("ip").GetString());
         Assert.Equal("https", body.GetProperty("scheme").GetString());
+    }
+
+    [Fact]
+    public async Task Without_the_setting_a_longer_chain_gives_a_proxys_address_never_a_made_up_one()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/pipeline-test/client");
+        request.Headers.Add("X-Forwarded-For", "6.6.6.6, 203.0.113.7, 198.51.100.1, 172.18.0.1");
+        Assert.Equal("198.51.100.1", (await ReadJson(await _client.SendAsync(request))).GetProperty("ip").GetString());
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("11")]
+    [InlineData("two")]
+    [InlineData("1.5")]
+    public async Task A_wrong_number_of_proxies_stops_the_start(string hops)
+    {
+        await using var api = factory.WithWebHostBuilder(b => b.UseSetting("TRUSTED_PROXY_HOPS", hops));
+        Assert.Contains("TRUSTED_PROXY_HOPS must be", Assert.ThrowsAny<Exception>(() => api.CreateClient()).ToString());
     }
 
     private static async Task<JsonElement> ReadJson(HttpResponseMessage response)

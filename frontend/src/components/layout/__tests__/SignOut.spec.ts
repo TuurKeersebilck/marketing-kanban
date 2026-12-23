@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import App from "@/App.vue";
 import { routes } from "@/router";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { authService } from "@/services/auth";
 import { useAuthStore } from "@/stores/auth";
 
@@ -24,7 +24,7 @@ vi.mock("@/services/workspace", async (orig) => ({
   workspaceService: { info: vi.fn(() => Promise.resolve({ name: "Marketing Kanban", logoUrl: null })) },
 }));
 
-const me = { id: "1", email: "ann@example.test", displayName: "Ann Smith", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
+const me = { id: "1", email: "ann@example.test", displayName: "Ann Smith", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
 async function signedInApp() {
   const pinia = createPinia();

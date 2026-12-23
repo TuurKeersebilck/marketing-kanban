@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { routes } from "@/router";
-import { browser, installAuthGuard, loginUrl, safeRedirect } from "@/router/guards";
+import { installAuthGuard, loginUrl, safeRedirect } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { authService } from "@/services/auth";
 import { api, resetUnauthorizedHandler } from "@/services/api";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
@@ -26,7 +27,7 @@ vi.mock("@/services/myTasks", () => {
   return { myTasksService: service, myTasksQuery: { queryKey: ["me", "tasks"], queryFn: () => service.get() } };
 });
 
-const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
+const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
 function makeRouter() {
   const router = createRouter({ history: createMemoryHistory(), routes });
@@ -143,6 +144,22 @@ describe("auth guard", () => {
 
     expect(useAuthStore().user).toBeNull();
     expect(assign).toHaveBeenCalledWith("/login?redirect=%2Fsettings%2Fnotifications");
+  });
+
+  it("a 401 on the page of an emailed link never keeps that link", async () => {
+    const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+    await router.push("/reset-password#used-token");
+    expect(router.currentRoute.value.name).toBe("reset-password");
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
+      Promise.reject(new AxiosError("fail", "ERR", config, {}, {
+        status: 401, data: {}, statusText: "", headers: {}, config: { ...config, headers: new AxiosHeaders() },
+      }));
+
+    await api.get("/boards").catch(() => {});
+
+    expect(assign).toHaveBeenLastCalledWith("/login");
   });
 
   it("loginUrl leaves out the home page", () => {

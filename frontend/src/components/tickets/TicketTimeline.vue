@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { UserRef } from "@/services/tickets";
-import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { ChevronDown, Loader2, Pencil, Trash2 } from "@lucide/vue";
 import {
   AlertDialog,
@@ -22,9 +22,10 @@ import { AUTOMATION, type TicketActivity } from "@/lib/activity";
 import { COMMENT_MAX_BODY, commentService, type Comment } from "@/services/comments";
 import { ticketService } from "@/services/tickets";
 import { vAutoAnimate } from "@/lib/autoAnimate";
+import { lazyComponent } from "@/lib/lazyComponent";
 
 // Tiptap: the same chunk as the description editor, loaded with the first editor the panel shows.
-const CommentEditor = defineAsyncComponent(() => import("@/components/tickets/CommentEditor.vue"));
+const CommentEditor = lazyComponent(() => import("@/components/tickets/CommentEditor.vue"));
 
 const props = defineProps<{
   boardId: string;

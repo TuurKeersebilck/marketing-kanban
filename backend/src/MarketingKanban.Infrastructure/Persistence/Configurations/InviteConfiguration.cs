@@ -11,16 +11,24 @@ public sealed class InviteConfiguration : IEntityTypeConfiguration<Invite>
         builder.Property(i => i.Email).HasMaxLength(256);
         builder.Property(i => i.NormalizedEmail).HasMaxLength(256);
         builder.Property(i => i.TokenHash).HasMaxLength(64);
-        builder.Property(i => i.BoardRole).HasConversion<string>().HasMaxLength(20);
+        builder.Property(i => i.WorkspaceRole).HasConversion<string>().HasMaxLength(20);
         builder.HasIndex(i => i.TokenHash).IsUnique();
-        // One open invite per email and board; NULLS NOT DISTINCT so this also holds without a board.
-        builder.HasIndex(i => new { i.NormalizedEmail, i.BoardId })
-            .IsUnique()
-            .AreNullsDistinct(false)
-            .HasFilter("\"AcceptedAt\" IS NULL");
+        // One open invite per email (#190).
+        builder.HasIndex(i => i.NormalizedEmail).IsUnique().HasFilter("\"AcceptedAt\" IS NULL");
 
-        builder.HasOne(i => i.Board).WithMany().HasForeignKey(i => i.BoardId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(i => i.Boards).WithOne().HasForeignKey(b => b.InviteId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<User>().WithMany().HasForeignKey(i => i.InvitedByUserId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class InviteBoardConfiguration : IEntityTypeConfiguration<InviteBoard>
+{
+    public void Configure(EntityTypeBuilder<InviteBoard> builder)
+    {
+        builder.HasKey(b => new { b.InviteId, b.BoardId });
+        builder.Property(b => b.Role).HasConversion<string>().HasMaxLength(20);
+        // A deleted board leaves the invite: accepting it still works, for what is left.
+        builder.HasOne(b => b.Board).WithMany().HasForeignKey(b => b.BoardId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

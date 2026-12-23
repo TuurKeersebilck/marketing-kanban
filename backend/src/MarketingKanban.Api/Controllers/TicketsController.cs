@@ -34,6 +34,11 @@ public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId
 
 public sealed record AssignRequest([Required] Guid? UserId);
 
+public sealed record SetReporterRequest([Required] Guid? UserId);
+
+/// <param name="Value">Text for every type (see CustomField.TryRead); null or empty clears the field.</param>
+public sealed record SetFieldRequest([MaxLength(CustomField.MaxTextLength * 2)] string? Value);
+
 public sealed record AddLabelRequest([Required] Guid? LabelId);
 
 public sealed record WatcherRequest([Required] Guid? UserId);
@@ -94,6 +99,16 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Assign(Guid boardId, Guid ticketId, AssignRequest request, CancellationToken ct) =>
         tickets.AssignAsync(boardId, ticketId, request.UserId!.Value, ct);
+
+    [HttpPut("{ticketId:guid}/reporter")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> SetReporter(Guid boardId, Guid ticketId, SetReporterRequest request, CancellationToken ct) =>
+        tickets.SetReporterAsync(boardId, ticketId, request.UserId!.Value, ct);
+
+    [HttpPut("{ticketId:guid}/fields/{fieldId:guid}")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> SetField(Guid boardId, Guid ticketId, Guid fieldId, SetFieldRequest request, CancellationToken ct) =>
+        tickets.SetFieldAsync(boardId, ticketId, fieldId, request.Value, ct);
 
     [HttpPost("{ticketId:guid}/labels")]
     [RequiresPermission(Permission.TicketEdit)]

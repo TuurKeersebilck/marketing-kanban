@@ -7,7 +7,7 @@ import { queryClient } from "@/lib/queryClient";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 
-const me: Me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Admin", workspacePermissions: ["BoardCreate"], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
+const me: Me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Admin", workspacePermissions: ["BoardCreate"], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
 describe("auth store", () => {
   beforeEach(() => {

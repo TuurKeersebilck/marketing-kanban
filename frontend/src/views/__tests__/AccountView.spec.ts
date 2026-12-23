@@ -5,6 +5,7 @@ import { AxiosError, AxiosHeaders } from "axios";
 import AccountView from "@/views/AccountView.vue";
 import { authService } from "@/services/auth";
 import { useAuthStore } from "@/stores/auth";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 vi.mock("@/services/auth", async (orig) => ({
   ...(await orig<typeof import("@/services/auth")>()),
@@ -21,7 +22,7 @@ const success = vi.fn();
 const error = vi.fn();
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));
 
-const me = { id: "ann", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
+const me = { id: "ann", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
 /** A 400 with field errors, the shape the API sends. */
 const fieldError = (field: string, message: string) =>
@@ -35,6 +36,7 @@ describe("AccountView", () => {
     vi.resetAllMocks();
     setActivePinia(createPinia());
     useAuthStore().user = { ...me } as never;
+    useWorkspaceStore().googleSignIn = false;
   });
 
   const mountView = () => mount(AccountView, { global: { stubs: { SettingsNav: true } } });

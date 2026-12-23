@@ -2,6 +2,38 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## 0.12.0 (2026-12-23)
+
+### Added
+- **Sign in with Google**, next to email and password: with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, invitations and the sign-in page also offer "Continue with Google". Everyone uses what suits them, so people without a Google account still get in. Still invite-only: a Google account without an invitation is refused. An account has one way in at a time, and people change it in Settings → Profile, through a link by email. Step by step in `docs/google-sign-in.md` (#200, #214)
+- **Invite someone with their role and boards already set** in Settings → Users: one email, and everything is ready when they accept (#190)
+- **Open invitations** are listed in Settings → Users, with the time left: change what they give, send again, or withdraw. Board Admins see those for their own board in Board settings → Members (#199)
+- **Reporter** on a ticket: who asked for the work, next to who does it. It is the creator until someone changes it, also for existing tickets. AI assistants see it too (#194)
+- **Fields** in Board settings: put a ticket's properties in your own order and hide the ones the team doesn't use. A ticket with something in a hidden field says so (#196)
+- **Fields of your own**: add text, number, date, dropdown and checkbox fields to a board's tickets, like a budget or a channel. AI assistants can read them (#197)
+- **Description templates**: Board Admins save the texts a team starts from, like the headings of a newsletter, and an empty description offers them with one click (#192)
+- **Feedback**: tell your connected AI assistant what goes wrong in the app or what you miss. It asks what is needed to make it clear and sends it to the Workspace Admins, who find it in Settings → Workspace → Feedback (#198)
+
+### Changed
+- **Before you update a server behind Cloudflare or another CDN: put `TRUSTED_PROXY_HOPS=3` in its `.env`.** How many proxies stand in front of the app is a setting now, and 2 (your reverse proxy and the app's own nginx) when you leave it out. See "Behind your reverse proxy" in the README (#215)
+- A ticket opens at two thirds of the window, with a button for full screen that is remembered. When there is room, its properties sit on the right of the description, and the description box starts taller (#191)
+- Watchers moved from the ticket's properties to an eye at the top: click it to watch, click the people next to it to see everyone and add or remove someone (#195)
+- There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
+
+### Fixed
+- A Workspace Admin who is made a Member is no longer assigned to tickets on boards they can't open, nor to recurring tickets there. Open boards show at once who can be assigned after such a change (#221)
+- Text from an AI assistant with signs like `<Enter>` or `<jan@example.com>` arrives as it was written; that part used to disappear, and the line breaks with it (#220)
+- Someone who is added to a board while the app is open can follow a link to it right away, instead of "Board not found" until a reload; the sidebar is up to date again when you come back to the tab. People who have that board open can assign them at once (#219)
+- After an update, a tab that was still open loads the new version when a page needs it, where a click used to do nothing. A ticket's text editor that can't be loaded says so. And a file that wasn't found during the update is no longer remembered for a year (#218)
+- Deleting a ticket no longer breaks the images in tickets and recurring tickets that copied its description (#217)
+- A deleted comment disappears from the bell, and from emails that still have to go out. After an edit, both show the new text, and someone who is no longer mentioned in it isn't told anymore (#216)
+- On a server without a CDN in front, someone could get around the limit on sign-in attempts per address by making up addresses. The limit per email address did hold (#215)
+- Adding a link to the description of a recurring ticket saved the ticket and closed the window (#192)
+- Typing a due date saved every step of it: no date, other days and the year 0002, each with a line in the history. It saves once now, after the typing, and says so when a date isn't whole
+- A ticket that is open while someone else changes the board (a column, a label, a member) keeps what you are typing in it
+- The settings pages for the workspace and AI assistants showed their title twice
+- Every page gave an error in the browser's console about a font the app's own security policy refused
+
 ## 0.11.0 (2026-12-22)
 
 ### Added

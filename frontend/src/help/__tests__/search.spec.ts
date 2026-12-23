@@ -82,7 +82,7 @@ describe("help search (#125): questions over the real help pages", () => {
   // the question needs another expected section: check the answer reads right before changing it.
   it.each([
     ["How do I archive a ticket?", "archive#"],
-    ["change my password", "roles#your-account"],
+    ["change my password", "roles#signing-in"],
     ["add a profile picture", "roles#your-account"],
     ["who can create a board", "roles#who-can-do-what"],
     ["turn off notifications", "notifications#choosing-what-you-get"],

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using MarketingKanban.Api.Authorization;
 using MarketingKanban.Application.Auth;
+using MarketingKanban.Application.Invites;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -29,6 +30,14 @@ public sealed record ChangePasswordRequest(
     [Required, MaxLength(PasswordRules.MaxLength)] string? CurrentPassword,
     [Required, MaxLength(PasswordRules.MaxLength)] string? NewPassword);
 
+public sealed record GoogleStartRequest(
+    [Required] GoogleFlow? Flow,
+    [MaxLength(100)] string? Token = null,
+    string? ReturnTo = null,
+    bool ChooseAccount = false);
+
+public sealed record GoogleStartDto(string Url);
+
 /// <summary>Sign in and out. There is deliberately no registration endpoint: accounts come from invites.</summary>
 [Route("api/auth")]
 public sealed class AuthController(AuthService auth, PasswordResetService resets, AccountService account) : ApiControllerBase
@@ -46,6 +55,36 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
         // The new cookie only arrives with the next request; read the profile for this user directly.
         HttpContext.User = AuthCookie.Principal(signedIn);
         return await auth.GetMeAsync(ct);
+    }
+
+    /// <summary>
+    /// Starts signing in with Google (#200): answers with Google's address, for the app to go to. A POST and not a
+    /// link, so another site can't start it, and the token of an emailed link stays out of URLs and logs. Google
+    /// sends the browser back to <see cref="GoogleSignIn.CallbackPath"/>, which the authentication handler serves.
+    /// </summary>
+    [HttpPost("google")]
+    [AllowAnonymous]
+    [NeedsGoogleSignIn]
+    [EnableRateLimiting(LoginRateLimit.GooglePolicy)]
+    public async Task<ActionResult<GoogleStartDto>> Google(GoogleStartRequest request, [FromServices] InviteService invites, CancellationToken ct)
+    {
+        // A link that no longer works is refused here, before the trip to Google.
+        switch (request.Flow)
+        {
+            case GoogleFlow.Login: break;
+            case GoogleFlow.Invite: await invites.LookupAsync(request.Token ?? "", ct); break;
+            case GoogleFlow.Connect: await resets.FindOpenAsync(request.Token ?? "", ct); break;
+            default: throw new Domain.Exceptions.ValidationException("VALIDATION_FAILED", "Unknown sign-in flow.");
+        }
+
+        GoogleSignIn.ForgetOldTrips(HttpContext);
+        await HttpContext.ChallengeAsync(GoogleSignIn.Scheme,
+            GoogleSignIn.Properties(request.Flow.Value, request.Token, request.ReturnTo, request.ChooseAccount));
+        // The handler answers with a redirect, which a fetch can't follow to another site: hand over the address.
+        var url = Response.Headers.Location.ToString();
+        Response.Headers.Remove("Location");
+        Response.StatusCode = StatusCodes.Status200OK;
+        return new GoogleStartDto(url);
     }
 
     [HttpPost("logout")]
@@ -69,10 +108,21 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     [HttpPost("forgot-password")]
     [AllowAnonymous]
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
-    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct)
+    public Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct) =>
+        RequestLinkAsync(() => resets.RequestPasswordAsync(request.Email!, ct), ct);
+
+    /// <summary>The same, for a link that connects a Google account to an existing account (#200).</summary>
+    [HttpPost("connect-link")]
+    [AllowAnonymous]
+    [NeedsGoogleSignIn]
+    [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
+    public Task<IActionResult> ConnectLink(ForgotPasswordRequest request, CancellationToken ct) =>
+        RequestLinkAsync(() => resets.RequestGoogleAsync(request.Email!, ct), ct);
+
+    private async Task<IActionResult> RequestLinkAsync(Func<Task> request, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
-        await resets.RequestAsync(request.Email!, ct);
+        await request();
         var left = ForgotPasswordMinimumTime - Stopwatch.GetElapsedTime(started);
         if (left > TimeSpan.Zero)
             await Task.Delay(left, ct);

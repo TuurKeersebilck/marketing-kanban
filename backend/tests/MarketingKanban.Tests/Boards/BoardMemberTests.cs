@@ -236,7 +236,7 @@ public class BoardMemberTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal("AddedToBoard", (await Json(existing)).GetProperty("outcome").GetString());
         Assert.Equal(BoardRole.Member, await RoleOf(board, bob));
         Assert.Equal("Invited", (await Json(unknown)).GetProperty("outcome").GetString());
-        Assert.True(await NewContext().Invites.AnyAsync(i => i.BoardId == board.Id && i.Email == "new@example.test" && i.BoardRole == BoardRole.Admin));
+        Assert.True(await NewContext().Invites.AnyAsync(i => i.Email == "new@example.test" && i.Boards.Any(b => b.BoardId == board.Id && b.Role == BoardRole.Admin)));
     }
 
     [Fact]

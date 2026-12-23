@@ -34,6 +34,10 @@ public enum TicketActivityType
     CommentDeleted,
     /// <summary>Instead of Created, for tickets made by the generator (#31). New value: the template's title at the time. No actor.</summary>
     CreatedByRecurrence,
+    /// <summary>Old and new value: the reporters' display names at the time (#194).</summary>
+    ReporterChanged,
+    /// <summary>A custom field (#197): its name is in <see cref="TicketActivity.FieldName"/>, the values as people read them.</summary>
+    FieldChanged,
 }
 
 /// <summary>
@@ -53,6 +57,8 @@ public class TicketActivity
     public TicketActivityType Type { get; set; }
     public string? OldValue { get; set; }
     public string? NewValue { get; set; }
+    /// <summary>For <see cref="TicketActivityType.FieldChanged"/>: the custom field's name at the time.</summary>
+    public string? FieldName { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     public Ticket Ticket { get; set; } = null!;

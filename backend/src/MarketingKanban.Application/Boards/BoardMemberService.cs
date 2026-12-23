@@ -70,42 +70,14 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         if (ManagerRoles.Contains(member.Role))
             await EnsureAnotherBoardAdminAsync(boardId, userId, ct);
         db.BoardMembers.Remove(member);
-        await UnassignLeaverAsync(boardId, userId, ct);
+        // Not for roles that see every board (Workspace Admins): they still can, and stay assignable.
+        var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, ct);
+        if (!RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView))
+            await BoardLeaver.UnassignAsync(db, [boardId], user, currentUser.UserId!.Value, time.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct); // off the board's live updates at once
         await events.BoardChangedAsync(boardId, ct); // their assignee spots are gone
-    }
-
-    /// <summary>
-    /// Someone who leaves a board stops being an assignee there, logged on each ticket: tickets mustn't
-    /// show assignees who can't see them. They stop watching its tickets too (not logged: watching is
-    /// personal, not a change to the ticket), and leave its recurring templates' assignees. Not for roles that see every board (Workspace Admins), who
-    /// still can and stay assignable.
-    /// </summary>
-    private async Task UnassignLeaverAsync(Guid boardId, Guid userId, CancellationToken ct)
-    {
-        var user = await db.Users.Where(u => u.Id == userId).Select(u => new { u.DisplayName, u.WorkspaceRole }).SingleAsync(ct);
-        if (RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView))
-            return;
-        await db.TicketWatchers.Where(w => w.UserId == userId && w.Ticket.BoardId == boardId).ExecuteDeleteAsync(ct);
-        // Recurring templates mustn't keep assigning them either (#30).
-        await db.RecurringTaskAssignees
-            .Where(a => a.UserId == userId && db.RecurringTasks.Any(r => r.Id == a.RecurringTaskId && r.BoardId == boardId))
-            .ExecuteDeleteAsync(ct);
-        var ticketIds = await db.TicketAssignees.Where(a => a.UserId == userId && a.Ticket.BoardId == boardId)
-            .Select(a => a.TicketId).ToListAsync(ct);
-        if (ticketIds.Count == 0)
-            return;
-        var now = time.GetUtcNow();
-        await db.TicketAssignees.Where(a => a.UserId == userId && ticketIds.Contains(a.TicketId)).ExecuteDeleteAsync(ct);
-        await db.Tickets.Where(t => ticketIds.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
-        foreach (var ticketId in ticketIds)
-            db.TicketActivity.Add(new TicketActivity
-            {
-                Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value,
-                Type = TicketActivityType.AssigneeRemoved, OldValue = user.DisplayName, CreatedAt = now,
-            });
     }
 
     /// <summary>

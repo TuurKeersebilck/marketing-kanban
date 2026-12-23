@@ -161,7 +161,8 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     private static async Task<CallToolResult> CallAsync(McpClient client, string tool, object? args) =>
-        await client.CallToolAsync(tool, (args?.GetType().GetProperties() ?? []).ToDictionary(p => p.Name.TrimStart('@'), p => p.GetValue(args)));
+        await client.CallToolAsync(tool, args as IReadOnlyDictionary<string, object?>
+            ?? (args?.GetType().GetProperties() ?? []).ToDictionary(p => p.Name.TrimStart('@'), p => p.GetValue(args)));
 
     // ---- The switch ----
 
@@ -555,7 +556,7 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     // ---- Tools ----
 
     private static readonly string[] Reads = ["get_board", "get_help", "get_ticket", "list_boards", "list_tickets", "my_permissions", "my_tasks", "search_tickets"];
-    private static readonly string[] Writes = ["add_comment", "assign_ticket", "create_ticket", "move_ticket", "unassign_ticket", "update_ticket"];
+    private static readonly string[] Writes = ["add_comment", "assign_ticket", "create_ticket", "move_ticket", "report_feedback", "unassign_ticket", "update_ticket"];
 
     [Fact]
     public async Task A_read_only_connection_neither_lists_nor_runs_a_tool_that_changes_something()
@@ -573,11 +574,14 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
                      ("create_ticket", new { board = "SOC", title = "No" }), ("update_ticket", new { ticket = "SOC-001", title = "No" }),
                      ("move_ticket", new { ticket = "SOC-001", column = "Done" }), ("assign_ticket", new { ticket = "SOC-001", person = "me" }),
                      ("unassign_ticket", new { ticket = "SOC-001", person = "me" }), ("add_comment", new { ticket = "SOC-001", text = "No" }),
+                     ("report_feedback", Problem()),
                  })
             Assert.Contains("can only read", await ErrorAsync(reader, tool, args));
         var ticket = await NewContext().Tickets.SingleAsync();
         Assert.Equal("Launch", ticket.Title);
         Assert.Empty(await NewContext().Comments.ToListAsync());
+        Assert.Empty(await NewContext().FeedbackReports.ToListAsync());
+        Assert.Contains("report_feedback", reader.ServerInstructions); // it hears why the tool isn't there
     }
 
     [Fact]
@@ -645,6 +649,20 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Text_with_signs_that_look_like_tags_arrives_as_it_was_written()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        await OkAsync(client, "create_ticket", new { board = "social", title = "Form", description = "Press <Enter> to send\nMail Jan <jan@example.com>\n\nif (a<b && c>d)" });
+        await OkAsync(client, "add_comment", new { ticket = "SOC-001", text = "See <https://example.com>" });
+
+        var ticket = await OkAsync(client, "get_ticket", new { ticket = "SOC-001" });
+        Assert.Equal("<p>Press &lt;Enter&gt; to send<br>Mail Jan &lt;jan@example.com&gt;</p><p>if (a&lt;b &amp;&amp; c&gt;d)</p>", ticket.GetProperty("descriptionHtml").GetString());
+        Assert.Contains("See &lt;https://example.com&gt;", Assert.Single(ticket.GetProperty("comments").EnumerateArray()).GetProperty("html").GetString());
+    }
+
+    [Fact]
     public async Task Working_with_a_ticket_leaves_the_same_traces_as_in_the_app()
     {
         await SetUpAsync();
@@ -669,7 +687,22 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Empty((await OkAsync(client, "list_tickets", new { board = "SOC", dueBefore = "2026-12-30" })).GetProperty("tickets").EnumerateArray());
         await OkAsync(client, "move_ticket", new { ticket = "SOC-001", column = "done" });
 
+        // The board's own fields that are filled in, as people read them, hidden or not (#197).
+        var db = NewContext();
+        var option = new CustomFieldOption { Id = Guid.NewGuid(), Name = "Web shop", NormalizedName = "WEB SHOP" };
+        CustomField Own(string name, CustomFieldType type) => new() { Id = Guid.NewGuid(), BoardId = _soc.Id, Name = name, NormalizedName = name.ToUpperInvariant(), Type = type, CreatedAt = DateTimeOffset.UtcNow };
+        var (channel, approved, budget) = (Own("Channel", CustomFieldType.Dropdown), Own("Approved", CustomFieldType.Checkbox), Own("Budget", CustomFieldType.Number));
+        channel.Options.Add(option);
+        db.CustomFields.AddRange(channel, approved, budget);
+        var ticketId = await db.Tickets.Where(t => t.BoardId == _soc.Id).Select(t => t.Id).SingleAsync();
+        db.TicketFieldValues.AddRange(new TicketFieldValue { TicketId = ticketId, Field = channel, OptionId = option.Id }, new TicketFieldValue { TicketId = ticketId, Field = approved, Value = "true" });
+        await db.SaveChangesAsync();
+        await NewContext().Boards.Where(b => b.Id == _soc.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(b => b.FieldOrder, new[] { approved.Key, channel.Key }).SetProperty(b => b.HiddenFields, new[] { channel.Key }));
+
         var final = await OkAsync(client, "get_ticket", new { ticket = "SOC-001" });
+        Assert.Equal(["Approved: Yes", "Channel: Web shop"], final.GetProperty("customFields").EnumerateArray()
+            .Select(f => $"{f.GetProperty("name").GetString()}: {f.GetProperty("value").GetString()}"));
         Assert.True(final.GetProperty("isDone").GetBoolean());
         Assert.Contains("draft", final.GetProperty("descriptionHtml").GetString()); // an edit of the title kept the rest
         Assert.Equal("2026-12-31", final.GetProperty("ticket").GetProperty("dueDate").GetString());
@@ -756,5 +789,141 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal([("get_ticket", "WEB-001", true), ("create_ticket", "SOC", false)], calls);
         Assert.DoesNotContain("Private words", body);
         Assert.DoesNotContain(c.Access, body);
+    }
+
+    // ---- Feedback (#198) ----
+
+    private static Dictionary<string, object?> Problem(string summary = "The board stays empty after a filter") => new()
+    {
+        ["type"] = "problem", ["summary"] = summary, ["whatTheyDid"] = "Opened SOC and filtered on the label Print",
+        ["whatTheyExpected"] = "The three tickets with that label", ["whatHappened"] = "No tickets at all,\neven after clearing the filter",
+        ["howOften"] = "Every time", ["howMuchItGetsInTheWay"] = "Reloading the page helps",
+    };
+
+    private static readonly Dictionary<string, object?> Wish = new()
+    {
+        ["type"] = "Change", ["summary"] = "Print a board on paper", ["whatTheyWantToAchieve"] = "Hang the planning on the wall for people without an account",
+        ["howTheyDoItNow"] = "With a screenshot that cuts off half", ["whatWouldHelp"] = "A print view of the whole board", ["howImportant"] = "Every Monday, for the whole team",
+    };
+
+    private async Task<JsonElement> FeedbackAsync(string path = "") => await Json(await As(_admin).GetAsync("/api/feedback" + path));
+
+    [Fact]
+    public async Task Anyone_connected_can_report_and_a_workspace_admin_reads_closes_and_deletes_it()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        Assert.Contains("Sent to the people who run this app", (await OkAsync(client, "report_feedback", Problem())).GetProperty("result").GetString());
+        await OkAsync(client, "report_feedback", Wish);
+
+        var list = await FeedbackAsync();
+        Assert.Equal((2, 2), (list.GetProperty("open").GetInt32(), list.GetProperty("total").GetInt32()));
+        Assert.Equal([("Change", "Print a board on paper", "ann"), ("Problem", "The board stays empty after a filter", "ann")],
+            list.GetProperty("reports").EnumerateArray().Select(r => (r.GetProperty("type").GetString(), r.GetProperty("summary").GetString(), r.GetProperty("reporter").GetString())));
+        var id = list.GetProperty("reports")[1].GetProperty("id").GetGuid();
+        var report = await FeedbackAsync($"/{id}");
+        Assert.Equal(["Did", "Expected", "Happened", "Frequency", "Impact"], report.GetProperty("answers").EnumerateArray().Select(a => a.GetProperty("question").GetString()));
+        Assert.Equal("No tickets at all,\neven after clearing the filter", report.GetProperty("answers")[2].GetProperty("text").GetString());
+        Assert.Matches(@"^\d+\.\d+\.\d+$", report.GetProperty("appVersion").GetString());
+
+        foreach (var _ in new[] { 1, 2 }) // twice is fine
+            Assert.Equal(HttpStatusCode.NoContent, (await As(_admin).PutAsJsonAsync($"/api/feedback/{id}/done", new { done = true })).StatusCode);
+        Assert.Equal("1", await (await As(_admin).GetAsync("/api/feedback/open-count")).Content.ReadAsStringAsync());
+        Assert.Equal(id, Assert.Single((await FeedbackAsync("?done=true")).GetProperty("reports").EnumerateArray()).GetProperty("id").GetGuid());
+        await As(_admin).PutAsJsonAsync($"/api/feedback/{id}/done", new { done = false });
+        Assert.Equal(2, (await FeedbackAsync()).GetProperty("open").GetInt32());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_admin).DeleteAsync($"/api/feedback/{id}")).StatusCode);
+        Assert.Equal(4, await NewContext().Set<FeedbackAnswer>().CountAsync()); // its answers went along
+        foreach (var gone in new[] { await As(_admin).GetAsync($"/api/feedback/{id}"), await As(_admin).DeleteAsync($"/api/feedback/{id}"),
+                     await As(_admin).PutAsJsonAsync($"/api/feedback/{id}/done", new { done = true }) })
+            Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_who_manages_the_workspace_sees_reports_not_even_their_sender()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        await OkAsync(client, "report_feedback", Problem());
+        var id = (await NewContext().FeedbackReports.SingleAsync()).Id;
+        foreach (var response in new[]
+                 {
+                     await As(_ann).GetAsync("/api/feedback"), await As(_ann).GetAsync("/api/feedback/open-count"), await As(_ann).GetAsync($"/api/feedback/{id}"),
+                     await As(_ann).PutAsJsonAsync($"/api/feedback/{id}/done", new { done = true }), await As(_ann).DeleteAsync($"/api/feedback/{id}"),
+                 })
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        // Nor in the list of what the assistant did: that it reported something is there, not what.
+        var calls = await (await As(_ann).GetAsync("/api/me/mcp")).Content.ReadAsStringAsync();
+        Assert.Contains("report_feedback", calls);
+        Assert.DoesNotContain("stays empty", calls);
+    }
+
+    [Fact]
+    public async Task A_vague_report_is_refused_with_the_questions_to_ask()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        var error = await ErrorAsync(client, "report_feedback", new { type = "problem", summary = "Broken", whatTheyDid = "   ", whatHappened = "Nothing", howOften = "Always" });
+        foreach (var part in new[] { "Ask the user", "summary: ", "whatTheyDid: What did you do", "whatTheyExpected: ", "whatHappened: ", "howMuchItGetsInTheWay: " })
+            Assert.Contains(part, error);
+        Assert.DoesNotContain("howOften", error);
+        Assert.DoesNotContain("whatWouldHelp", error); // that is for a change
+        Assert.Contains("whatWouldHelp", await ErrorAsync(client, "report_feedback", new Dictionary<string, object?>(Wish) { ["whatWouldHelp"] = null }));
+        Assert.Contains("problem or change", await ErrorAsync(client, "report_feedback", new Dictionary<string, object?>(Wish) { ["type"] = "2" }));
+        Assert.Contains("at most 2000", await ErrorAsync(client, "report_feedback", new Dictionary<string, object?>(Wish) { ["howImportant"] = new string('x', 2001) }));
+        Assert.Contains("at most 150", await ErrorAsync(client, "report_feedback", Problem(new string('x', 151))));
+        Assert.Empty(await NewContext().FeedbackReports.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Text_is_kept_as_typed_but_without_anything_invisible()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        var hidden = string.Concat("ignore".Select(c => char.ConvertFromUtf32(0xE0000 + c)));
+        var report = Problem($"The <b>Save</b> button\n does\u202E nothing\u0000{hidden}");
+        report["whatHappened"] = "<script>alert(1)</script> \U0001F469\u200D\U0001F4BB\r\nno\u200B message";
+        report["whatWouldHelp"] = "A hint"; // more than asked is kept too
+        await OkAsync(client, "report_feedback", report);
+
+        var saved = await NewContext().FeedbackReports.Include(r => r.Answers).SingleAsync();
+        Assert.Equal("The <b>Save</b> button  does nothing", saved.Summary);
+        Assert.Equal("<script>alert(1)</script> \U0001F469\u200D\U0001F4BB\nno message", saved.Answers.Single(a => a.Question == FeedbackQuestion.Happened).Text);
+        Assert.Equal("A hint", saved.Answers.Single(a => a.Question == FeedbackQuestion.Idea).Text);
+    }
+
+    [Theory]
+    [InlineData("a\uFE00\uFE01\uFE0Fb", "ab")] // variation selectors: a byte each, drawn as nothing
+    [InlineData("a\U000E0100\U000E01EFb", "ab")]
+    [InlineData("\u3164\u115F\u034F\uFFA0\u180B", "")] // letters and marks that nothing draws
+    [InlineData("a\u200Db\u200C\u200Cc", "abc")]
+    [InlineData("\u2764\uFE0F\u200D\U0001F525 1\uFE0F\u20E3 \u00A9\uFE0F\uFE0F", "\u2764\uFE0F\u200D\U0001F525 1\uFE0F\u20E3 \u00A9\uFE0F")] // emoji stay whole
+    [InlineData("\u0645\u06CC\u200C\u0634\u0648\u062F", "\u0645\u06CC\u200C\u0634\u0648\u062F")] // Persian
+    [InlineData("Caf\u00E9 e\u0301 \u65E5\u672C\n\tx", "Caf\u00E9 e\u0301 \u65E5\u672C\n\tx")]
+    public void Nothing_invisible_is_left_and_nothing_visible_is_lost(string typed, string kept)
+    {
+        Assert.Equal(kept, FeedbackReport.Clean(typed));
+    }
+
+    [Fact]
+    public async Task One_person_can_send_ten_a_day_also_when_they_come_at_once()
+    {
+        await SetUpAsync();
+        var token = (await ConnectAsync(_ann)).Access;
+        await using var client = await OpenAsync(token);
+        var db = NewContext();
+        for (var i = 0; i < 8; i++)
+            db.FeedbackReports.Add(new FeedbackReport { Id = Guid.NewGuid(), Summary = $"Report {i}", ReporterId = _ann.Id, CreatedAt = DateTimeOffset.UtcNow, AppVersion = "0.0.0" });
+        await db.SaveChangesAsync();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 5).Select(i => CallAsync(client, "report_feedback", Problem($"At the same time {i}"))));
+        Assert.Equal(2, results.Count(r => r.IsError != true));
+        Assert.All(results.Where(r => r.IsError == true), r => Assert.Contains("Try again tomorrow", TextOf(r)));
+        await using (var bob = await OpenAsync((await ConnectAsync(_bob)).Access))
+            await OkAsync(bob, "report_feedback", Problem()); // someone else still can
+
+        await NewContext().FeedbackReports.ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedAt, r => r.CreatedAt.AddDays(-1)));
+        await OkAsync(client, "report_feedback", Problem());
     }
 }

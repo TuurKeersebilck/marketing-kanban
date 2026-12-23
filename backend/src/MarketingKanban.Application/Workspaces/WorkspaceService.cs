@@ -1,5 +1,6 @@
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Auth;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
@@ -8,14 +9,14 @@ using Microsoft.EntityFrameworkCore;
 namespace MarketingKanban.Application.Workspaces;
 
 /// <summary>What anyone may see, also before signing in: the login page and emails show it.</summary>
-public sealed record WorkspaceInfo(string Name, string? LogoUrl);
+public sealed record WorkspaceInfo(string Name, string? LogoUrl, bool GoogleSignIn);
 
 public sealed record WorkspaceSettings(string Name, string TimeZone, string? LogoUrl, bool McpEnabled);
 
 public sealed record WorkspaceLogo(byte[] Content, string ContentType, int Version);
 
 /// <summary>Name, timezone and logo of the single workspace. Changing them needs WorkspaceManageSettings.</summary>
-public sealed class WorkspaceService(IAppDbContext db, IAccessService access)
+public sealed class WorkspaceService(IAppDbContext db, IAccessService access, SignInSettings signIn)
 {
     public const int MaxLogoBytes = 2 * 1024 * 1024;
     public const int MaxNameLength = 100;
@@ -23,7 +24,7 @@ public sealed class WorkspaceService(IAppDbContext db, IAccessService access)
     public async Task<WorkspaceInfo> GetInfoAsync(CancellationToken ct)
     {
         var w = await Current().Select(w => new { w.Name, HasLogo = w.LogoContentType != null, w.LogoVersion }).SingleAsync(ct);
-        return new WorkspaceInfo(w.Name, w.HasLogo ? LogoPath(w.LogoVersion) : null);
+        return new WorkspaceInfo(w.Name, w.HasLogo ? LogoPath(w.LogoVersion) : null, signIn.HasGoogle);
     }
 
     public async Task<WorkspaceSettings> GetSettingsAsync(CancellationToken ct)

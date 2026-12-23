@@ -28,5 +28,17 @@ import HelpLink from "../HelpLink.vue";
     <li>The Backlog column can be renamed, but not moved, recategorised or deleted.</li>
     <li>Changing a column's category to or from Done completes or reopens its tickets.</li>
   </ul>
+  <h3>Which fields a ticket shows</h3>
+  <p>Not every team uses everything. In <strong>Board settings → Fields</strong>, Board Admins put the ticket's properties (assignees, reporter, labels, due date and priority) in their own order: drag them, or use the arrows. The switch hides one. It is the same for everyone on the board.</p>
+  <p>Hiding a field only takes it out of sight. What was filled in stays, and reminders, notifications and filters keep working. A ticket that has something in a hidden field says so under the others, for example <strong>2 hidden fields</strong>: click it to see them.</p>
+
+  <h3>Fields of your own</h3>
+  <p>Does the team need something else on every ticket, like a budget, a channel or a campaign? <strong>Add field</strong> in the same place gives every ticket on that board an extra field. Choose what goes in it: text, a number, a date, a dropdown with your own options, or a checkbox. That choice is final; the name and the options can change later, and tickets keep what is filled in.</p>
+  <p>Anyone who can edit tickets fills them in, and it is never required. They are in the ticket itself, not on the cards, in search or in filters. A date field is only a date: for reminders, use the due date. A board can have 20.</p>
+  <p>The pencil opens a field to rename it, change its options or delete it. Deleting a field or an option also deletes it from the tickets that have it, and says first how many those are. To keep it, hide the field instead.</p>
+
+  <h3>Description templates</h3>
+  <p>Do you type the same headings or checklist in every newsletter ticket? In <strong>Board settings → Description templates</strong>, <strong>Add template</strong> saves such a text under a name. Everyone who can edit tickets on the board can then start an empty description from it. A template has text, lists and links, but no images, and a board can have 20. Changing or deleting a template never changes tickets that started from it.</p>
+
   <p>Who can change board settings is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
 </template>

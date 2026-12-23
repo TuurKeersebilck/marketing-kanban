@@ -28,7 +28,9 @@ public sealed record BoardDto(
     bool IsArchived,
     bool PrefixLocked,
     IReadOnlyList<ColumnDto> Columns,
-    IReadOnlyList<Permission> Permissions);
+    IReadOnlyList<Permission> Permissions,
+    /// <summary>The ticket panel's properties in this board's order, hidden ones included (#196).</summary>
+    IReadOnlyList<BoardFieldDto> Fields);
 
 public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
     Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock, IAttachmentStorage storage, ILogger<BoardService> logger)
@@ -134,7 +136,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
 
     /// <summary>
     /// Deletes an archived board for good (#172, business-rules#Boards): its tickets with their comments, history,
-    /// attachments and notifications, its recurring tickets, columns, labels, members and invites. People stay.
+    /// attachments and notifications, its recurring tickets, columns, labels, members and the invites that were only for it. People stay.
     /// <list type="bullet">
     /// <item>One transaction. The first statement locks the board row and checks it is still archived, so a
     /// restore at the same moment either happens first (then this refuses) or waits and finds nothing.</item>
@@ -159,7 +161,13 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
             prefix = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Prefix).SingleAsync(ct);
             files = await db.Attachments.Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
             await db.Tickets.Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
+            await db.Attachments.Where(a => a.BoardId == boardId).ExecuteDeleteAsync(ct); // images without a ticket (#217)
             await db.RecurringTasks.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
+            // An invite that was only about this board has no reason left (#190). One a Workspace Admin made, or with other
+            // boards on it, only loses this board (cascade).
+            await db.Invites.Where(i => i.AcceptedAt == null && !i.ByWorkspaceAdmin
+                    && i.Boards.Any(b => b.BoardId == boardId) && i.Boards.All(b => b.BoardId == boardId))
+                .ExecuteDeleteAsync(ct);
             await db.Boards.Where(b => b.Id == boardId).ExecuteDeleteAsync(ct);
             await tx.CommitAsync(ct);
         }
@@ -175,14 +183,25 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         var board = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
             .Select(b => new
             {
-                b.Id, b.Name, b.Prefix, b.IsArchived, b.TicketCounter,
+                b.Id, b.Name, b.Prefix, b.IsArchived, b.TicketCounter, b.FieldOrder, b.HiddenFields,
                 Columns = b.Columns.OrderBy(c => c.Position)
                     .Select(c => new ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
             })
             .SingleAsync(ct);
 
         var permissions = await access.BoardPermissionsAsync(boardId, ct);
-        return new BoardDto(board.Id, board.Name, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions);
+        var custom = await db.CustomFields.AsNoTracking().Where(f => f.BoardId == boardId).OrderBy(f => f.CreatedAt).ThenBy(f => f.Id)
+            .Select(f => new
+            {
+                f.Id, f.Name, f.Type,
+                Options = f.Options.OrderBy(o => o.Position).Select(o => new FieldOptionDto(o.Id, o.Name)).ToList(),
+            })
+            .ToDictionaryAsync(f => CustomField.KeyOf(f.Id), ct);
+        var fields = TicketFields.Arrange(board.FieldOrder, board.HiddenFields, [.. TicketFields.BuiltIn, .. custom.Keys])
+            .Select(f => custom.TryGetValue(f.Key, out var own)
+                ? new BoardFieldDto(f.Key, f.IsHidden, own.Name, own.Type, own.Type == CustomFieldType.Dropdown ? own.Options : null)
+                : new BoardFieldDto(f.Key, f.IsHidden)).ToList();
+        return new BoardDto(board.Id, board.Name, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions, fields);
     }
 
     private static (string Name, string Prefix) Validate(string name, string prefix)

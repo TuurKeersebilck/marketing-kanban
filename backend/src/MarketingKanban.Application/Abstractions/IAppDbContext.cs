@@ -1,4 +1,5 @@
 using MarketingKanban.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -15,10 +16,13 @@ public interface IAppDbContext
     DbSet<User> Users { get; }
     DbSet<Board> Boards { get; }
     DbSet<BoardMember> BoardMembers { get; }
+    /// <summary>Connected Google accounts (#200): provider and Google's subject are the key, so one account belongs to one user.</summary>
+    DbSet<IdentityUserLogin<Guid>> UserLogins { get; }
     DbSet<UserSession> UserSessions { get; }
     DbSet<UserAvatar> UserAvatars { get; }
     DbSet<EmailMessage> EmailMessages { get; }
     DbSet<Invite> Invites { get; }
+    DbSet<InviteBoard> InviteBoards { get; }
     DbSet<PasswordResetToken> PasswordResetTokens { get; }
     DbSet<Workspace> Workspaces { get; }
     DbSet<Column> Columns { get; }
@@ -30,6 +34,9 @@ public interface IAppDbContext
     DbSet<Attachment> Attachments { get; }
     DbSet<Comment> Comments { get; }
     DbSet<TicketWatcher> TicketWatchers { get; }
+    DbSet<CustomField> CustomFields { get; }
+    DbSet<TicketFieldValue> TicketFieldValues { get; }
+    DbSet<DescriptionTemplate> DescriptionTemplates { get; }
     DbSet<NotificationDefault> NotificationDefaults { get; }
     DbSet<UserNotificationPreference> UserNotificationPreferences { get; }
     DbSet<PendingNotification> PendingNotifications { get; }
@@ -41,6 +48,7 @@ public interface IAppDbContext
     DbSet<SentReminder> SentReminders { get; }
     DbSet<McpConnection> McpConnections { get; }
     DbSet<McpCall> McpCalls { get; }
+    DbSet<FeedbackReport> FeedbackReports { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;

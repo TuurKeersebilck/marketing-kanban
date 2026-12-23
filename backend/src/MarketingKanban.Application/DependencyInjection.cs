@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.AddScoped<TestEmailService>();
         services.AddScoped<InviteService>();
         services.AddScoped<PasswordResetService>();
+        services.AddScoped<GoogleSignInService>();
         services.AddScoped<UserManagementService>();
         services.AddScoped<Branding>();
         services.AddScoped<WorkspaceService>();
@@ -58,9 +59,12 @@ public static class DependencyInjection
         services.AddScoped<RecurringTicketGenerator>();
         services.AddScoped<ReminderProcessor>();
         services.AddScoped<AutoArchiveService>();
+        services.AddScoped<BoardFieldService>();
+        services.AddScoped<DescriptionTemplateService>();
         services.AddScoped<Realtime.BoardViewCheck>();
         services.AddScoped<Search.SearchService>();
         services.AddScoped<Mcp.McpConnectionService>();
+        services.AddScoped<Feedback.FeedbackService>();
         services.AddScoped<NotificationDigestProcessor>();
         return services;
     }

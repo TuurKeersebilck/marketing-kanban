@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
     public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
     public DbSet<Invite> Invites => Set<Invite>();
+    public DbSet<InviteBoard> InviteBoards => Set<InviteBoard>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<Column> Columns => Set<Column>();
@@ -35,6 +36,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<TicketWatcher> TicketWatchers => Set<TicketWatcher>();
+    public DbSet<CustomField> CustomFields => Set<CustomField>();
+    public DbSet<TicketFieldValue> TicketFieldValues => Set<TicketFieldValue>();
+    public DbSet<DescriptionTemplate> DescriptionTemplates => Set<DescriptionTemplate>();
     public DbSet<NotificationDefault> NotificationDefaults => Set<NotificationDefault>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
     public DbSet<PendingNotification> PendingNotifications => Set<PendingNotification>();
@@ -46,6 +50,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<McpConnection> McpConnections => Set<McpConnection>();
     public DbSet<McpCall> McpCalls => Set<McpCall>();
+    public DbSet<FeedbackReport> FeedbackReports => Set<FeedbackReport>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

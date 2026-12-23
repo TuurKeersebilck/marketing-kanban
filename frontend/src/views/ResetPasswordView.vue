@@ -7,7 +7,9 @@ import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
 import { assistantsDisconnected, authService } from "@/services/auth";
+import { useWorkspaceStore } from "@/stores/workspace";
 
+const workspace = useWorkspaceStore();
 const token = useLinkToken();
 const password = ref("");
 const confirm = ref("");
@@ -48,7 +50,8 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
         Your password is changed. You were signed out everywhere; sign in with the new one.
       </p>
       <p v-if="assistants" class="text-sm text-muted-foreground" data-testid="reset-assistants">{{ assistants }}</p>
-      <Button variant="highlight" size="lg" as-child class="w-full"><RouterLink to="/login">Sign in</RouterLink></Button>
+      <!-- A page load: this browser may still think it is signed in, with the session that just ended. -->
+        <Button variant="highlight" size="lg" as-child class="w-full"><a href="/login">Sign in</a></Button>
     </div>
 
     <div v-else-if="!token" class="flex flex-col gap-5" data-testid="reset-invalid">
@@ -81,7 +84,9 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
         <p v-if="passwordError || fieldError" class="text-xs text-destructive">
           {{ passwordError ?? fieldError }}
         </p>
-        <p v-else class="text-xs text-muted-foreground">At least 10 characters.</p>
+        <p v-else class="text-xs text-muted-foreground">
+          At least 10 characters.{{ workspace.googleSignIn ? " It replaces Google, if you sign in with that now." : "" }}
+        </p>
       </div>
       <div class="flex flex-col gap-1.5">
         <label for="confirm" class="text-sm font-medium">Repeat password</label>

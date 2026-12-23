@@ -13,6 +13,8 @@ export interface Me {
   workspaceTimeZone: string;
   /** Your profile picture (#139); null: initials. */
   avatarUrl: string | null;
+  /** False for someone who signs in with Google: an account has one way in at a time (#214). */
+  hasPassword: boolean;
 }
 
 /** The session lives in an HttpOnly cookie the browser handles: these calls never see a token. */
@@ -29,6 +31,14 @@ export const authService = {
   },
   async resetPassword(token: string, password: string): Promise<PasswordChanged> {
     return (await api.post<PasswordChanged>("/auth/reset-password", { token, password })).data;
+  },
+  /** Google sign-in (#200): gives Google's address to go to. A token is the one from an emailed link. */
+  async startGoogle(start: GoogleStart): Promise<string> {
+    return (await api.post<{ url: string }>("/auth/google", start)).data.url;
+  },
+  /** A link to connect a Google account. Like forgotPassword, never says whether the account exists. */
+  async connectLink(email: string): Promise<void> {
+    await api.post("/auth/connect-link", { email });
   },
   async me(): Promise<Me> {
     return (await api.get<Me>("/auth/me")).data;
@@ -52,6 +62,14 @@ export const authService = {
     return (await api.post<PasswordChanged>("/auth/change-password", { currentPassword, newPassword })).data;
   },
 };
+
+export interface GoogleStart {
+  flow: "Login" | "Invite" | "Connect";
+  token?: string;
+  returnTo?: string;
+  /** Ask which account, also when the browser knows only one: after a wrong one. */
+  chooseAccount?: boolean;
+}
 
 /** A new password disconnects every connected AI assistant (#156); the page says how many (#178). */
 export interface PasswordChanged {

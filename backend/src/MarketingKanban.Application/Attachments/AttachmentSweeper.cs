@@ -27,16 +27,14 @@ public sealed class AttachmentSweeper(IAppDbContext db, IAttachmentStorage stora
         var now = time.GetUtcNow();
 
         var inlineCutoff = now - InlineGrace;
-        var candidates = await db.Attachments.AsNoTracking().Where(a => a.IsInline && a.CreatedAt < inlineCutoff)
-            .Select(a => new { a.Id, a.BoardId }).ToListAsync(ct);
+        var candidates = await db.Attachments.Where(a => a.IsInline && a.CreatedAt < inlineCutoff).Select(a => a.Id).ToListAsync(ct);
         var unused = new List<Guid>();
-        foreach (var a in candidates)
+        // In batches: each image is looked for in every description of its board, and one query for all of them
+        // would pass the command timeout on a big board.
+        foreach (var batch in candidates.Chunk(100))
         {
-            var url = $"/attachments/{a.Id}";
-            // Recurring templates copy descriptions (and their images) into new tickets: their links count too.
-            if (!await db.Tickets.AnyAsync(t => t.BoardId == a.BoardId && t.Description != null && t.Description.Contains(url), ct)
-                && !await db.RecurringTasks.AnyAsync(r => r.BoardId == a.BoardId && r.Description != null && r.Description.Contains(url), ct))
-                unused.Add(a.Id);
+            var shown = await InlineImages.Shown(db).Where(a => batch.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
+            unused.AddRange(batch.Except(shown));
         }
         if (unused.Count > 0)
             await db.Attachments.Where(a => unused.Contains(a.Id)).ExecuteDeleteAsync(ct);

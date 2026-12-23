@@ -31,6 +31,10 @@ describe("describeActivity", () => {
     ["comment added: the comment itself shows", row("CommentAdded"), null],
     ["own comment deleted", row("CommentDeleted", "Anna", null), "deleted a comment"],
     ["someone else's comment deleted", row("CommentDeleted", "Bob", null), "deleted a comment by Bob"],
+    ["own field filled in", { ...row("FieldChanged", null, "1250.5"), fieldName: "Budget" }, "set “Budget” to 1250.5"],
+    ["own field changed", { ...row("FieldChanged", "2026-12-12", "2026-12-20"), fieldName: "Print day" }, `changed “Print day” from ${day("2026-12-12")} to ${day("2026-12-20")}`],
+    ["own field, not a real day", { ...row("FieldChanged", "2026-02-30", "2026-13-45"), fieldName: "Version" }, "changed “Version” from 2026-02-30 to 2026-13-45"],
+    ["own field emptied", { ...row("FieldChanged", "Mail", null), fieldName: "Channel" }, "cleared “Channel”"],
     ["a type from a newer server", row("Teleported"), "changed this ticket"],
   ])("%s", (_name, activity, expected) => {
     expect(describeActivity(activity)).toBe(expected);

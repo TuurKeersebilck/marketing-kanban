@@ -49,7 +49,7 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, err
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
-  id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
+  id: "b1", name: "Social", prefix: "SOC", isArchived: false, fields: [], prefixLocked: true, permissions,
   columns: [col("bl", "Backlog", "Backlog", "a0"), col("todo", "To Do", "Unstarted", "a1"), col("done", "Done", "Done", "a2")],
 });
 const ticket = { id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "Launch", position: "a0", assignees: [], labels: [] } as unknown as Ticket;
@@ -93,9 +93,19 @@ describe("BoardView: managing columns from the board (#91)", () => {
     localStorage.clear();
     queryClient.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("asks who can be assigned again when the board changed elsewhere, such as a new member (#219)", async () => {
+    const wrapper = await mountView(member);
+    expect(ticketService.assignable).toHaveBeenCalledTimes(1);
+
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].boardChanged();
+    await flushPromises();
+    expect(ticketService.assignable).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
   });
 
   it("doesn't show empty columns while the tickets of a board opened for the first time load (#181)", async () => {
@@ -304,7 +314,7 @@ describe("BoardView: quick actions on cards and backlog rows (#145)", () => {
     localStorage.clear();
     queryClient.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket, second, idea]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
   });
@@ -407,7 +417,7 @@ describe("BoardView: a list request that was already running (#147)", () => {
     localStorage.clear();
     queryClient.clear();
     setActivePinia(createPinia());
-    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null } as never;
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([first, second]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
   });

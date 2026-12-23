@@ -10,7 +10,7 @@ import { inviteService } from "@/services/invites";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 vi.mock("@/services/boards", () => ({ boardMemberService: { list: vi.fn(), changeRole: vi.fn(), remove: vi.fn() } }));
-vi.mock("@/services/invites", () => ({ inviteService: { inviteToBoard: vi.fn() } }));
+vi.mock("@/services/invites", () => ({ inviteService: { inviteToBoard: vi.fn(), listForBoard: vi.fn(), withdrawFromBoard: vi.fn() } }));
 const success = vi.fn();
 const error = vi.fn();
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error }) }));
@@ -22,7 +22,7 @@ async function mountSection() {
   const pinia = createPinia();
   setActivePinia(pinia);
   vi.mocked(authService.login).mockResolvedValue({
-    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
+    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true,
   });
   await useAuthStore().login("ann@example.test", "pw");
   const wrapper = mount(BoardMembersSection, {
@@ -40,6 +40,7 @@ describe("BoardMembersSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(boardMemberService.list).mockResolvedValue([ann, bob]);
+    vi.mocked(inviteService.listForBoard).mockResolvedValue([]);
   });
 
   it("shows each member's profile picture, or initials without one", async () => {
@@ -124,6 +125,32 @@ describe("BoardMembersSection", () => {
     expect(inviteService.inviteToBoard).toHaveBeenCalledWith("b1", "cleo@example.test", "Member");
     expect(success).toHaveBeenCalledWith("cleo@example.test was added to Social");
     expect(wrapper.find("[data-testid='member-row-cleo@example.test']").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("shows who is invited to this board and takes them off after confirming (#199)", async () => {
+    vi.mocked(inviteService.listForBoard).mockResolvedValue([
+      { id: "i1", email: "new@x.test", role: "Member", expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+    ]);
+    vi.mocked(inviteService.withdrawFromBoard).mockResolvedValue();
+    const wrapper = await mountSection();
+    const row = wrapper.get("[data-testid='board-invite-new@x.test']");
+    expect(row.text()).toContain("3 days left");
+    await row.get("[data-testid=withdraw-board-invite]").trigger("click");
+    await flushPromises();
+    expect(inviteService.withdrawFromBoard).not.toHaveBeenCalled();
+    inBody("[data-testid=confirm-withdraw-board-invite]")!.click();
+    await flushPromises();
+    expect(inviteService.withdrawFromBoard).toHaveBeenCalledWith("b1", "i1");
+    expect(wrapper.find("[data-testid=board-invites]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("still shows the members when the invitations can't be loaded", async () => {
+    vi.mocked(inviteService.listForBoard).mockRejectedValue(new Error("down"));
+    const wrapper = await mountSection();
+    expect(wrapper.text()).toContain("bob@example.test");
+    expect(wrapper.find("[data-testid=board-invites]").exists()).toBe(false);
     wrapper.unmount();
   });
 });

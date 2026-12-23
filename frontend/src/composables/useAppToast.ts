@@ -9,6 +9,14 @@ export function useAppToast() {
     successWithUndo: (message: string, onUndo: () => void) =>
       toast.success(message, { duration: 15_000, action: { label: "Undo", onClick: onUndo } }),
     error: (message: string, description?: string) => toast.error(message, { description, duration: 6000 }),
+    /** A page that couldn't be loaded: stays until it is tried again or closed. */
+    loadFailed: (reload: () => void) =>
+      toast.error("This page couldn't be loaded", {
+        id: "load-failed",
+        description: "Check your connection and try again.",
+        duration: Infinity,
+        action: { label: "Reload", onClick: reload },
+      }),
     info: (message: string, description?: string) => toast.info(message, { description }),
     /** Info to act on, such as an address to copy by hand: stays until closed. */
     infoLong: (message: string, description?: string) => toast.info(message, { description, duration: Infinity, closeButton: true }),

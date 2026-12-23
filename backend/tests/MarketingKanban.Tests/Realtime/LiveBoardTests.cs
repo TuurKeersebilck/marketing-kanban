@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
@@ -243,9 +244,64 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         await As(_admin).PutAsJsonAsync($"/api/users/{lead.Id}/role", new { role = "Member" });
         Assert.Equal("boardAccessLost", (await leadLive.NextAsync()).Event);
+        Assert.Equal("boardChanged", (await ann.NextAsync()).Event); // one person less to assign
 
         await As(_admin).PostAsync($"/api/users/{_ann.Id}/disable", null);
         Assert.Equal("boardAccessLost", (await ann.NextAsync()).Event);
+    }
+
+    [Fact]
+    public async Task Who_can_be_picked_follows_a_workspace_role_on_open_boards_at_once()
+    {
+        await SetUpAsync();
+        var lead = await TestUsers.AddAsync(NewContext(), "lead@example.test", WorkspaceRole.Admin);
+        var ann = await ConnectAsync(_ann);
+        await ann.Connection.InvokeAsync<bool>("JoinBoard", _board.Id);
+
+        // Without any ticket there too: they can't be picked anymore. And the other way round, they can.
+        foreach (var role in new[] { "Member", "Admin" })
+        {
+            await As(_admin).PutAsJsonAsync($"/api/users/{lead.Id}/role", new { role });
+            Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
+            Assert.True(await ann.QuietAsync());
+        }
+
+        foreach (var change in new[] { "disable", "enable" })
+        {
+            Assert.True((await As(_admin).PostAsync($"/api/users/{lead.Id}/{change}", null)).IsSuccessStatusCode);
+            Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
+        }
+
+        // On the board already: nothing changes there.
+        await As(_admin).PutAsJsonAsync($"/api/users/{_ann.Id}/role", new { role = "Admin" });
+        Assert.True(await ann.QuietAsync());
+
+        // Someone new who accepts as a Workspace Admin can be picked on every board.
+        await As(_admin).PostAsJsonAsync("/api/invites", new { email = "boss@example.test", workspaceRole = "Admin" });
+        var token = Regex.Match(NewContext().EmailMessages.Single(m => m.To == "boss@example.test").TextBody, @"/invite#(\S+)").Groups[1].Value;
+        Assert.True((await Api.CreateClient().PostAsJsonAsync("/api/invites/accept", new { token, displayName = "Boss", password = "a good long password" })).IsSuccessStatusCode);
+        Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
+    }
+
+    [Fact]
+    public async Task New_members_can_be_picked_on_open_boards_at_once()
+    {
+        await SetUpAsync();
+        var ann = await ConnectAsync(_ann);
+        await ann.Connection.InvokeAsync<bool>("JoinBoard", _board.Id);
+
+        // Someone with an account is on the board right away.
+        Assert.True((await As(_admin).PostAsJsonAsync($"/api/boards/{_board.Id}/invites", new { email = _bob.Email, role = "Member" })).IsSuccessStatusCode);
+        Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
+
+        // Someone new only once they accept.
+        Assert.True((await As(_admin).PostAsJsonAsync($"/api/boards/{_board.Id}/invites", new { email = "new@example.test", role = "Member" })).IsSuccessStatusCode);
+        Assert.True(await ann.QuietAsync());
+        var mail = NewContext().EmailMessages.Single(m => m.To == "new@example.test").TextBody;
+        var token = Regex.Match(mail, @"/invite#(\S+)").Groups[1].Value;
+        var accepted = await Api.CreateClient().PostAsJsonAsync("/api/invites/accept", new { token, displayName = "New", password = "a good long password" });
+        Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
+        Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
     }
 
     [Fact]

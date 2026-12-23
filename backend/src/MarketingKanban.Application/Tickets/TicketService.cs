@@ -1,4 +1,5 @@
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Attachments;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Notifications;
 using MarketingKanban.Domain.Authorization;
@@ -48,7 +49,15 @@ public sealed record TicketDto(
     /// <summary>What the card shows without opening the ticket (#88): a description, checklist progress, counts.</summary>
     TicketBadgesDto Badges,
     /// <summary>By name. Null in board and backlog lists: read the ticket.</summary>
-    IReadOnlyList<AssigneeDto>? Watchers = null);
+    IReadOnlyList<AssigneeDto>? Watchers = null,
+    /// <summary>Who asked for it (#194). Null in board and backlog lists, like the watchers.</summary>
+    AssigneeDto? Reporter = null,
+    /// <summary>What is filled in in the board's own fields (#197). Null in lists, like the watchers.</summary>
+    IReadOnlyList<TicketFieldValueDto>? Fields = null);
+
+/// <param name="FieldId">Its name, type and options are on the board (BoardFieldDto).</param>
+/// <param name="Value">As <see cref="CustomField.TryRead"/> writes it; for a dropdown the option's id.</param>
+public sealed record TicketFieldValueDto(Guid FieldId, string Value);
 
 /// <param name="Attachments">Files in the list; inline images of the description don't count.</param>
 public sealed record TicketBadgesDto(bool HasDescription, int ChecklistDone, int ChecklistTotal, int Comments, int Attachments);
@@ -60,7 +69,9 @@ public sealed record TicketActivityDto(
     UserRefDto? Actor,
     string? OldValue,
     string? NewValue,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    /// <summary>For a custom field: its name at the time.</summary>
+    string? FieldName = null);
 
 /// <summary>A board on the My tasks page: its columns for the status picker, and whether the caller may move its tickets.</summary>
 public sealed record MyTasksBoardDto(Guid Id, string Name, string Prefix, IReadOnlyList<Boards.ColumnDto> Columns, bool CanEdit);
@@ -162,8 +173,7 @@ public sealed class TicketService(
     public async Task<TicketDto> GetByNumberAsync(Guid boardId, int number, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
-        return await Project(db.Tickets.AsNoTracking().Where(t => t.BoardId == boardId && t.Number == number))
-            .SingleOrDefaultAsync(ct) ?? throw NotFound();
+        return await ReadOneAsync(db.Tickets.Where(t => t.BoardId == boardId && t.Number == number), ct);
     }
 
     /// <summary>Newest first; rows of one edit in the order they were written (title, due date, priority).</summary>
@@ -175,7 +185,7 @@ public sealed class TicketService(
         return await db.TicketActivity.AsNoTracking().Where(a => a.TicketId == ticketId)
             .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Step)
             .Select(a => new TicketActivityDto(a.Id, a.Type, a.ActorId == null ? null : new UserRefDto(a.ActorId.Value, a.Actor!.DisplayName, User.AvatarUrlOf(a.ActorId.Value, a.Actor!.HasAvatar, a.Actor!.AvatarVersion)),
-                a.OldValue, a.NewValue, a.CreatedAt))
+                a.OldValue, a.NewValue, a.CreatedAt, a.FieldName))
             .ToListAsync(ct);
     }
 
@@ -209,7 +219,7 @@ public sealed class TicketService(
             Id = Guid.NewGuid(), BoardId = boardId, ColumnId = columnId, Number = number, Title = title,
             DueDate = dueDate, Priority = priority, Position = await BottomOfAsync(columnId, null, ct),
             CompletedAt = category == ColumnCategory.Done ? now : null,
-            CreatedById = currentUser.UserId!.Value, CreatedAt = now, UpdatedAt = now,
+            CreatedById = currentUser.UserId!.Value, ReporterId = currentUser.UserId!.Value, CreatedAt = now, UpdatedAt = now,
         };
         db.Tickets.Add(ticket);
         db.TicketWatchers.Add(new TicketWatcher { TicketId = ticket.Id, UserId = ticket.CreatedById, AddedAt = now });
@@ -513,6 +523,34 @@ public sealed class TicketService(
     }
 
     /// <summary>
+    /// Sets who asked for the work (#194): someone who can be assigned here. Like an assignment: under the board lock,
+    /// without the row version. The new reporter watches the ticket; the old one keeps watching.
+    /// </summary>
+    public async Task<TicketDto> SetReporterAsync(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        var ticket = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => new { t.IsArchived, t.ReporterId, Reporter = t.Reporter.DisplayName }).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (ticket.IsArchived)
+            throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.");
+        if (ticket.ReporterId == userId)
+            return await ReadAsync(boardId, ticketId, ct);
+
+        var name = await Assignable(boardId).Where(u => u.Id == userId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
+            ?? throw new ValidationException("REPORTER_NOT_ALLOWED", "Only members of this board and Workspace Admins can be the reporter.");
+        var now = time.GetUtcNow();
+        await db.Tickets.Where(t => t.Id == ticketId)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.ReporterId, userId).SetProperty(t => t.UpdatedAt, now), ct);
+        await WatchAsync(ticketId, userId, now, ct);
+        Log(ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now);
+        await SaveOrNotFoundAsync(ticketId, ct);
+        await tx.CommitAsync(ct);
+        return await ChangedAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>
     /// Assignees watch the ticket (business-rules#Notifications); someone who already does keeps their row.
     /// Callers hold the board lock, so two adds can't both insert. Unassigning doesn't unwatch.
     /// </summary>
@@ -575,6 +613,59 @@ public sealed class TicketService(
         }
     }
 
+    /// <summary>
+    /// Fills in one of the board's own fields (#197), or empties it with null. Like labels: under the board lock (a field
+    /// deleted at the same moment is a clean 404) and without the row version, so two people filling in different fields
+    /// both succeed; in the same field the last one wins.
+    /// </summary>
+    public async Task<TicketDto> SetFieldAsync(Guid boardId, Guid ticketId, Guid fieldId, string? value, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        var archived = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (archived)
+            throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.");
+        // Only this board's fields: another board's id is "not found", never applied.
+        var field = await db.CustomFields.AsNoTracking().Include(f => f.Options).SingleOrDefaultAsync(f => f.Id == fieldId && f.BoardId == boardId, ct)
+            ?? throw new NotFoundException("FIELD_NOT_FOUND", "This field doesn't exist anymore.");
+        if (!field.TryRead(value, out var stored))
+            throw new ValidationException("FIELD_VALUE_INVALID", field.Type switch
+            {
+                CustomFieldType.Number => "Enter a number with at most 2 decimals, below a trillion.",
+                CustomFieldType.Date => "Enter a date between 1900 and 2200.",
+                CustomFieldType.Dropdown => "This option doesn't exist anymore. Choose another one.",
+                CustomFieldType.Text => $"Use at most {CustomField.MaxTextLength} characters.",
+                _ => "This value doesn't fit the field.",
+            });
+
+        var row = await db.TicketFieldValues.SingleOrDefaultAsync(v => v.TicketId == ticketId && v.FieldId == fieldId, ct);
+        var before = row?.OptionId?.ToString() ?? row?.Value;
+        if (before == stored)
+            return await ReadAsync(boardId, ticketId, ct);
+
+        if (row is not null && stored is null)
+            db.TicketFieldValues.Remove(row);
+        else if (stored is not null)
+        {
+            if (row is null)
+                db.TicketFieldValues.Add(row = new TicketFieldValue { TicketId = ticketId, FieldId = fieldId });
+            row.OptionId = field.Type == CustomFieldType.Dropdown ? Guid.Parse(stored) : null;
+            row.Value = field.Type == CustomFieldType.Dropdown ? null : stored;
+        }
+        var now = time.GetUtcNow();
+        Log(ticketId, TicketActivityType.FieldChanged, Short(field.Show(before)), Short(field.Show(stored)), now, field.Name);
+        await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
+        await SaveOrNotFoundAsync(ticketId, ct);
+        await tx.CommitAsync(ct);
+        return await ChangedAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>A long text would fill the activity twice, old and new.</summary>
+    private static string? Short(string? value) =>
+        value?.Length > 100 ? value[..(char.IsHighSurrogate(value[99]) ? 99 : 100)] + "…" : value; // never half an emoji
+
     /// <summary>Puts a label of this board on the ticket; one it already has changes nothing.</summary>
     public Task<TicketDto> AddLabelAsync(Guid boardId, Guid ticketId, Guid labelId, CancellationToken ct) =>
         ChangeLabelAsync(boardId, ticketId, labelId, add: true, ct);
@@ -625,18 +716,24 @@ public sealed class TicketService(
 
     /// <summary>
     /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
-    /// never goes down. Its attachment files are deleted too (#22); comments go by the cascade (#25).
+    /// never goes down. Its attachment files are deleted too (#22),
+    /// except images another description still shows; comments go by the cascade (#25).
     /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketDelete, boardId, ct);
-        // One statement without the xmin condition: an edit saved at the same moment can't make it fail,
+        // Without the xmin condition: an edit saved at the same moment can't make it fail,
         // and of two deletes at once the second finds nothing (404). Activity, assignments, labels and
         // attachment rows go by the FK cascade; the files after it. A file uploaded while this runs is
         // left without a row, and the daily sweep removes it.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Images that a copy of its description still shows stay, without a ticket (#217).
+        await InlineImages.Shown(db, besides: ticketId).Where(a => a.TicketId == ticketId && a.BoardId == boardId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.TicketId, (Guid?)null), ct);
         var files = await db.Attachments.Where(a => a.TicketId == ticketId && a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
         if (await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
             throw NotFound();
+        await tx.CommitAsync(ct);
         foreach (var id in files)
             storage.Delete(id);
         await events.TicketDeletedAsync(boardId, ticketId, currentUser.UserId!.Value, ct);
@@ -661,6 +758,12 @@ public sealed class TicketService(
             withDescription
                 ? t.Watchers.OrderBy(w => w.User.DisplayName).ThenBy(w => w.UserId)
                     .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled, User.AvatarUrlOf(w.UserId, w.User.HasAvatar, w.User.AvatarVersion))).ToList()
+                : null,
+            withDescription
+                ? new AssigneeDto(t.ReporterId, t.Reporter.DisplayName, t.Reporter.IsDisabled, User.AvatarUrlOf(t.ReporterId, t.Reporter.HasAvatar, t.Reporter.AvatarVersion))
+                : null,
+            withDescription
+                ? t.FieldValues.Select(v => new TicketFieldValueDto(v.FieldId, v.OptionId != null ? v.OptionId.ToString()! : v.Value!)).ToList()
                 : null));
 
     /// <summary>
@@ -687,13 +790,19 @@ public sealed class TicketService(
     private async Task<TicketDto> ChangedAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         var ticket = await ReadAsync(boardId, ticketId, ct);
-        await events.TicketChangedAsync(ticket with { Description = null, Watchers = null }, ct);
+        await events.TicketChangedAsync(ticket with { Description = null, Watchers = null, Reporter = null, Fields = null }, ct);
         return ticket;
     }
 
     private async Task<TicketDto> ReadAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
-        await Project(db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId))
-            .SingleOrDefaultAsync(ct) ?? throw NotFound();
+        await ReadOneAsync(db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId), ct);
+
+    /// <summary>
+    /// One query per collection: in a single one every row carries the description, and there would be a row for each
+    /// combination of assignee, label, watcher and custom field.
+    /// </summary>
+    private async Task<TicketDto> ReadOneAsync(IQueryable<Ticket> one, CancellationToken ct) =>
+        await Project(one.AsNoTracking()).AsSplitQuery().SingleOrDefaultAsync(ct) ?? throw NotFound();
 
     private async Task<Ticket> FindAsync(Guid boardId, Guid ticketId, CancellationToken ct) =>
         await db.Tickets.SingleOrDefaultAsync(t => t.Id == ticketId && t.BoardId == boardId, ct) ?? throw NotFound();
@@ -713,11 +822,11 @@ public sealed class TicketService(
     /// <summary>Numbers the rows of one change: EF doesn't insert them in the order they were added.</summary>
     private int _step;
 
-    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now) =>
+    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, string? fieldName = null) =>
         db.TicketActivity.Add(new TicketActivity
         {
             Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
-            OldValue = oldValue, NewValue = newValue, CreatedAt = now,
+            OldValue = oldValue, NewValue = newValue, FieldName = fieldName, CreatedAt = now,
         });
 
     /// <summary>

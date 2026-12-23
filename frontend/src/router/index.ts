@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import { installAuthGuard, loadComponents } from "./guards";
+import { installLoadErrorHandler } from "./loadErrors";
 import { APP_NAME } from "./title";
 import { useAuthStore } from "@/stores/auth";
 import { queryClient } from "@/lib/queryClient";
@@ -40,6 +41,19 @@ export const routes: RouteRecordRaw[] = [
     name: "reset-password",
     component: () => import("@/views/ResetPasswordView.vue"),
     meta: { title: "New password", public: true },
+  },
+  // With Google sign-in (#200): what forgot and reset password are with passwords.
+  {
+    path: "/connect-link",
+    name: "connect-link",
+    component: () => import("@/views/ConnectLinkView.vue"),
+    meta: { title: "Connect Google", public: true },
+  },
+  {
+    path: "/connect-account",
+    name: "connect-account",
+    component: () => import("@/views/ConnectAccountView.vue"),
+    meta: { title: "Connect Google", public: true },
   },
   // Where an AI assistant sends the browser to ask for access (#156). Needs a session: signing in comes back here.
   { path: "/connect", name: "connect", component: () => import("@/views/ConnectView.vue"), meta: { title: "Connect an AI assistant" } },
@@ -107,6 +121,13 @@ export const routes: RouteRecordRaw[] = [
         beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || useAuthStore().can("WorkspaceManageUsers") || { name: "settings-account" },
       },
       {
+        path: "settings/workspace/feedback",
+        name: "settings-workspace-feedback",
+        component: () => import("@/views/FeedbackView.vue"),
+        meta: { title: "Feedback" },
+        beforeEnter: workspaceSettingsOnly,
+      },
+      {
         // The ticket key is optional: /b/MKT is the board, /b/MKT/MKT-012 the board with that ticket open.
         path: "b/:prefix/:ticketKey([A-Za-z]{2,6}-\\d+)?",
         name: "board",
@@ -166,6 +187,7 @@ function whenIdle(task: () => void) {
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(), routes });
   installAuthGuard(router);
+  installLoadErrorHandler(router);
   router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
   });

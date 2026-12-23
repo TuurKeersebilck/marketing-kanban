@@ -36,6 +36,7 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         builder.HasOne(t => t.Column).WithMany().HasForeignKey(t => t.ColumnId).OnDelete(DeleteBehavior.Restrict);
         // Users are disabled, never deleted.
         builder.HasOne(t => t.CreatedBy).WithMany().HasForeignKey(t => t.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(t => t.Reporter).WithMany().HasForeignKey(t => t.ReporterId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -81,6 +82,7 @@ public sealed class TicketActivityConfiguration : IEntityTypeConfiguration<Ticke
     public void Configure(EntityTypeBuilder<TicketActivity> builder)
     {
         builder.Property(a => a.Type).HasConversion<string>().HasMaxLength(40);
+        builder.Property(a => a.FieldName).HasMaxLength(CustomField.MaxNameLength);
         builder.HasIndex(a => new { a.TicketId, a.CreatedAt });
         builder.HasOne(a => a.Ticket).WithMany(t => t.Activity).HasForeignKey(a => a.TicketId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne(a => a.Actor).WithMany().HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);

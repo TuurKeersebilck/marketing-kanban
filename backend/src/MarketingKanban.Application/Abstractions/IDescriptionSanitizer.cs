@@ -7,10 +7,19 @@ namespace MarketingKanban.Application.Abstractions;
 public interface IDescriptionSanitizer
 {
     /// <summary>
+    /// Whether text is HTML: it has a tag that a description (or a comment, which holds fewer) can show. "Press &lt;Enter&gt;" and
+    /// "Jan &lt;jan@example.com&gt;" aren't (#220).
+    /// </summary>
+    bool IsHtml(string text, bool forComment = false);
+
+    /// <summary>
     /// The allowed markup only; images only when they point at an attachment of <paramref name="boardId"/>.
     /// Null for no content (empty paragraphs and whitespace).
     /// </summary>
     string? Sanitize(string? html, Guid boardId);
+
+    /// <summary>A description template (#192): the markup of a description, without images. Null for no content.</summary>
+    string? SanitizeTemplate(string? html);
 
     /// <summary>
     /// A comment: paragraphs, bold/italic/underline/strike, code, quotes, lists, links and mentions

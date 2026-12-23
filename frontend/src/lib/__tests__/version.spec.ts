@@ -9,4 +9,8 @@ describe("version", () => {
     expect(APP_VERSION).toBe(version);
     expect(versionLabel).toBe(APP_COMMIT ? `${version} · ${APP_COMMIT}` : version);
   });
+
+  it("is the backend's too: feedback reports say which version they are about (#198)", () => {
+    expect(import.meta.env.BACKEND_VERSION).toBe(packageJson.version);
+  });
 });

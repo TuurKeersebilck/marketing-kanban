@@ -5,6 +5,7 @@ using System.Text.Json;
 using MarketingKanban.Application.Attachments;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -383,6 +384,79 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
         Assert.True(File.Exists(FileOf(newOrphan)));
         Assert.True(File.Exists(FileOf(known)));
         Assert.True(File.Exists(Path.Combine(Api.AttachmentsPath, "not-an-attachment.txt")));
+    }
+
+    private async Task SetDescriptionAsync(Guid ticket, params Guid[] images)
+    {
+        var html = string.Concat(images.Select(i => $"<p>x</p><img src=\"{Attachment.UrlOf(_board.Id, i)}\">"));
+        await NewContext().Tickets.Where(t => t.Id == ticket).ExecuteUpdateAsync(s => s.SetProperty(t => t.Description, html));
+    }
+
+    private async Task<SweepResult> SweepAsync()
+    {
+        using var scope = Api.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AttachmentSweeper>().SweepAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Deleting_a_ticket_keeps_the_images_a_copy_of_its_description_shows_until_nothing_does()
+    {
+        await SetUpAsync();
+        var copied = await UploadId(Png, "copied.png", "image/png", inline: true);
+        var own = await UploadId(Png, "own.png", "image/png", inline: true);
+        var file = await UploadId("x"u8.ToArray(), "brief.txt", "text/plain");
+        var copy = await AddTicket("Copy");
+        await SetDescriptionAsync(_ticket, copied, own);
+        await SetDescriptionAsync(copy, copied);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await Download(copied)).StatusCode);
+        foreach (var gone in new[] { own, file })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await Download(gone)).StatusCode);
+            Assert.False(File.Exists(FileOf(gone)));
+        }
+        // Still only for people on the board.
+        Assert.Equal(HttpStatusCode.NotFound, (await Download(copied, _outsider)).StatusCode);
+
+        _time.Advance(AttachmentSweeper.InlineGrace + TimeSpan.FromMinutes(1));
+        Assert.Equal(0, (await SweepAsync()).UnusedInlineImages);
+        Assert.Equal(HttpStatusCode.OK, (await Download(copied)).StatusCode);
+
+        await SetDescriptionAsync(copy);
+        Assert.Equal(1, (await SweepAsync()).UnusedInlineImages);
+        Assert.Equal(HttpStatusCode.NotFound, (await Download(copied)).StatusCode);
+        Assert.False(File.Exists(FileOf(copied)));
+    }
+
+    [Fact]
+    public async Task Deleting_a_ticket_keeps_the_images_a_recurring_ticket_shows()
+    {
+        await SetUpAsync();
+        var image = await UploadId(Png, "weekly.png", "image/png", inline: true);
+        await using (var db = NewContext())
+        {
+            db.RecurringTasks.Add(new RecurringTask
+            {
+                Id = Guid.NewGuid(), BoardId = _board.Id, ColumnId = _board.Columns.First().Id, Title = "Weekly", CreatedById = _admin.Id,
+                Description = $"<img src=\"{Attachment.UrlOf(_board.Id, image)}\">", StartDate = new DateOnly(2026, 12, 14), NextRunDate = new DateOnly(2026, 12, 14), Weekdays = Weekdays.Monday,
+            });
+            await db.SaveChangesAsync();
+        }
+        await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}");
+        Assert.Equal(HttpStatusCode.OK, (await Download(image)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_boards_description_does_not_keep_an_image()
+    {
+        await SetUpAsync();
+        var image = await UploadId(Png, "a.png", "image/png", inline: true);
+        var foreign = await AddTicket("Elsewhere", _other);
+        await SetDescriptionAsync(foreign, image);
+        await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}");
+        Assert.Equal(HttpStatusCode.NotFound, (await Download(image)).StatusCode);
     }
 
     [Theory]

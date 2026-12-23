@@ -35,7 +35,8 @@ import WorkspaceLogo from "./WorkspaceLogo.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
-import { browser, loginUrl } from "@/router/guards";
+import { loginUrl } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { useTheme, type ThemePreference } from "@/composables/useTheme";
 
 const workspace = useWorkspaceStore();
@@ -131,7 +132,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
               </SidebarMenuButton>
             </SidebarMenuItem>
             <li
-              v-if="!boardsLoading && boards.length === 0"
+              v-if="(boardsLoaded || !boardsLoading) && boards.length === 0"
               class="text-muted-foreground px-2 py-1.5 text-xs group-data-[collapsible=icon]:hidden"
               data-testid="no-boards"
             >

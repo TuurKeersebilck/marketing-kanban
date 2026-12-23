@@ -21,6 +21,17 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         "label", "input", "span", "div",
     ];
 
+    /// <summary>
+    /// One of <see cref="Tags"/>, opening or closing, with nothing or attributes behind its name: "a&lt;b &amp;&amp; c&gt;d" isn't one.
+    /// Other HTML (a table, a superscript) doesn't count: the sanitizer would drop those tags and run their text together
+    /// ("10&lt;sup&gt;6&lt;/sup&gt;" as 106), so text with only such tags stays as it was written.
+    /// NonBacktracking: linear, however long and odd the text is.
+    /// </summary>
+    private static readonly Regex KnownTag = AnyOf(Tags);
+
+    private static Regex AnyOf(IEnumerable<string> tags) => new($@"</?(?:{string.Join('|', tags)})(?:\s+(?:[\w:-]+\s*=|checked)[^<>]*)?\s*/?>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     /// <summary>Which tags may carry each allowed attribute (an attribute not listed here isn't allowed at all).</summary>
     private static readonly Dictionary<string, HashSet<string>> AttributeTags = new()
     {
@@ -57,11 +68,17 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         "span",
     ];
 
+    private static readonly Regex KnownCommentTag = AnyOf(CommentTags);
+
     private static readonly string[] CommentAttributes = ["href", "start", "data-type", "data-id"];
+
+    public bool IsHtml(string text, bool forComment = false) => (forComment ? KnownCommentTag : KnownTag).IsMatch(text);
 
     public string? Sanitize(string? html, Guid boardId) => Clean(html, Tags, Attributes, boardId);
 
-    public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null);
+    public string? SanitizeTemplate(string? html) => Clean(html, Tags, Attributes, null);
+
+    public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null, isComment: true);
 
     public IReadOnlyList<Guid> MentionIds(string html)
     {
@@ -125,7 +142,7 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
     private static partial Regex Whitespace();
 
     /// <param name="boardId">Images of this board's attachments stay; null: no images at all.</param>
-    private static string? Clean(string? html, IEnumerable<string> tags, IEnumerable<string> attributes, Guid? boardId)
+    private static string? Clean(string? html, IEnumerable<string> tags, IEnumerable<string> attributes, Guid? boardId, bool isComment = false)
     {
         if (string.IsNullOrWhiteSpace(html))
             return null;
@@ -162,9 +179,9 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
                 else // one spelling, so the attachment sweep finds it with a plain match
                     img.SetAttribute("src", img.GetAttribute("src")!.ToLowerInvariant());
             }
-            // Comments (no images allowed) keep spans only as mentions: data-type="mention", a user id
+            // Comments keep spans only as mentions: data-type="mention", a user id
             // and plain text inside. Anything else is unwrapped, its text kept.
-            if (boardId is null)
+            if (isComment)
             {
                 // data-type is only for mentions here: comments have no checklists.
                 foreach (var element in e.Document.QuerySelectorAll("[data-type]:not(span)").ToList())

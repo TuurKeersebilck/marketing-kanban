@@ -5,12 +5,13 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import type { Component } from "vue";
 import { routes } from "@/router";
+import { useWorkspaceStore } from "@/stores/workspace";
 import AcceptInviteView from "@/views/AcceptInviteView.vue";
 import ForgotPasswordView from "@/views/ForgotPasswordView.vue";
 import ResetPasswordView from "@/views/ResetPasswordView.vue";
 import { authService } from "@/services/auth";
 import { inviteService } from "@/services/invites";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 
 vi.mock("@/services/auth", async (orig) => ({
   ...(await orig<typeof import("@/services/auth")>()),
@@ -28,6 +29,7 @@ function apiError(status: number, code: string, message: string, errors?: Record
 async function mountAt(view: Component, path: string) {
   const pinia = createPinia();
   setActivePinia(pinia);
+  useWorkspaceStore().googleSignIn = false;
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push(path);
   const wrapper = mount(view, { global: { plugins: [pinia, router] } });
@@ -35,7 +37,7 @@ async function mountAt(view: Component, path: string) {
   return { wrapper, router };
 }
 
-const me = { id: "1", email: "new@example.test", displayName: "New", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
+const me = { id: "1", email: "new@example.test", displayName: "New", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
 describe("AcceptInviteView", () => {
   beforeEach(() => {
@@ -44,7 +46,7 @@ describe("AcceptInviteView", () => {
   });
 
   it("reads the token from the fragment, shows the boards and creates the account", async () => {
-    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", boards: ["MKT board"] });
+    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", workspaceRole: "Member", boards: ["MKT board"] });
     vi.mocked(inviteService.accept).mockResolvedValue(me);
     const { wrapper } = await mountAt(AcceptInviteView, "/invite#tok123");
 
@@ -62,7 +64,7 @@ describe("AcceptInviteView", () => {
   });
 
   it("checks the form before sending", async () => {
-    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", boards: [] });
+    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", workspaceRole: "Member", boards: [] });
     const { wrapper } = await mountAt(AcceptInviteView, "/invite#tok123");
 
     await wrapper.find("#name").setValue("New");

@@ -51,7 +51,7 @@ describe("CreateBoardDialog", () => {
 
   it("creates the board, adds it to the sidebar and opens it", async () => {
     vi.mocked(boardService.create).mockResolvedValue({
-      id: "b1", name: "Social media", prefix: "SM", isArchived: false, prefixLocked: false, columns: [], permissions: [],
+      id: "b1", name: "Social media", prefix: "SM", isArchived: false, prefixLocked: false, fields: [], columns: [], permissions: [],
     });
     const { wrapper, router } = await mountDialog();
 

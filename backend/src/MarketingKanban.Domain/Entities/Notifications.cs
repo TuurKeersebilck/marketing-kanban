@@ -79,6 +79,9 @@ public class PendingNotification
     public Guid ActorId { get; set; }
     public NotificationEvent Event { get; set; }
 
+    /// <summary>The comment it is about ("commented", "mentioned you"): deleted with it, so its text isn't sent anymore (#216).</summary>
+    public Guid? CommentId { get; set; }
+
     /// <summary>What happened, after the actor's name: "moved it from To Do to In Progress". Plain text.</summary>
     public string Text { get; set; } = "";
 
@@ -109,6 +112,9 @@ public class InboxItem
     public Guid? ActorId { get; set; }
 
     public NotificationEvent Event { get; set; }
+
+    /// <summary>The comment it is about: deleted with it. Null for anything else, and for items from before #216.</summary>
+    public Guid? CommentId { get; set; }
 
     /// <summary>After the actor's name ("commented: …"), or on its own for a reminder ("Due today"). Plain text.</summary>
     public string Text { get; set; } = "";

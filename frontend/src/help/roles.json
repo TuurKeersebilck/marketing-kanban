@@ -18,6 +18,6 @@
     { "permission": "BoardDelete", "label": "Delete a board for good (only once it is archived)", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": true },
     { "permission": "BoardCreate", "label": "Create boards", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": null },
     { "permission": "WorkspaceManageUsers", "label": "Invite, disable and change the role of users", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": null },
-    { "permission": "WorkspaceManageSettings", "label": "Workspace settings and notification defaults", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": null }
+    { "permission": "WorkspaceManageSettings", "label": "Workspace settings, notification defaults and feedback", "workspaceAdmin": true, "boardAdmin": false, "boardMember": false, "archivedBoard": null }
   ]
 }

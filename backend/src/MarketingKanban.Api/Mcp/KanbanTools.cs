@@ -6,6 +6,7 @@ using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Boards;
 using MarketingKanban.Application.Comments;
+using MarketingKanban.Application.Feedback;
 using MarketingKanban.Application.Labels;
 using MarketingKanban.Application.Search;
 using MarketingKanban.Application.Tickets;
@@ -22,8 +23,11 @@ public sealed record McpBoardDetails(string Prefix, string Name, bool IsArchived
 public sealed record McpSearchHit(string Ticket, string Title, string Board, string Column, bool IsArchived, string? Snippet, string Url);
 public sealed record McpTicketRow(string Ticket, string Title, string Board, string Column, string? DueDate, string? Priority, IReadOnlyList<string> Assignees, IReadOnlyList<string> Labels, string Url);
 public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tickets);
+/// <summary>One of the board's own fields that is filled in on the ticket (#197).</summary>
+public sealed record McpField(string Name, string Value);
 public sealed record McpComment(string Author, DateTimeOffset At, string Html);
-public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string? DescriptionHtml, int Attachments, IReadOnlyList<McpComment> Comments);
+public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string Reporter, string? DescriptionHtml, IReadOnlyList<McpField> CustomFields, int Attachments, IReadOnlyList<McpComment> Comments);
+public sealed record McpFeedbackSent(string Result);
 public sealed record McpHelp(string Topic, string Title, string Summary, string? Text);
 /// <summary><paramref name="Cannot"/> says for each thing who can; <paramref name="Note"/> when the board itself is what stops things.</summary>
 public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, string? Note, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
@@ -37,7 +41,8 @@ public sealed record McpPermissions(string User, string WorkspaceRole, string? B
 [McpServerToolType]
 public sealed partial class KanbanTools(
     BoardService boards, LabelService labels, TicketService tickets, CommentService comments, SearchService search,
-    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links, AuthService auth)
+    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links, AuthService auth, FeedbackService feedback,
+    IDescriptionSanitizer sanitizer)
 {
     [McpServerTool(Name = "list_boards", Title = "List boards", ReadOnly = true, OpenWorld = false)]
     [Description("The boards the user can see.")]
@@ -87,7 +92,7 @@ public sealed partial class KanbanTools(
     }
 
     [McpServerTool(Name = "get_ticket", Title = "Show a ticket", ReadOnly = true, OpenWorld = false)]
-    [Description("One ticket with its description (HTML) and comments, newest first.")]
+    [Description("One ticket with its description (HTML), who asked for it (reporter), the board's own fields that are filled in, and comments, newest first.")]
     public async Task<McpTicket> GetTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
@@ -127,7 +132,7 @@ public sealed partial class KanbanTools(
         [Description("Prefix (MKT) or name")] string board,
         [Description("At most 200 characters")] string title,
         [Description("Column name; without it the first column for work not started yet (To Do), or else the backlog")] string? column = null,
-        [Description("Plain text or simple HTML")] string? description = null,
+        [Description("Plain text, or HTML with " + Tags)] string? description = null,
         [Description("yyyy-MM-dd")] string? dueDate = null,
         [Description("Low, Medium, High or Urgent")] string? priority = null,
         CancellationToken ct = default)
@@ -157,7 +162,7 @@ public sealed partial class KanbanTools(
     public async Task<McpTicket> UpdateTicket(
         [Description("Key, such as MKT-012")] string ticket,
         string? title = null,
-        [Description("The whole new description, plain text or HTML; empty to clear it")] string? description = null,
+        [Description("The whole new description; empty to clear it. Plain text, or HTML with " + Tags)] string? description = null,
         [Description("yyyy-MM-dd; empty to clear it")] string? dueDate = null,
         [Description("Low, Medium, High or Urgent; empty to clear it")] string? priority = null,
         CancellationToken ct = default)
@@ -199,11 +204,56 @@ public sealed partial class KanbanTools(
 
     [McpServerTool(Name = "add_comment", Title = "Comment on a ticket", Destructive = false, OpenWorld = false)]
     [Description("Adds a comment in the user's name. People watching the ticket are notified.")]
-    public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text or simple HTML")] string text, CancellationToken ct)
+    public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text, or HTML with " + CommentTags)] string text, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
-        var c = await comments.AddAsync(b.Id, t.Id, Html(text), ct);
+        var c = await comments.AddAsync(b.Id, t.Id, Html(text, forComment: true), ct);
         return new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body);
+    }
+
+    [McpServerTool(Name = "report_feedback", Title = "Report a problem with the app or ask for a change", Destructive = false, OpenWorld = false)]
+    [Description("""
+        Sends a problem with this app itself, or a wish for it, to the people who run it. Not for work on tickets: use the other tools for that.
+        1. Read get_help first: the app may already do it, and then telling the user how is better than a report.
+        2. A report has to be clear to someone who wasn't there. Ask the user for every answer that is missing or vague, one or two questions at a time. Never fill in, guess or embellish an answer.
+        3. Leave out names of people and customers, passwords and links that give access.
+        4. Show the user the complete text and call this only after they say it may be sent. It can't be changed or read back afterwards.
+        """)]
+    public async Task<McpFeedbackSent> ReportFeedback(
+        [Description("problem (something doesn't work as it should) or change (something new or different)")] string type,
+        [Description("What it is about, in one line of at most 150 characters")] string summary,
+        [Description("Problem: what the user did, step by step, and on which page")] string? whatTheyDid = null,
+        [Description("Problem: what they expected to happen")] string? whatTheyExpected = null,
+        [Description("Problem: what happened instead, with the exact text of an error message")] string? whatHappened = null,
+        [Description("Problem: how often it happens, such as every time, sometimes or once")] string? howOften = null,
+        [Description("Problem: how much it gets in the way, and whether there is a way around it")] string? howMuchItGetsInTheWay = null,
+        [Description("Change: what the user wants to achieve, apart from how the app should do it")] string? whatTheyWantToAchieve = null,
+        [Description("Change: how they do it now")] string? howTheyDoItNow = null,
+        [Description("Change: what would help")] string? whatWouldHelp = null,
+        [Description("Change: how important it is, and for whom")] string? howImportant = null,
+        CancellationToken ct = default)
+    {
+        var kind = Enum.GetValues<FeedbackType>().Where(t => Same(t.ToString(), type?.Trim() ?? "")).Select(t => (FeedbackType?)t).FirstOrDefault()
+            ?? throw new ValidationException("VALIDATION_FAILED", "type must be problem or change.");
+        await feedback.SendAsync(kind, summary, new Dictionary<FeedbackQuestion, string?>
+        {
+            [FeedbackQuestion.Did] = whatTheyDid, [FeedbackQuestion.Expected] = whatTheyExpected, [FeedbackQuestion.Happened] = whatHappened,
+            [FeedbackQuestion.Frequency] = howOften, [FeedbackQuestion.Impact] = howMuchItGetsInTheWay,
+            [FeedbackQuestion.Goal] = whatTheyWantToAchieve, [FeedbackQuestion.CurrentWay] = howTheyDoItNow,
+            [FeedbackQuestion.Idea] = whatWouldHelp, [FeedbackQuestion.Importance] = howImportant,
+        }, question => question switch
+        {
+            FeedbackQuestion.Did => (nameof(whatTheyDid), "What did you do, step by step, and on which page?"),
+            FeedbackQuestion.Expected => (nameof(whatTheyExpected), "What did you expect to happen?"),
+            FeedbackQuestion.Happened => (nameof(whatHappened), "What happened instead?"),
+            FeedbackQuestion.Frequency => (nameof(howOften), "How often does it happen?"),
+            FeedbackQuestion.Impact => (nameof(howMuchItGetsInTheWay), "How much does it get in your way?"),
+            FeedbackQuestion.Goal => (nameof(whatTheyWantToAchieve), "What do you want to achieve?"),
+            FeedbackQuestion.CurrentWay => (nameof(howTheyDoItNow), "How do you do it now?"),
+            FeedbackQuestion.Idea => (nameof(whatWouldHelp), "What would help?"),
+            _ => (nameof(howImportant), "How important is it, and for whom?"),
+        }, ct);
+        return new McpFeedbackSent("Sent to the people who run this app. They see it with the user's name and the app's version. There is no automatic reply.");
     }
 
     private async Task<BoardDto> BoardAsync(string board, CancellationToken ct)
@@ -252,8 +302,22 @@ public sealed partial class KanbanTools(
 
     private async Task<McpTicket> DetailsAsync(BoardDto b, TicketDto t, CancellationToken ct) => new(
         Row(t, b.Prefix, b.Name, b.Columns), t.IsArchived, b.Columns.Any(c => c.Id == t.ColumnId && c.Category == ColumnCategory.Done),
-        t.CreatedBy.DisplayName, t.Description, t.Badges.Attachments,
+        t.CreatedBy.DisplayName, t.Reporter!.DisplayName, t.Description, CustomFields(b, t), t.Badges.Attachments,
         (await comments.ListAsync(b.Id, t.Id, ct)).Select(c => new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body)).ToList());
+
+    /// <summary>In the board's order, hidden ones too: hiding is only about the panel.</summary>
+    private static List<McpField> CustomFields(BoardDto b, TicketDto t) =>
+        [.. from f in b.Fields
+            where f.Name is not null
+            let stored = t.Fields?.FirstOrDefault(v => CustomField.KeyOf(v.FieldId) == f.Key)?.Value
+            let shown = f.Type switch
+            {
+                CustomFieldType.Checkbox => stored is null ? null : "Yes",
+                CustomFieldType.Dropdown => f.Options?.FirstOrDefault(o => o.Id.ToString() == stored)?.Name,
+                _ => stored,
+            }
+            where shown is not null
+            select new McpField(f.Name!, shown)];
 
     private McpTicketRow Row(TicketDto t, string prefix, string board, IReadOnlyList<ColumnDto> columns) => new(
         t.Key, t.Title, board, columns.FirstOrDefault(c => c.Id == t.ColumnId)?.Name ?? "", t.DueDate is { } due ? Text(due) : null, t.Priority?.ToString(),
@@ -275,15 +339,18 @@ public sealed partial class KanbanTools(
         : Enum.GetValues<TicketPriority>().Where(p => Same(p.ToString(), text.Trim())).Select(p => (TicketPriority?)p).FirstOrDefault()
           ?? throw new ValidationException("VALIDATION_FAILED", "priority must be Low, Medium, High or Urgent.");
 
-    /// <summary>Plain text becomes paragraphs; HTML goes on as it is, to the sanitizer in the service.</summary>
-    private static string Html(string text) => TagPattern().IsMatch(text)
+    /// <summary>What a comment can hold, for the assistant: anything else would be dropped or show as it was typed.</summary>
+    private const string CommentTags = "p, br, strong, em, u, s, code, pre, blockquote, ul, ol, li and a. No headings, tables or other tags";
+
+    /// <summary>The same for a description.</summary>
+    private const string Tags = "p, br, h1 to h3, strong, em, u, s, code, pre, blockquote, ul, ol, li and a. No tables or other tags";
+
+    /// <summary>Plain text becomes paragraphs, as it was written; HTML goes on as it is, to the sanitizer in the service.</summary>
+    private string Html(string text, bool forComment = false) => sanitizer.IsHtml(text, forComment)
         ? text
         : string.Concat(text.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(p => $"<p>{WebUtility.HtmlEncode(p).Replace("\n", "<br>")}</p>"));
 
     [GeneratedRegex(@"^(?<prefix>[A-Za-z]{2,6})-?(?<number>\d{1,9})$")]
     private static partial Regex KeyPattern();
-
-    [GeneratedRegex(@"</?[a-zA-Z][^>]*>")]
-    private static partial Regex TagPattern();
 }

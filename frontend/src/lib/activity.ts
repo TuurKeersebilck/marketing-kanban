@@ -18,7 +18,9 @@ export type TicketActivityType =
   | "AttachmentRemoved"
   | "CommentAdded"
   | "CommentDeleted"
-  | "CreatedByRecurrence";
+  | "CreatedByRecurrence"
+  | "ReporterChanged"
+  | "FieldChanged";
 
 /** One change to a ticket. Values are text as of the change (a title, an ISO date, a column name); null is "none". */
 export interface TicketActivity {
@@ -28,6 +30,8 @@ export interface TicketActivity {
   actor: UserRef | null;
   oldValue: string | null;
   newValue: string | null;
+  /** FieldChanged: the name of the board's own field at the time (#197). */
+  fieldName?: string | null;
   createdAt: string;
 }
 
@@ -37,6 +41,10 @@ export function formatDay(iso: string): string {
   if (!y || !m || !d) return iso;
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
+
+/** A real day the way dates are written; anything else as it is. */
+const readable = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toJSON()?.startsWith(value) ? formatDay(value) : value;
 
 const quoted = (text: string | null) => `“${text ?? ""}”`;
 
@@ -74,6 +82,14 @@ export function describeActivity(a: TicketActivity): string | null {
       return `assigned ${to}`;
     case "AssigneeRemoved":
       return `unassigned ${from}`;
+    case "ReporterChanged":
+      return `changed the reporter from ${from} to ${to}`;
+    case "FieldChanged": {
+      const field = a.fieldName ? quoted(a.fieldName) : "a field"; // quotes: a name can be a few words
+      if (!to) return `cleared ${field}`;
+      if (!from) return `set ${field} to ${readable(to)}`;
+      return `changed ${field} from ${readable(from)} to ${readable(to)}`;
+    }
     case "LabelAdded":
       return `added the label ${to}`;
     case "LabelRemoved":

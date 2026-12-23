@@ -58,14 +58,10 @@ try
     builder.Services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = ctx =>
         new BadRequestObjectResult(ModelStateErrors.ToErrorResponse(ctx.ModelState)));
 
-    // Client IP and scheme come from X-Forwarded-* set by the proxies in front of the API. Each
-    // proxy appends one X-Forwarded-For entry, so the limit must equal the number of proxies
-    // exactly: one more and a client can spoof its IP by sending its own X-Forwarded-For.
-    // Exactly 3 = Cloudflare -> host nginx -> frontend nginx: one fewer gives a proxy IP, one more
-    // lets clients spoof theirs (the per-IP login rate limit depends on it). Change it only if that
-    // chain changes. The API container publishes no port, so only those proxies reach it, which is
-    // why any proxy address is accepted.
-    const int trustedProxyHops = 3;
+    // Client IP and scheme come from X-Forwarded-* set by the proxies in front of the API (the per-IP
+    // limits depend on it), see ProxyHops. The API container publishes no port, so only those proxies
+    // reach it, which is why any proxy address is accepted.
+    var trustedProxyHops = ProxyHops.From(builder.Configuration["TRUSTED_PROXY_HOPS"]);
     builder.Services.Configure<ForwardedHeadersOptions>(o =>
     {
         o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -75,16 +71,6 @@ try
     });
 
     builder.Services.AddOpenApi();
-    // Sign-in is an encrypted, HttpOnly cookie holding the user id and a session id. Every request
-    // checks the session row (AuthCookie.ValidateAsync), so logout and disabling a user take effect
-    // at once. Permissions are checked in services through IAccessService, not with policies.
-    builder.Services
-        .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-        .AddCookie(AuthCookie.Configure);
-    builder.Services.AddAuthorization();
-    builder.Services.AddMcp(); // AI assistants (#156), switched on in Settings
-    builder.Services.AddRateLimiter(LoginRateLimit.Configure);
-
     // Links in emails. Required outside Development (checked here, so a missing value stops the
     // start instead of failing the first invite); locally the Vite dev server.
     var appUrl = builder.Configuration["APP_URL"];
@@ -92,6 +78,21 @@ try
     if (!appLinks.IsConfigured)
         throw new InvalidOperationException("APP_URL must be the app's absolute http(s) address, e.g. https://kanban.example.com.");
     builder.Services.AddSingleton(appLinks);
+
+    // Sign-in is an encrypted, HttpOnly cookie holding the user id and a session id. Every request
+    // checks the session row (AuthCookie.ValidateAsync), so logout and disabling a user take effect
+    // at once. Permissions are checked in services through IAccessService, not with policies.
+    var authentication = builder.Services
+        .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+        .AddCookie(AuthCookie.Configure);
+    // Passwords, and Google too when its client id and secret are set (#200, #214).
+    var signIn = SignInSettings.From(builder.Configuration["GOOGLE_CLIENT_ID"], builder.Configuration["GOOGLE_CLIENT_SECRET"]);
+    builder.Services.AddSingleton(signIn);
+    if (signIn.HasGoogle)
+        authentication.AddGoogleSignIn(signIn, appLinks);
+    builder.Services.AddAuthorization();
+    builder.Services.AddMcp(); // AI assistants (#156), switched on in Settings
+    builder.Services.AddRateLimiter(LoginRateLimit.Configure);
 
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
@@ -120,7 +121,7 @@ try
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Could not create the first Workspace Admin; fix ADMIN_EMAIL/ADMIN_PASSWORD and restart");
+            Log.Error(ex, "Could not set up the first Workspace Admin; fix the ADMIN_* variables and restart");
         }
     }
 
@@ -138,6 +139,8 @@ try
     app.UseMiddleware<HubOriginMiddleware>();
     app.UseMiddleware<McpSwitchMiddleware>();
 
+    if (signIn.HasGoogle)
+        app.UseMiddleware<GoogleCallbackLimitMiddleware>();
     app.UseAuthentication();
     app.UseAuthorization();
     app.UseRateLimiter();

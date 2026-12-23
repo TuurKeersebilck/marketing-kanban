@@ -116,7 +116,7 @@ public sealed class AttachmentService(
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
         var attachment = await db.Attachments.AsNoTracking().Where(a => a.Id == attachmentId && a.BoardId == boardId)
-            .Select(a => new { a.TicketId, a.FileName, a.IsInline, a.Ticket.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
+            .Select(a => new { a.TicketId, a.FileName, a.IsInline, IsArchived = a.Ticket != null && a.Ticket.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
         if (attachment.IsArchived)
             throw Archived();
 
@@ -125,9 +125,9 @@ public sealed class AttachmentService(
         // Of two deletes at once the second finds nothing: 404, and no second activity row.
         if (await db.Attachments.Where(a => a.Id == attachmentId).ExecuteDeleteAsync(ct) == 0)
             throw NotFound();
-        if (!attachment.IsInline)
+        if (!attachment.IsInline && attachment.TicketId is { } ticketId)
         {
-            Log(attachment.TicketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
+            Log(ticketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -135,16 +135,16 @@ public sealed class AttachmentService(
             catch (DbUpdateException)
             {
                 // The ticket (and so this file) was deleted meanwhile: the activity row lost its ticket (FK).
-                if (!await db.Tickets.AnyAsync(t => t.Id == attachment.TicketId, CancellationToken.None))
+                if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
                     throw NotFound();
                 throw;
             }
-            await TouchAsync(attachment.TicketId, now, ct);
+            await TouchAsync(ticketId, now, ct);
         }
         await tx.CommitAsync(ct);
         storage.Delete(attachmentId); // logs instead of failing: a file left behind is the sweep's
-        if (!attachment.IsInline)
-            await tickets.CardChangedAsync(boardId, attachment.TicketId, CancellationToken.None); // the file count
+        if (!attachment.IsInline && attachment.TicketId is { } changed)
+            await tickets.CardChangedAsync(boardId, changed, CancellationToken.None); // the file count
     }
 
     private Task TouchAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct) =>
@@ -158,7 +158,7 @@ public sealed class AttachmentService(
         });
 
     private static IQueryable<AttachmentDto> Project(IQueryable<Attachment> attachments) =>
-        attachments.Select(a => new AttachmentDto(a.Id, a.TicketId, a.FileName, a.ContentType, a.Size, a.IsInline,
+        attachments.Select(a => new AttachmentDto(a.Id, a.TicketId!.Value, a.FileName, a.ContentType, a.Size, a.IsInline,
             new UserRefDto(a.UploadedById, a.UploadedBy.DisplayName, User.AvatarUrlOf(a.UploadedById, a.UploadedBy.HasAvatar, a.UploadedBy.AvatarVersion)), a.CreatedAt, Attachment.UrlOf(a.BoardId, a.Id)));
 
     /// <summary>

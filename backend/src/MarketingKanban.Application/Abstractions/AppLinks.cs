@@ -21,6 +21,7 @@ public sealed class AppLinks(string? appUrl)
 
     public string Invite(string token) => $"{Base()}/invite#{token}";
     public string ResetPassword(string token) => $"{Base()}/reset-password#{token}";
+    public string ConnectAccount(string token) => $"{Base()}/connect-account#{token}";
     public string Home() => $"{Base()}/";
 
     /// <summary>An app path such as "/api/workspace/logo?v=2" as an absolute URL.</summary>

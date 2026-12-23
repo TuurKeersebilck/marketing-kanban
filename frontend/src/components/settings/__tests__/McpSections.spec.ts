@@ -22,7 +22,7 @@ const connection = (over: Partial<McpConnection> = {}): McpConnection => ({
 });
 
 const me: Me = {
-  id: "1", email: "a@example.test", displayName: "A", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
+  id: "1", email: "a@example.test", displayName: "A", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true,
 };
 const theirs = (over: Partial<McpWorkspaceConnection> = {}): McpWorkspaceConnection => ({
   id: "c1", userId: "u1", userName: "Ann", userEmail: "ann@example.test", clientName: "Claude", redirectHost: "claude.ai", canWrite: true,
