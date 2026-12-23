@@ -13,7 +13,8 @@ public sealed record DescriptionTemplateDto(Guid Id, string Name, string Body);
 /// Board settings → Description templates (business-rules#Description templates). Board Admins make them; everyone on the
 /// board reads them, to start a description from. Filling one in happens in the editor: the ticket only ever gets a text.
 /// </summary>
-public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, IDescriptionSanitizer sanitizer, TimeProvider time)
+public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, IDescriptionSanitizer sanitizer, TimeProvider time,
+    Realtime.IBoardEvents events)
 {
     /// <summary>By name.</summary>
     public async Task<IReadOnlyList<DescriptionTemplateDto>> ListAsync(Guid boardId, CancellationToken ct)
@@ -70,6 +71,7 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
         db.Deletions.Record(DeletedKind.Template, boardId, templateId, name, currentUser.UserId!.Value, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
     }
 
     /// <summary>

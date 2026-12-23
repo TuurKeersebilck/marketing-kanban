@@ -75,7 +75,7 @@ public sealed class DeletionService(
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockBoardAsync(boardId, ct); // of two at once, the second finds nothing
+        await db.LockBoardAsync(boardId, ct); // of two at once, the second finds nothing
         var deletion = await db.Deletions.SingleOrDefaultAsync(d => d.Id == id && d.BoardId == boardId, ct) ?? throw NotFound();
         if (deletion.Kind is DeletedKind.Comment or DeletedKind.Attachment && !await db.Tickets.AnyAsync(t => t.Id == deletion.TicketId, ct))
             throw new ConflictException("TICKET_DELETED", "The ticket it was on is deleted too. Restore that first.");
@@ -125,6 +125,7 @@ public sealed class DeletionService(
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         var kind = await RemoveForGoodAsync(boardId, id, ct) ?? throw NotFound();
         logger.LogInformation("{Kind} of deletion {DeletionId} on board {BoardId} deleted for good by user {UserId}", kind, id, boardId, currentUser.UserId);
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // other admins with the list open
     }
 
     /// <summary>Deletes for good what was deleted longer than <see cref="Deletion.KeepFor"/> ago. Returns how many. One that fails is tried again next time.</summary>
@@ -155,7 +156,7 @@ public sealed class DeletionService(
         DeletedKind kind;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
-            await LockBoardAsync(boardId, ct);
+            await db.LockBoardAsync(boardId, ct);
             var one = db.Deletions.Where(d => d.Id == id && d.BoardId == boardId);
             if (await one.Select(d => new { d.Kind, d.ItemId }).SingleOrDefaultAsync(ct) is not { } deletion)
                 return null;
@@ -197,8 +198,4 @@ public sealed class DeletionService(
 
     private static NotFoundException NotFound() =>
         new("DELETION_NOT_FOUND", "This isn't in the list anymore: someone restored it, or it was deleted for good.");
-
-    /// <summary>Same lock as TicketService and LabelService: a no-op update of the board row.</summary>
-    private Task LockBoardAsync(Guid boardId, CancellationToken ct) =>
-        db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
 }

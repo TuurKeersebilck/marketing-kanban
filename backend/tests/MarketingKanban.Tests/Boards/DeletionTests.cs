@@ -7,12 +7,14 @@ using MarketingKanban.Application.Attachments;
 using MarketingKanban.Application.Boards;
 using MarketingKanban.Application.Deletions;
 using MarketingKanban.Application.Notifications;
+using MarketingKanban.Application.Realtime;
 using MarketingKanban.Application.Recurring;
 using MarketingKanban.Domain;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Infrastructure.Persistence;
 using MarketingKanban.Tests.Infrastructure;
+using MarketingKanban.Tests.Recurring;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +30,8 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
     private sealed class Factory(string cs, TimeProvider time) : ApiFactory(cs)
     {
+        public RecurringTicketGeneratorTests.RecordingBoardEvents Events { get; } = new();
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
@@ -35,6 +39,7 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
             {
                 services.AddTestAuthentication();
                 services.AddSingleton(time);
+                services.AddSingleton<IBoardEvents>(Events);
             });
         }
     }
@@ -790,6 +795,64 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     // ---- at the same moment
 
     [Fact]
+    public async Task A_comment_sent_while_the_ticket_is_deleted_isnt_there_after_a_restore_and_tells_nobody()
+    {
+        await SetUpAsync();
+        var ticket = await AddTicket("Launch"); // the admin watches it
+
+        var sent = await WhileWaitingForBoardAsync(_board.Id,
+            () => As(_member).PostAsJsonAsync($"{Url}/tickets/{ticket}/comments", new { body = "<p>Too late</p>" }),
+            db => db.Tickets.Where(t => t.Id == ticket).MarkDeletedAsync(_time.GetUtcNow(), CancellationToken.None));
+
+        Assert.Equal((HttpStatusCode.NotFound, "TICKET_NOT_FOUND"), (sent.StatusCode, await Code(sent)));
+        Assert.Empty(NewContext().Comments);
+        Assert.Empty(NewContext().InboxItems.WithDeleted());
+        Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Fact]
+    public async Task Open_boards_hear_of_every_delete_restore_and_removal()
+    {
+        await SetUpAsync();
+        foreach (var (path, kind) in new[]
+        {
+            ($"labels/{await AddLabel("Video")}", "Label"), ($"fields/{await AddField("Budget")}", "Field"),
+            ($"description-templates/{await AddTemplate("Newsletter")}", "Template"), ($"recurring/{await AddRecurring("Daily")}", "RecurringTicket"),
+        })
+        {
+            async Task Heard(Func<Task> change)
+            {
+                Api.Events.BoardsChanged.Clear();
+                await change();
+                Assert.True(Api.Events.BoardsChanged.Contains(_board.Id), kind);
+            }
+            await Heard(() => Delete(path));
+            await Heard(() => Restored(kind));
+            await Delete(path);
+            var id = await Only(kind);
+            await Heard(() => Ok(As(_admin).DeleteAsync($"{Url}/deletions/{id}")));
+        }
+    }
+
+    [Fact]
+    public async Task Removing_a_dropdown_option_says_that_deleted_tickets_lose_it_too()
+    {
+        await SetUpAsync();
+        var board = await Ok(As(_admin).PostAsJsonAsync($"{Url}/fields", new { name = "Channel", type = "Dropdown", options = new[] { "Mail", "Web" } }));
+        var channel = board.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "Channel");
+        var (field, web) = (channel.GetProperty("key").GetString(), channel.GetProperty("options")[1].GetProperty("id").GetString());
+        foreach (var title in new[] { "Stays", "Goes" })
+            await Ok(As(_admin).PutAsJsonAsync($"{Url}/tickets/{await AddTicket(title)}/fields/{field}", new { value = web }));
+        await Delete($"tickets/{NewContext().Tickets.Single(t => t.Title == "Goes").Id}");
+
+        var usage = await Ok(As(_admin).GetAsync($"{Url}/fields/{field}/usage"));
+
+        // An option is gone for good, also from a ticket that can still come back. The field itself can come back too.
+        Assert.Equal(2, Assert.Single(usage.GetProperty("options").EnumerateArray()).GetProperty("tickets").GetInt32());
+        Assert.Equal(1, usage.GetProperty("tickets").GetInt32());
+    }
+
+    [Fact]
     public async Task Two_at_once_do_it_once()
     {
         await SetUpAsync();
@@ -812,8 +875,9 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
                 $"{kind}: {string.Join(", ", restores.Select(r => r.StatusCode))}");
             // Restored or gone for good, never half of both.
             await Delete(path);
-            var restore = Restore(await Only(kind));
-            var remove = As(_admin).DeleteAsync($"{Url}/deletions/{await Only(kind)}");
+            id = await Only(kind); // before the first request: that one may be done already when the second starts
+            var restore = Restore(id);
+            var remove = As(_admin).DeleteAsync($"{Url}/deletions/{id}");
             await Task.WhenAll(restore, remove);
             Assert.NotEqual((await restore).IsSuccessStatusCode, (await remove).IsSuccessStatusCode);
             if (kind != "Ticket" || (await restore).IsSuccessStatusCode)

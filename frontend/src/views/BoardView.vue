@@ -691,7 +691,7 @@ async function refreshBoard() {
       const key = route.params.ticketKey;
       const number = typeof key === "string" ? ticketNumberFromKey(key, current.prefix) : null;
       const ticketKey = number ? `${fresh.prefix}-${String(number).padStart(3, "0")}` : undefined;
-      void router.replace({ name: routeName.value, params: { prefix: fresh.prefix, ticketKey }, query: route.query });
+      void router.replace({ name: routeName.value, params: { prefix: fresh.prefix, ...(ticketKey && { ticketKey }) }, query: route.query });
     }
   } catch (err) {
     const status = toApiError(err).status;
@@ -739,7 +739,7 @@ const openNumber = computed(() => {
   const key = route.params.ticketKey;
   return board.value && typeof key === "string" && key ? ticketNumberFromKey(key, board.value.prefix) : null;
 });
-const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : tab.value === "archived" ? "board-archived" : "board"));
+const routeName = computed(() => (tab.value === "board" ? "board" : (`board-${tab.value}` as const)));
 function openTicket(ticket: Ticket) {
   void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
 }

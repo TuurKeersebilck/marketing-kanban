@@ -26,7 +26,7 @@ public sealed record RecurringTaskDto(
 /// <summary>Recurring ticket templates (business-rules#Recurring tickets). Creating the tickets is the generator's job (#31).</summary>
 public sealed class RecurringTaskService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
-    IDescriptionSanitizer sanitizer, WorkspaceClock clock)
+    IDescriptionSanitizer sanitizer, WorkspaceClock clock, Realtime.IBoardEvents events)
 {
     public async Task<IReadOnlyList<RecurringTaskDto>> ListAsync(Guid boardId, CancellationToken ct)
     {
@@ -86,15 +86,16 @@ public sealed class RecurringTaskService(
     public async Task DeleteAsync(Guid boardId, Guid id, CancellationToken ct)
     {
         await access.RequireAsync(Permission.RecurringManage, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct); // a ticket being created from it is finished first
         var one = db.RecurringTasks.Where(r => r.Id == id && r.BoardId == boardId);
         var title = await one.Select(r => r.Title).SingleOrDefaultAsync(ct) ?? throw NotFound();
         var now = time.GetUtcNow();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (await one.MarkDeletedAsync(now, ct) == 0)
-            throw NotFound(); // someone else, at the same moment
+        await one.MarkDeletedAsync(now, ct);
         db.Deletions.Record(DeletedKind.RecurringTicket, boardId, id, title, currentUser.UserId!.Value, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
     }
 
     /// <summary>

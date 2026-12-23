@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Recurring;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
@@ -308,6 +309,22 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
         Assert.Equal(failedAt, NewContext().RecurringTasks.Single(r => r.Id == broken).LastFailedAt); // not tried again within the hour
         Assert.Equal("Healthy", Assert.Single(Tickets()).Title);
         Assert.Null(NewContext().RecurringTasks.Single(r => r.Id == healthy).LastFailedAt);
+    }
+
+    [Fact]
+    public async Task One_deleted_while_its_ticket_is_being_created_creates_nothing()
+    {
+        await SetUpAsync();
+        var id = await TemplateAsync();
+        At(12, 6);
+
+        var created = await WhileWaitingForBoardAsync(_board.Id, Run,
+            db => db.RecurringTasks.Where(r => r.Id == id).MarkDeletedAsync(_time.GetUtcNow(), CancellationToken.None));
+
+        Assert.Equal(0, created);
+        Assert.Empty(Tickets());
+        Assert.Empty(NewContext().RecurringOccurrences);
+        Assert.Equal(0, NewContext().Boards.Single(b => b.Id == _board.Id).TicketCounter);
     }
 
     [Fact]

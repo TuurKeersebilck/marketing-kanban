@@ -141,10 +141,13 @@ public sealed class BoardFieldService(IAppDbContext db, IAccessService access, I
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         if (!await db.CustomFields.AnyAsync(f => f.Id == fieldId && f.BoardId == boardId, ct))
             throw NotFound();
-        // Not those of deleted tickets: nobody can look at them.
-        var counts = await db.TicketFieldValues.Where(v => v.FieldId == fieldId && db.Tickets.Any(t => t.Id == v.TicketId)).GroupBy(v => v.OptionId)
+        var values = db.TicketFieldValues.Where(v => v.FieldId == fieldId);
+        // Deleted tickets don't count for the field: nobody sees them, and both can come back (#231). A removed option can't
+        // come back, so there they do.
+        var tickets = await values.CountAsync(v => db.Tickets.Any(t => t.Id == v.TicketId), ct);
+        var options = await values.Where(v => v.OptionId != null).GroupBy(v => v.OptionId)
             .Select(g => new { g.Key, Tickets = g.Count() }).ToListAsync(ct);
-        return new FieldUsageDto(counts.Sum(c => c.Tickets), [.. counts.Where(c => c.Key != null).Select(c => new OptionUsageDto(c.Key!.Value, c.Tickets))]);
+        return new FieldUsageDto(tickets, [.. options.Select(o => new OptionUsageDto(o.Key!.Value, o.Tickets))]);
     }
 
     private void SetOptions(CustomField field, IReadOnlyList<FieldOptionInput> options)

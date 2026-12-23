@@ -95,21 +95,27 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
         return (created, boardId);
     }
 
-    /// <summary>One ticket for one date, in one transaction with its occurrence row. False: that date already had its ticket.</summary>
+    /// <summary>
+    /// One ticket for one date, in one transaction with its occurrence row. False: that date already had its ticket, or the
+    /// template was deleted since it was read.
+    /// </summary>
     private async Task<bool> CreateAsync(RecurringTask task, DateOnly date, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(task.BoardId, ct); // a delete of the template, or a parallel run, waits until this is done
+        if (!await db.RecurringTasks.AnyAsync(r => r.Id == task.Id, ct))
+            return false;
         var occurrence = new RecurringOccurrence { RecurringTaskId = task.Id, OccurrenceDate = date, CreatedAt = now };
         db.RecurringOccurrences.Add(occurrence);
         try
         {
-            // First, so a parallel run waits here on the key and then fails, before taking a ticket number.
+            // First, so of two runs the second fails here on the key, before taking a ticket number.
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException ex) when (db.IsUniqueViolation(ex))
         {
             // That date is done (another run, or before a rule change). Anything else (deadlock, lost
-            // connection, the template deleted meanwhile) is rethrown: the date stays, to be tried again.
+            // connection) is rethrown: the date stays, to be tried again.
             await tx.RollbackAsync(ct);
             return false;
         }
