@@ -43,6 +43,7 @@ watch(open, (isOpen) => {
     chosen.value = {};
     touched.value = false;
     error.value = null;
+    if (!workspace.boardsLoaded) void workspace.loadBoards();
   }
 });
 
@@ -125,7 +126,9 @@ async function submit() {
         </p>
         <fieldset v-else class="flex min-w-0 flex-col gap-1.5" data-testid="invite-boards">
           <legend class="mb-1.5 text-sm font-medium">Boards <span class="font-normal text-muted-foreground">(optional)</span></legend>
-          <p v-if="!workspace.boards.length" class="text-sm text-muted-foreground">There are no boards yet.</p>
+          <p v-if="!workspace.boards.length" class="text-sm text-muted-foreground">
+            {{ workspace.boardsLoaded ? "There are no boards yet." : workspace.boardsLoading ? "Loading boards..." : "The boards can't be shown right now. Close this and try again." }}
+          </p>
           <ul v-else class="max-h-60 divide-y overflow-y-auto rounded-md border">
             <li v-for="board in workspace.boards" :key="board.id" class="flex h-12 items-center gap-2 pr-2">
               <label class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 pl-3 text-sm">

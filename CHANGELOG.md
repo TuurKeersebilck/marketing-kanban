@@ -9,7 +9,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Invite someone with their role and boards already set** in Settings → Users: one email, and everything is ready when they accept (#190)
 
 ### Changed
-- There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update (#190)
+- There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
 ## 0.11.0 (2026-12-22)
 
