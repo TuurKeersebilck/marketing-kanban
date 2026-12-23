@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<UserManagementService>();
         services.AddScoped<Branding>();
         services.AddScoped<WorkspaceService>();
+        services.AddScoped<Activity.BoardLog>();
         services.AddScoped<BoardService>();
         services.AddScoped<BoardMemberService>();
         services.AddScoped<ColumnService>();
@@ -67,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<Feedback.FeedbackService>();
         services.AddScoped<NotificationDigestProcessor>();
         services.AddScoped<Deletions.DeletionService>();
+        services.AddScoped<Activity.ActivityService>();
         return services;
     }
 }

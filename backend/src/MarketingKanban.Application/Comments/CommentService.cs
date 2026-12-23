@@ -64,7 +64,7 @@ public sealed class CommentService(
             Id = Guid.NewGuid(), TicketId = ticketId, AuthorId = currentUser.UserId!.Value, Body = body, CreatedAt = now,
         };
         db.Comments.Add(comment);
-        Log(ticketId, TicketActivityType.CommentAdded, null, now);
+        Log(boardId, ticketId, TicketActivityType.CommentAdded, null, now);
         // Someone mentioned gets "mentioned you" instead of "commented", watching or not (#94).
         var mentioned = await NotifyMentionsAsync(comment, ct);
         await notifier.QueueAsync(ticketId, NotificationEvent.Commented, TicketNotifier.CommentText(NotificationEvent.Commented, body), ct,
@@ -129,22 +129,22 @@ public sealed class CommentService(
         var now = time.GetUtcNow();
         await db.Comments.Where(c => c.Id == commentId).MarkDeletedAsync(now, ct);
         await notifier.WithdrawAsync(comment.TicketId, commentId, ct);
+        var line = Log(boardId, comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, now);
         db.Deletions.Record(DeletedKind.Comment, boardId, commentId, TicketNotifier.Excerpt(comment.Body), currentUser.UserId!.Value, now,
-            comment.TicketId, comment.AuthorId);
-        Log(comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, now);
+            line.Id, comment.TicketId, comment.AuthorId);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await tickets.CardChangedAsync(boardId, comment.TicketId, CancellationToken.None); // the comment count
     }
 
     /// <summary>Puts a deleted comment back in its place (#231). Nobody is notified again. In the caller's transaction; the caller saves.</summary>
-    internal async Task PutBackAsync(Guid commentId, CancellationToken ct)
+    internal async Task PutBackAsync(Guid boardId, Guid commentId, CancellationToken ct)
     {
         var comment = await db.Comments.OnlyDeleted().Include(c => c.Author).SingleOrDefaultAsync(c => c.Id == commentId, ct) ?? throw NotFound();
         comment.DeletedAt = null;
         db.TicketActivity.Add(new TicketActivity
         {
-            Id = Guid.NewGuid(), TicketId = comment.TicketId, ActorId = currentUser.UserId!.Value, Type = TicketActivityType.CommentRestored,
+            Id = Guid.NewGuid(), TicketId = comment.TicketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = TicketActivityType.CommentRestored,
             NewValue = comment.Author.DisplayName, CreatedAt = time.GetUtcNow(),
         });
     }
@@ -208,12 +208,16 @@ public sealed class CommentService(
             .SingleOrDefaultAsync(ct) ?? throw NotFound();
     }
 
-    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now) =>
-        db.TicketActivity.Add(new TicketActivity
+    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now)
+    {
+        var row = new TicketActivity
         {
-            Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
+            Id = Guid.NewGuid(), TicketId = ticketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = type,
             OldValue = oldValue, CreatedAt = now,
-        });
+        };
+        db.TicketActivity.Add(row);
+        return row;
+    }
 
     private string ValidBody(string body)
     {

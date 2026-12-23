@@ -1,4 +1,5 @@
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Activity;
 using MarketingKanban.Application.Attachments;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Boards;
@@ -33,38 +34,58 @@ public sealed record RestoredDto(DeletedKind Kind, string Name, string? TicketKe
 public sealed class DeletionService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, IAttachmentStorage storage, TimeProvider time,
     TicketService tickets, CommentService comments, AttachmentService attachments, LabelService labels, BoardFieldService fields,
-    DescriptionTemplateService templates, RecurringTaskService recurring, Realtime.IBoardEvents events, ILogger<DeletionService> logger)
+    DescriptionTemplateService templates, RecurringTaskService recurring, BoardLog log, Realtime.IBoardEvents events, ILogger<DeletionService> logger)
 {
     public const int PageSize = 50;
 
     /// <summary>
     /// Newest first, a page at a time: <paramref name="before"/> and <paramref name="beforeId"/> are of the last row shown.
     /// </summary>
-    public async Task<IReadOnlyList<DeletionDto>> ListAsync(Guid boardId, DateTimeOffset? before, Guid? beforeId, CancellationToken ct)
+    public async Task<IReadOnlyList<DeletionDto>> ListAsync(Guid boardId, ActivityFilter filter, DateTimeOffset? before, Guid? beforeId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         if (before.HasValue != beforeId.HasValue)
             throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
                 new Dictionary<string, string[]> { ["before"] = ["Give both before and beforeId, or neither."] });
 
-        var deletions = db.Deletions.AsNoTracking().Where(d => d.BoardId == boardId);
+        var deletions = db.Deletions.Where(d => d.BoardId == boardId);
+        if (filter.Automation)
+            return []; // the app itself deletes nothing that can be restored
+        if (filter.PersonId is { } person)
+            deletions = deletions.Where(d => d.DeletedById == person);
+        if (filter.Ticket is { } number)
+            deletions = deletions.Where(d => d.Ticket!.Number == number);
+        if (filter.Kind is { } kind)
+        {
+            var kinds = Enum.GetValues<DeletedKind>().Where(k => ActivityService.KindOf(BoardLog.SubjectOf(k)) == kind).ToList();
+            deletions = deletions.Where(d => kinds.Contains(d.Kind));
+        }
         if (before is { } at && beforeId is { } id)
         {
             at = at.ToUniversalTime(); // Npgsql only takes UTC
             deletions = deletions.Where(d => d.DeletedAt < at || (d.DeletedAt == at && d.Id.CompareTo(id) < 0));
         }
-        var rows = await deletions.OrderByDescending(d => d.DeletedAt).ThenByDescending(d => d.Id).Take(PageSize)
+        return (await ReadAsync(deletions.OrderByDescending(d => d.DeletedAt).ThenByDescending(d => d.Id).Take(PageSize), ct)).Select(d => d.Deletion).ToList();
+    }
+
+    /// <summary>Of these lines in the Activity tab, those whose deletion can still be undone. No permission check.</summary>
+    internal async Task<Dictionary<Guid, DeletionDto>> OfActivityAsync(Guid boardId, IReadOnlyCollection<Guid> activityIds, CancellationToken ct) =>
+        (await ReadAsync(db.Deletions.Where(d => d.BoardId == boardId && activityIds.Contains(d.ActivityId)), ct)).ToDictionary(d => d.ActivityId, d => d.Deletion);
+
+    private static async Task<List<(Guid ActivityId, DeletionDto Deletion)>> ReadAsync(IQueryable<Deletion> deletions, CancellationToken ct)
+    {
+        var rows = await deletions.AsNoTracking()
             .WithDeleted() // the ticket's number, also when it is the ticket that was deleted
             .Select(d => new
             {
-                d.Id, d.Kind, d.Name, d.DeletedAt, d.Board.Prefix, Number = (int?)d.Ticket!.Number,
+                d.Id, d.ActivityId, d.Kind, d.Name, d.DeletedAt, d.Board.Prefix, Number = (int?)d.Ticket!.Number,
                 TicketDeleted = d.Kind != DeletedKind.Ticket && d.Ticket!.DeletedAt != null,
                 Author = d.Author == null ? null : new UserRefDto(d.Author.Id, d.Author.DisplayName, User.AvatarUrlOf(d.Author.Id, d.Author.HasAvatar, d.Author.AvatarVersion)),
                 DeletedBy = new UserRefDto(d.DeletedById, d.DeletedBy.DisplayName, User.AvatarUrlOf(d.DeletedById, d.DeletedBy.HasAvatar, d.DeletedBy.AvatarVersion)),
             })
             .ToListAsync(ct);
-        return rows.Select(d => new DeletionDto(d.Id, d.Kind, d.Name, d.Author,
-            d.Number is { } number ? Ticket.FormatKey(d.Prefix, number) : null, d.TicketDeleted, d.DeletedBy, d.DeletedAt, d.DeletedAt + Deletion.KeepFor)).ToList();
+        return rows.Select(d => (d.ActivityId, new DeletionDto(d.Id, d.Kind, d.Name, d.Author,
+            d.Number is { } number ? Ticket.FormatKey(d.Prefix, number) : null, d.TicketDeleted, d.DeletedBy, d.DeletedAt, d.DeletedAt + Deletion.KeepFor))).ToList();
     }
 
     /// <summary>
@@ -88,7 +109,7 @@ public sealed class DeletionService(
                 restored = restored with { TicketKey = key, Column = column };
                 break;
             case DeletedKind.Comment:
-                await comments.PutBackAsync(deletion.ItemId, ct);
+                await comments.PutBackAsync(boardId, deletion.ItemId, ct);
                 break;
             case DeletedKind.Attachment:
                 await attachments.PutBackAsync(deletion.ItemId, ct);
@@ -109,6 +130,8 @@ public sealed class DeletionService(
                 throw new InvalidOperationException($"Restoring a {deletion.Kind} isn't written.");
         }
         db.Deletions.Remove(deletion);
+        if (deletion.Kind is not (DeletedKind.Ticket or DeletedKind.Comment or DeletedKind.Attachment)) // those say so in the ticket's history
+            log.Add(boardId, BoardLog.SubjectOf(deletion.Kind), BoardAction.Restored, restored.Name, restored.Name == deletion.Name ? null : deletion.Name);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
@@ -148,6 +171,10 @@ public sealed class DeletionService(
             {
                 logger.LogError(ex, "Deleting for good failed for deletion {DeletionId} on board {BoardId}", deletion.Id, deletion.BoardId);
             }
+            finally
+            {
+                db.ChangeTracker.Clear(); // what a failed one wanted to log mustn't go along with the next
+            }
         }
         foreach (var boardId in changedBoards) // an admin with the Activity tab open
             await events.BoardChangedAsync(boardId, CancellationToken.None);
@@ -163,8 +190,12 @@ public sealed class DeletionService(
         {
             await db.LockBoardAsync(boardId, ct);
             var one = db.Deletions.Where(d => d.Id == id && d.BoardId == boardId);
-            if (await one.Select(d => new { d.Kind, d.ItemId }).SingleOrDefaultAsync(ct) is not { } deletion)
+            if (await one.WithDeleted().Select(d => new { d.Kind, d.ItemId, d.Name, Ticket = (int?)d.Ticket!.Number, d.DeletedById, By = d.DeletedBy.DisplayName })
+                    .SingleOrDefaultAsync(ct) is not { } deletion)
                 return null;
+            // Not what a ticket, comment or file was called: deleting for good is also for what nobody may see anymore.
+            log.Add(boardId, BoardLog.SubjectOf(deletion.Kind), BoardAction.DeletedForGood, deletion.Ticket is null ? deletion.Name : "",
+                deletion.DeletedById == currentUser.UserId ? null : deletion.By, ticketNumber: deletion.Ticket);
             var itemId = deletion.ItemId;
             switch (kind = deletion.Kind)
             {
@@ -194,6 +225,7 @@ public sealed class DeletionService(
                     throw new InvalidOperationException($"Deleting a {kind} for good isn't written.");
             }
             await one.ExecuteDeleteAsync(ct); // a ticket's went with it
+            await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
         foreach (var file in files)

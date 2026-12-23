@@ -19,7 +19,7 @@ public sealed record UserLookupDto(Guid Id, string DisplayName, string Email);
 /// anyway) takes the last one away.
 /// </summary>
 public sealed class BoardMemberService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
-    Realtime.IBoardEvents events)
+    Activity.BoardLog log, Realtime.IBoardEvents events)
 {
     public const int LookupLimit = 20;
 
@@ -40,17 +40,20 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         await access.RequireAsync(Permission.BoardManageMembers, boardId, ct);
         EnsureDefined(role);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var member = await db.BoardMembers.SingleOrDefaultAsync(m => m.BoardId == boardId && m.UserId == userId, ct)
+        await db.LockBoardAsync(boardId, ct);
+        var member = await db.BoardMembers.Include(m => m.User).SingleOrDefaultAsync(m => m.BoardId == boardId && m.UserId == userId, ct)
                      ?? throw MemberNotFound();
         if (member.Role != role)
         {
             if (ManagerRoles.Contains(member.Role) && !ManagerRoles.Contains(role))
                 await EnsureAnotherBoardAdminAsync(boardId, userId, ct);
+            log.Changed(boardId, BoardSubject.Member, member.User.DisplayName, BoardDetail.Role, member.Role.ToString(), role.ToString());
             member.Role = role;
             await db.SaveChangesAsync(ct);
         }
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct);
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
         return await GetAsync(boardId, userId, ct);
     }
 
@@ -63,8 +66,7 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
     {
         await access.RequireAsync(Permission.BoardManageMembers, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Same lock as TicketService (a no-op update of the board row).
-        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
+        await db.LockBoardAsync(boardId, ct);
         var member = await db.BoardMembers.SingleOrDefaultAsync(m => m.BoardId == boardId && m.UserId == userId, ct)
                      ?? throw MemberNotFound();
         if (ManagerRoles.Contains(member.Role))
@@ -73,7 +75,8 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         // Not for roles that see every board (Workspace Admins): they still can, and stay assignable.
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, ct);
         if (!RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView))
-            await BoardLeaver.UnassignAsync(db, [boardId], user, currentUser.UserId!.Value, time.GetUtcNow(), ct);
+            await BoardLeaver.UnassignAsync(db, [boardId], user, currentUser.UserId!.Value, time.GetUtcNow(), logged: true, ct);
+        log.Add(boardId, BoardSubject.Member, userId == currentUser.UserId ? BoardAction.Left : BoardAction.Deleted, user.DisplayName, oldValue: member.Role.ToString());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct); // off the board's live updates at once

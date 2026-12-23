@@ -150,7 +150,7 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
             db.TicketLabels.Add(new TicketLabel { TicketId = ticket.Id, LabelId = label.LabelId });
         db.TicketActivity.Add(new TicketActivity
         {
-            Id = Guid.NewGuid(), TicketId = ticket.Id, ActorId = null, Type = TicketActivityType.CreatedByRecurrence,
+            Id = Guid.NewGuid(), TicketId = ticket.Id, BoardId = task.BoardId, ActorId = null, Type = TicketActivityType.CreatedByRecurrence,
             NewValue = task.Title, CreatedAt = now,
         });
         occurrence.TicketId = ticket.Id;

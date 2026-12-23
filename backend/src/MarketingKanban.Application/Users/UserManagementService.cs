@@ -64,7 +64,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
             if (sawEveryBoard)
             {
                 // Gone for them, as if they were taken off (#221).
-                await BoardLeaver.UnassignAsync(db, others, user, currentUser.UserId!.Value, time.GetUtcNow(), ct);
+                await BoardLeaver.UnassignAsync(db, others, user, currentUser.UserId!.Value, time.GetUtcNow(), logged: false, ct);
                 await db.SaveChangesAsync(ct);
             }
         }

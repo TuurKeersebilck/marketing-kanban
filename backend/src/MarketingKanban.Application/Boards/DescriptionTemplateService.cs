@@ -13,8 +13,8 @@ public sealed record DescriptionTemplateDto(Guid Id, string Name, string Body);
 /// Board settings → Description templates (business-rules#Description templates). Board Admins make them; everyone on the
 /// board reads them, to start a description from. Filling one in happens in the editor: the ticket only ever gets a text.
 /// </summary>
-public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, IDescriptionSanitizer sanitizer, TimeProvider time,
-    Realtime.IBoardEvents events)
+public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService access, IDescriptionSanitizer sanitizer, TimeProvider time,
+    Activity.BoardLog log, Realtime.IBoardEvents events)
 {
     /// <summary>By name.</summary>
     public async Task<IReadOnlyList<DescriptionTemplateDto>> ListAsync(Guid boardId, CancellationToken ct)
@@ -29,7 +29,7 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         var (validName, validBody) = Valid(name, body);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockBoardAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         await EnsureFreeAsync(boardId, validName, null, ct);
         await EnsureRoomAsync(boardId, ct);
         var template = new DescriptionTemplate
@@ -38,8 +38,10 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
             CreatedAt = time.GetUtcNow(),
         };
         db.DescriptionTemplates.Add(template);
+        log.Add(boardId, BoardSubject.Template, BoardAction.Added, validName);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
         return new DescriptionTemplateDto(template.Id, template.Name, template.Body);
     }
 
@@ -48,12 +50,16 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         var (validName, validBody) = Valid(name, body);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockBoardAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var template = await db.DescriptionTemplates.SingleOrDefaultAsync(t => t.Id == templateId && t.BoardId == boardId, ct) ?? throw NotFound();
         await EnsureFreeAsync(boardId, validName, templateId, ct);
+        log.Renamed(boardId, BoardSubject.Template, template.Name, validName);
+        if (template.Body != validBody)
+            log.Add(boardId, BoardSubject.Template, BoardAction.Changed, validName, detail: BoardDetail.Text);
         (template.Name, template.NormalizedName, template.Body) = (validName, DescriptionTemplate.Normalize(validName), validBody);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, CancellationToken.None);
         return new DescriptionTemplateDto(template.Id, template.Name, template.Body);
     }
 
@@ -63,15 +69,15 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         // The board lock: an update of it at the same moment saves first, or finds it gone.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockBoardAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var one = db.DescriptionTemplates.Where(t => t.Id == templateId && t.BoardId == boardId);
         var name = await one.Select(t => t.Name).SingleOrDefaultAsync(ct) ?? throw NotFound();
         var now = time.GetUtcNow();
         await one.MarkDeletedAsync(now, ct);
-        db.Deletions.Record(DeletedKind.Template, boardId, templateId, name, currentUser.UserId!.Value, now);
+        log.Deleted(DeletedKind.Template, boardId, templateId, name, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
+        await events.BoardChangedAsync(boardId, CancellationToken.None);
     }
 
     /// <summary>
@@ -118,8 +124,4 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
     }
 
     private static NotFoundException NotFound() => new("TEMPLATE_NOT_FOUND", "This description template doesn't exist anymore.");
-
-    /// <summary>Same lock as LabelService: a no-op update of the board row.</summary>
-    private Task LockBoardAsync(Guid boardId, CancellationToken ct) =>
-        db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
 }

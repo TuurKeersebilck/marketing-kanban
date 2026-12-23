@@ -1,4 +1,5 @@
-import { infiniteQueryOptions } from "@tanstack/vue-query";
+import { infiniteQueryOptions, keepPreviousData } from "@tanstack/vue-query";
+import { activityParams, type ActivityFilters } from "./activity";
 import { api } from "./api";
 import type { UserRef } from "./tickets";
 
@@ -36,8 +37,8 @@ export const DELETIONS_PAGE = 50;
 /** For Board Admins only. */
 export const deletionService = {
   /** Newest first; `after` is the last row shown. */
-  async list(boardId: string, after?: Deletion): Promise<Deletion[]> {
-    const params = after && { before: after.deletedAt, beforeId: after.id };
+  async list(boardId: string, filters: ActivityFilters, after?: Deletion): Promise<Deletion[]> {
+    const params = { ...activityParams(filters), ...(after && { before: after.deletedAt, beforeId: after.id }) };
     return (await api.get<Deletion[]>(`/boards/${boardId}/deletions`, { params })).data;
   },
   /** `name` only when its own is in use by now (409 LABEL_NAME_TAKEN, FIELD_NAME_TAKEN or TEMPLATE_NAME_TAKEN). */
@@ -51,10 +52,11 @@ export const deletionService = {
 };
 
 export const deletionsKey = (boardId: string) => ["deletions", boardId] as const;
-export const deletionsQuery = (boardId: string) =>
+export const deletionsQuery = (boardId: string, filters: ActivityFilters) =>
   infiniteQueryOptions({
-    queryKey: deletionsKey(boardId),
-    queryFn: ({ pageParam }) => deletionService.list(boardId, pageParam),
+    queryKey: [...deletionsKey(boardId), filters] as const,
+    queryFn: ({ pageParam }) => deletionService.list(boardId, filters, pageParam),
     initialPageParam: undefined as Deletion | undefined,
     getNextPageParam: (last) => (last.length === DELETIONS_PAGE ? last[last.length - 1] : undefined),
+    placeholderData: keepPreviousData,
   });

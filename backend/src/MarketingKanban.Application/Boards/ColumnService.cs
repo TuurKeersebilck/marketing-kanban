@@ -14,7 +14,8 @@ namespace MarketingKanban.Application.Boards;
 /// starts by locking the board row, so the "at least one Done" check and the neighbours a new
 /// position is computed from can't change underneath it.
 /// </summary>
-public sealed class ColumnService(IAppDbContext db, IAccessService access, BoardService boards, TimeProvider time, Realtime.IBoardEvents events)
+public sealed class ColumnService(IAppDbContext db, IAccessService access, BoardService boards, TimeProvider time, Activity.BoardLog log,
+    Realtime.IBoardEvents events)
 {
     /// <summary>A moved column's key longer than this triggers fresh keys for the whole board.</summary>
     public const int RebalanceLength = 50;
@@ -26,7 +27,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         EnsureSettable(category);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockColumnsAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var last = await db.Columns.Where(c => c.BoardId == boardId)
             .OrderByDescending(c => c.Position).Select(c => c.Position).FirstOrDefaultAsync(ct);
         db.Columns.Add(new Column
@@ -34,6 +35,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
             Id = Guid.NewGuid(), BoardId = boardId, Name = name, Category = category,
             Position = FractionalIndex.Between(last, null),
         });
+        log.Add(boardId, BoardSubject.Column, BoardAction.Added, name, newValue: category.ToString());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.BoardChangedAsync(boardId, ct);
@@ -47,8 +49,10 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         name = ValidName(name);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockColumnsAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var column = await FindAsync(boardId, columnId, ct);
+        log.Renamed(boardId, BoardSubject.Column, column.Name, name);
+        log.Changed(boardId, BoardSubject.Column, name, BoardDetail.Category, column.Category.ToString(), category.ToString());
         if (category != column.Category)
         {
             if (column.Category == ColumnCategory.Backlog)
@@ -78,19 +82,24 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
                 new Dictionary<string, string[]> { ["afterId"] = ["Choose another column."] });
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockColumnsAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var column = await FindAsync(boardId, columnId, ct);
         if (column.Category == ColumnCategory.Backlog)
             throw BacklogFixed();
 
         // The others in order; the moved column leaves its old spot.
         var others = await db.Columns.Where(c => c.BoardId == boardId && c.Id != columnId)
-            .OrderBy(c => c.Position).Select(c => new { c.Id, c.Position, c.Category }).ToListAsync(ct);
+            .OrderBy(c => c.Position).Select(c => new { c.Id, c.Name, c.Position, c.Category }).ToListAsync(ct);
         var anchor = afterId is null
             ? others.FindIndex(c => c.Category == ColumnCategory.Backlog)
             : others.FindIndex(c => c.Id == afterId);
         if (anchor < 0)
             throw new NotFoundException("COLUMN_NOT_FOUND", "Column not found.");
+
+        // The Backlog column always comes first, so there is one before it.
+        var old = others.FindLastIndex(c => string.CompareOrdinal(c.Position, column.Position) < 0);
+        if (old != anchor)
+            log.Add(boardId, BoardSubject.Column, BoardAction.Moved, column.Name, old < 0 ? null : others[old].Name, others[anchor].Name);
 
         var before = others[anchor].Position;
         var after = anchor + 1 < others.Count ? others[anchor + 1].Position : null;
@@ -116,7 +125,7 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockColumnsAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var column = await FindAsync(boardId, columnId, ct);
         if (column.Category == ColumnCategory.Backlog)
             throw BacklogFixed();
@@ -132,19 +141,12 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
         await db.Tickets.OnlyDeleted().Where(t => t.ColumnId == columnId).ExecuteUpdateAsync(s => s.SetProperty(t => t.ColumnId, backlogId), ct);
         await db.RecurringTasks.OnlyDeleted().Where(r => r.ColumnId == columnId).ExecuteUpdateAsync(s => s.SetProperty(r => r.ColumnId, backlogId), ct);
         db.Columns.Remove(column);
+        log.Add(boardId, BoardSubject.Column, BoardAction.Deleted, column.Name);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.BoardChangedAsync(boardId, ct);
         return await boards.ReadAsync(boardId, ct);
     }
-
-    /// <summary>
-    /// A no-op update of the board row, held until the transaction ends. One row, so two requests
-    /// can't lock in different orders and deadlock (locking every column row could).
-    /// </summary>
-    private Task LockColumnsAsync(Guid boardId, CancellationToken ct) =>
-        db.Boards.Where(b => b.Id == boardId)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
 
     /// <summary>
     /// A column becoming Done completes its tickets (now); one that stops being Done un-completes them.

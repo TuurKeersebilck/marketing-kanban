@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useInfiniteQuery } from "@tanstack/vue-query";
-import { FileText, LayoutTemplate, Loader2, MessageSquare, Paperclip, Repeat, SlidersHorizontal, Tag, Trash2, Undo2 } from "@lucide/vue";
+import { useRoute, useRouter } from "vue-router";
+import { useInfiniteQuery, useQuery } from "@tanstack/vue-query";
+import { useDebounceFn } from "@vueuse/core";
+import { History, Loader2, SearchX, Trash2 } from "@lucide/vue";
+import ActivityFilterBar from "@/components/boards/ActivityFilterBar.vue";
+import ActivityLines from "@/components/boards/ActivityLines.vue";
+import DeletionRows from "@/components/boards/DeletionRows.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import {
@@ -21,28 +26,71 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
 import { useLiveBoard } from "@/composables/useLiveBoard";
+import { NO_ACTIVITY_FILTERS, activityViewToQuery, parseActivityView, type ActivityView } from "@/lib/activityFilters";
 import { toApiError } from "@/lib/apiError";
-import { DELETED_KINDS, deletionName, deletionTimeLeft, describeDeletion, describeRestored, isNameTaken, lostForGood } from "@/lib/deletions";
+import { DELETED_KINDS, deletionName, describeRestored, isNameTaken, lostForGood } from "@/lib/deletions";
 import { queryClient } from "@/lib/queryClient";
-import { fullDateTime, relativeTime } from "@/lib/relativeTime";
-import { deletionService, deletionsKey, deletionsQuery, type DeletedKind, type Deletion } from "@/services/deletions";
+import { activityKey, activityPeopleQuery, activityQuery, type ActivityFilters } from "@/services/activity";
+import { deletionService, deletionsKey, deletionsQuery, type Deletion } from "@/services/deletions";
 
-/** The board's Activity tab (#231): what was deleted in the last 30 days, to restore it or to delete it for good. */
-const props = defineProps<{ boardId: string }>();
+/**
+ * The board's Activity tab, for Board Admins: everything that happened on it (#232), and with Only deletions what was
+ * deleted in the last 30 days, to restore it or to delete it for good (#231).
+ */
+const props = defineProps<{ boardId: string; prefix: string }>();
 const emit = defineEmits<{ restored: [] }>();
 const toast = useAppToast();
+const route = useRoute();
+const router = useRouter();
 
-const ICONS: Record<DeletedKind, typeof Tag> = {
-  Ticket: FileText, Comment: MessageSquare, Attachment: Paperclip, Label: Tag, Field: SlidersHorizontal, RecurringTicket: Repeat, Template: LayoutTemplate,
+/** A choice not yet in the address (`router.replace` is asynchronous): a second one builds on it. */
+const requested = ref<ActivityView | null>(null);
+const view = computed(() => requested.value ?? parseActivityView(route.query, props.prefix));
+function setView(next: ActivityView) {
+  requested.value = next;
+  void router.replace({ query: activityViewToQuery(next, route.query) }).finally(() => {
+    if (requested.value === next) requested.value = null;
+  });
+}
+const filters = computed<ActivityFilters>(() => ({ person: view.value.person, ticket: view.value.ticket, kind: view.value.kind }));
+const filtered = computed(() => Object.values(filters.value).some(Boolean));
+
+const lines = useInfiniteQuery(computed(() => ({ ...activityQuery(props.boardId, filters.value), enabled: !view.value.deleted })), queryClient);
+const deletions = useInfiniteQuery(computed(() => ({ ...deletionsQuery(props.boardId, filters.value), enabled: view.value.deleted })), queryClient);
+const people = useQuery(computed(() => activityPeopleQuery(props.boardId)), queryClient);
+const shownLines = computed(() => lines.data.value?.pages.flat());
+const shownDeletions = computed(() => deletions.data.value?.pages.flat());
+
+/** The list that is shown. */
+const list = computed(() => {
+  const [query, rows] = view.value.deleted ? [deletions, shownDeletions] : [lines, shownLines];
+  return {
+    count: rows.value?.length,
+    failed: query.error.value ? toApiError(query.error.value).message : null,
+    /** Still the lines of the filter before this one. */
+    stale: query.isPlaceholderData.value,
+    more: query.hasNextPage.value,
+    fetching: query.isFetching.value,
+    fetchingMore: query.isFetchingNextPage.value,
+  };
+});
+const retry = () => (view.value.deleted ? deletions.refetch() : lines.refetch());
+const showOlder = () => (view.value.deleted ? deletions.fetchNextPage() : lines.fetchNextPage());
+const empty = computed(() => {
+  if (filtered.value) return { icon: SearchX, title: "Nothing found", description: "Nothing on this board matches these filters." };
+  return view.value.deleted
+    ? { icon: Trash2, title: "Nothing deleted", description: "What someone deletes on this board stays here for 30 days, so a Board Admin can restore it." }
+    : { icon: History, title: "Nothing happened yet", description: "Every change on this board shows here: who did what, and when." };
+});
+
+const refresh = () => {
+  void queryClient.invalidateQueries({ queryKey: activityKey(props.boardId) });
+  void queryClient.invalidateQueries({ queryKey: deletionsKey(props.boardId) });
 };
-
-const query = useInfiniteQuery(deletionsQuery(props.boardId), queryClient);
-const rows = computed(() => query.data.value?.pages.flat());
-const failed = computed(() => (query.error.value ? toApiError(query.error.value).message : null));
-const refresh = () => queryClient.invalidateQueries({ queryKey: deletionsKey(props.boardId) });
-// Someone else deletes or restores something while this is open.
+// Someone else works on the board while this is open. A few changes at once are read once.
+const refreshSoon = useDebounceFn(refresh, 500, { maxWait: 3000 });
 useLiveBoard(computed(() => props.boardId), {
-  ticketChanged: refresh, ticketDeleted: refresh, boardChanged: refresh, reconnected: refresh, accessLost: () => {},
+  ticketChanged: refreshSoon, ticketDeleted: refreshSoon, boardChanged: refreshSoon, reconnected: refreshSoon, accessLost: () => {},
 });
 
 /** Ids with a restore or removal running. */
@@ -56,7 +104,7 @@ async function run(row: Deletion, action: () => Promise<void>, onError: (error: 
     onError(toApiError(err));
   } finally {
     busy.value.delete(row.id);
-    void refresh(); // also when someone else was first
+    refresh(); // also when someone else was first
   }
 }
 
@@ -106,92 +154,33 @@ const remove = (row: Deletion) =>
 
 <template>
   <!-- The list keeps to the page width; an empty state is centred in the whole tab (#180). -->
-  <div :class="['flex min-h-full flex-col gap-3', rows?.length !== 0 && 'max-w-5xl']" data-testid="activity">
-    <ErrorState v-if="failed && !rows" :message="failed" @retry="query.refetch()" />
-    <div v-else-if="!rows" class="list-card" aria-busy="true">
-      <div v-for="i in 3" :key="i" class="flex flex-col gap-2 px-4 py-3.5">
+  <div class="flex min-h-full flex-col gap-4" data-testid="activity">
+    <ActivityFilterBar :view="view" :people="people.data.value ?? []" :prefix="prefix" @change="setView" />
+    <ErrorState v-if="list.failed && list.count === undefined" :message="list.failed" @retry="retry()" />
+    <!-- Also while another filter loads after an empty one: "nothing" would be about the one before it. -->
+    <div v-else-if="list.count === undefined || (!list.count && list.stale)" class="list-card max-w-5xl" aria-busy="true">
+      <div v-for="i in 5" :key="i" class="flex flex-col gap-2 px-4 py-3.5">
         <Skeleton class="h-4 w-2/3" />
         <Skeleton class="h-3 w-48" />
       </div>
     </div>
-    <EmptyState
-      v-else-if="!rows.length"
-      :icon="Trash2"
-      title="Nothing deleted"
-      description="What someone deletes on this board stays here for 30 days, so a Board Admin can restore it."
-    />
-    <template v-else>
-      <div class="flex flex-col gap-1">
-        <h3 class="font-display text-[1.0625rem] font-semibold tracking-tight">Deleted</h3>
-        <p class="text-sm text-pretty text-muted-foreground">Restore puts something back as it was. After 30 days it is deleted for good. Only Board Admins see this.</p>
-      </div>
-      <p v-if="failed" role="alert" class="text-sm text-destructive">
-        {{ failed }} <button class="underline" @click="query.refetch()">Try again</button>
+    <EmptyState v-else-if="!list.count" v-bind="empty">
+      <Button v-if="filtered" variant="outline" data-testid="activity-clear-empty" @click="setView({ ...NO_ACTIVITY_FILTERS, deleted: view.deleted })">Clear filters</Button>
+    </EmptyState>
+    <div v-else :class="['flex max-w-5xl flex-col gap-4 transition-opacity', list.stale && 'opacity-60']" :aria-busy="list.stale">
+      <p v-if="list.failed" role="alert" class="text-sm text-destructive">
+        {{ list.failed }} <button class="underline" @click="retry()">Try again</button>
       </p>
-      <ul class="list-card">
-        <li
-          v-for="row in rows"
-          :key="row.id"
-          class="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:gap-4"
-          :data-testid="`deletion-${row.kind}`"
-        >
-          <div class="flex min-w-0 flex-1 items-start gap-3">
-            <component :is="ICONS[row.kind] ?? Trash2" class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <div class="min-w-0 flex-1">
-              <p class="line-clamp-2 font-medium wrap-anywhere">
-                <span v-if="row.kind === 'Ticket'" class="mr-2 font-mono text-[11px] font-normal tracking-tight text-muted-foreground">{{ row.ticketKey }}</span>{{ row.name || "(no text)" }}
-              </p>
-              <p class="mt-0.5 text-xs text-muted-foreground">
-                {{ describeDeletion(row) }} · deleted by {{ row.deletedBy.displayName }}
-                <time :datetime="row.deletedAt" :title="fullDateTime(row.deletedAt)">{{ relativeTime(row.deletedAt) }}</time>
-              </p>
-              <p v-if="row.ticketDeleted" class="mt-0.5 text-xs text-muted-foreground" data-testid="deletion-ticket-first">
-                {{ row.ticketKey }} is deleted too. Restore that first.
-              </p>
-            </div>
-          </div>
-          <div class="flex items-center gap-1 max-sm:pl-7">
-            <span class="w-24 text-xs whitespace-nowrap text-muted-foreground tabular-nums max-sm:mr-auto sm:text-right" :title="`Deleted for good on ${fullDateTime(row.goneAt)}`">
-              {{ deletionTimeLeft(row.goneAt) }}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              :disabled="busy.has(row.id) || row.ticketDeleted"
-              :aria-label="`Restore ${deletionName(row)}`"
-              data-testid="deletion-restore"
-              @click="restore(row)"
-            >
-              <Loader2 v-if="busy.has(row.id)" class="size-4 animate-spin" />
-              <Undo2 v-else class="size-4" />
-              Restore
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              :disabled="busy.has(row.id)"
-              :aria-label="`Delete ${deletionName(row)} for good`"
-              data-testid="deletion-remove"
-              @click="askRemove(row)"
-            >
-              <Trash2 class="size-4" />
-            </Button>
-          </div>
-        </li>
-      </ul>
-      <Button
-        v-if="query.hasNextPage.value"
-        variant="outline"
-        class="self-center"
-        :disabled="query.isFetching.value"
-        data-testid="deletions-more"
-        @click="query.fetchNextPage()"
-      >
-        <Loader2 v-if="query.isFetchingNextPage.value" class="size-4 animate-spin" />
+      <template v-if="view.deleted">
+        <p class="text-sm text-pretty text-muted-foreground">Restore puts something back as it was. After 30 days it is deleted for good.</p>
+        <DeletionRows :rows="shownDeletions ?? []" :busy="busy" @restore="(row) => restore(row)" @remove="askRemove" />
+      </template>
+      <ActivityLines v-else :lines="shownLines ?? []" :prefix="prefix" :busy="busy" @restore="(row) => restore(row)" />
+      <Button v-if="list.more" variant="outline" class="self-center" :disabled="list.fetching" data-testid="activity-more" @click="showOlder()">
+        <Loader2 v-if="list.fetchingMore" class="size-4 animate-spin" />
         Show older
       </Button>
-    </template>
+    </div>
 
     <Dialog v-model:open="renameOpen">
       <DialogContent class="sm:max-w-md" data-testid="restore-name-dialog">

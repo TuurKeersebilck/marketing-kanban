@@ -7,13 +7,13 @@
   <p>Archive from the side panel, or without opening the ticket: the <strong>⋯</strong> button on a card or backlog row (it appears when you point at it; right-click works too) has <strong>Archive</strong>.</p>
 
   <h3>Restoring something that was deleted</h3>
-  <p>Deleted something by mistake? Ask a Board Admin. What anyone deletes on a board stays for <strong>30 days</strong> in the board's <strong>Activity</strong> tab, which only Board Admins and Workspace Admins see: what it was, who deleted it and when, and how long it still stays.</p>
+  <p>Deleted something by mistake? Ask a Board Admin. What anyone deletes on a board stays for <strong>30 days</strong> in the board's <strong>Activity</strong> tab, which only Board Admins and Workspace Admins see. <strong>Only deletions</strong> there shows what it was, who deleted it and when, and how long it still stays.</p>
   <ul>
     <li>This goes for tickets, comments, files, labels, the board's own fields, recurring tickets and description templates.</li>
     <li><strong>Restore</strong> puts it back as it was. A ticket has its comments, files and people again, and goes to the bottom of its column, or to the backlog if that column is gone. A label or field is back on the tickets that had it. Nobody gets old notifications again.</li>
     <li>A comment or file of a ticket that is deleted too waits: restore the ticket first.</li>
     <li>Is the name of a label, field or template in use again? Then the app asks for another one.</li>
-    <li>The bin next to it <strong>deletes it for good</strong> right away, for something that should never have been there. After 30 days that happens by itself, files included. Then nobody can bring it back.</li>
+    <li>The bin next to it <strong>deletes it for good</strong> right away, for something that should never have been there. After 30 days that happens by itself, files included. Then nobody can bring it back. The Activity tab only keeps that it happened: for a ticket its key, not what was in it.</li>
   </ul>
 
   <h3>Archived tickets</h3>

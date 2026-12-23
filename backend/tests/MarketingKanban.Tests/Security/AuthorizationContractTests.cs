@@ -65,6 +65,8 @@ public class AuthorizationContractTests
         ["POST /api/boards/{boardId:guid}/description-templates"] = Requires(Permission.BoardManage),
         ["PUT /api/boards/{boardId:guid}/description-templates/{templateId:guid}"] = Requires(Permission.BoardManage),
         ["DELETE /api/boards/{boardId:guid}/description-templates/{templateId:guid}"] = Requires(Permission.BoardManage),
+        ["GET /api/boards/{boardId:guid}/activity"] = Requires(Permission.BoardManage),
+        ["GET /api/boards/{boardId:guid}/activity/people"] = Requires(Permission.BoardManage),
         ["GET /api/boards/{boardId:guid}/deletions"] = Requires(Permission.BoardManage),
         ["POST /api/boards/{boardId:guid}/deletions/{deletionId:guid}/restore"] = Requires(Permission.BoardManage),
         ["DELETE /api/boards/{boardId:guid}/deletions/{deletionId:guid}"] = Requires(Permission.BoardManage),

@@ -5,7 +5,7 @@ import type { Component } from "vue";
  * set (business-rules in the vault); change a page when the behaviour it describes changes.
  */
 export const HELP_TOPICS = [
-  { slug: "boards", title: "Boards and columns", summary: "Boards, ticket keys, columns and what their categories mean." },
+  { slug: "boards", title: "Boards and columns", summary: "Boards, ticket keys, columns and what their categories mean, and who changed what." },
   { slug: "tickets", title: "Tickets and the side panel", summary: "Creating tickets, the fields, due dates and saving." },
   { slug: "backlog", title: "Backlog and drag-and-drop", summary: "Planning in the backlog, moving cards, and using a phone." },
   { slug: "people", title: "Assignees, swimlanes and watchers", summary: "Who works on a ticket, grouping by person, and who gets told." },

@@ -46,6 +46,11 @@ public class Deletion
     /// <summary>Who wrote the comment: a Board Admin can delete someone else's.</summary>
     public Guid? AuthorId { get; set; }
     public Guid DeletedById { get; set; }
+    /// <summary>
+    /// The line that says so in the Activity tab, so it can offer Restore there: a <see cref="TicketActivity"/>, or a
+    /// <see cref="BoardActivity"/>. No foreign key: two tables.
+    /// </summary>
+    public Guid ActivityId { get; set; }
     public DateTimeOffset DeletedAt { get; set; }
 
     public Board Board { get; set; } = null!;

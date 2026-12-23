@@ -30,6 +30,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Column> Columns => Set<Column>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
     public DbSet<TicketActivity> TicketActivity => Set<TicketActivity>();
+    public DbSet<BoardActivity> BoardActivity => Set<BoardActivity>();
     public DbSet<TicketAssignee> TicketAssignees => Set<TicketAssignee>();
     public DbSet<Label> Labels => Set<Label>();
     public DbSet<TicketLabel> TicketLabels => Set<TicketLabel>();

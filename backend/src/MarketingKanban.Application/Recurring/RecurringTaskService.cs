@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Tickets;
@@ -26,7 +28,7 @@ public sealed record RecurringTaskDto(
 /// <summary>Recurring ticket templates (business-rules#Recurring tickets). Creating the tickets is the generator's job (#31).</summary>
 public sealed class RecurringTaskService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
-    IDescriptionSanitizer sanitizer, WorkspaceClock clock, Realtime.IBoardEvents events)
+    IDescriptionSanitizer sanitizer, WorkspaceClock clock, Activity.BoardLog log, Realtime.IBoardEvents events)
 {
     public async Task<IReadOnlyList<RecurringTaskDto>> ListAsync(Guid boardId, CancellationToken ct)
     {
@@ -43,7 +45,9 @@ public sealed class RecurringTaskService(
         var task = new RecurringTask { Id = Guid.NewGuid(), BoardId = boardId, CreatedById = currentUser.UserId!.Value, CreatedAt = now };
         await ApplyAsync(task, input, isNew: true, ct);
         db.RecurringTasks.Add(task);
+        log.Add(boardId, BoardSubject.RecurringTicket, BoardAction.Added, task.Title);
         await db.SaveChangesAsync(ct);
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // someone else with the Recurring or Activity tab open
         return await ReadAsync(boardId, task.Id, ct);
     }
 
@@ -51,18 +55,24 @@ public sealed class RecurringTaskService(
     public async Task<RecurringTaskDto> UpdateAsync(Guid boardId, Guid id, RecurringTaskInput input, CancellationToken ct)
     {
         await access.RequireAsync(Permission.RecurringManage, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct);
         var task = await db.RecurringTasks.Include(r => r.Assignees).Include(r => r.Labels)
             .SingleOrDefaultAsync(r => r.Id == id && r.BoardId == boardId, ct) ?? throw NotFound();
+        var before = Snapshot.Of(task);
         await ApplyAsync(task, input, isNew: false, ct);
+        await LogChangesAsync(task, before, ct);
         try
         {
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
         catch (DbUpdateException)
         {
             // Saved by someone else at the same moment (the same assignee or label added twice, or deleted).
             throw new ConflictException("RECURRING_TASK_CHANGED", "Someone else changed this recurring ticket. Open it again.");
         }
+        await events.BoardChangedAsync(boardId, CancellationToken.None);
         return await ReadAsync(boardId, id, ct);
     }
 
@@ -70,6 +80,8 @@ public sealed class RecurringTaskService(
     public async Task<RecurringTaskDto> SetPausedAsync(Guid boardId, Guid id, bool paused, CancellationToken ct)
     {
         await access.RequireAsync(Permission.RecurringManage, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct);
         var task = await db.RecurringTasks.SingleOrDefaultAsync(r => r.Id == id && r.BoardId == boardId, ct) ?? throw NotFound();
         if (task.IsPaused != paused)
         {
@@ -77,7 +89,10 @@ public sealed class RecurringTaskService(
             if (!paused)
                 await ContinueAsync(task, ct);
             task.UpdatedAt = time.GetUtcNow();
+            log.Add(boardId, BoardSubject.RecurringTicket, paused ? BoardAction.Paused : BoardAction.Resumed, task.Title);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            await events.BoardChangedAsync(boardId, CancellationToken.None);
         }
         return await ReadAsync(boardId, id, ct);
     }
@@ -92,10 +107,10 @@ public sealed class RecurringTaskService(
         var title = await one.Select(r => r.Title).SingleOrDefaultAsync(ct) ?? throw NotFound();
         var now = time.GetUtcNow();
         await one.MarkDeletedAsync(now, ct);
-        db.Deletions.Record(DeletedKind.RecurringTicket, boardId, id, title, currentUser.UserId!.Value, now);
+        log.Deleted(DeletedKind.RecurringTicket, boardId, id, title, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
+        await events.BoardChangedAsync(boardId, CancellationToken.None);
     }
 
     /// <summary>
@@ -174,6 +189,55 @@ public sealed class RecurringTaskService(
         foreach (var id in labelIds.Where(id => task.Labels.All(l => l.LabelId != id)))
             task.Labels.Add(new RecurringTaskLabel { RecurringTaskId = task.Id, LabelId = id });
     }
+
+    /// <summary>What it was before an edit, for the board's Activity tab.</summary>
+    private sealed record Snapshot(string Title, string? Description, Guid ColumnId, TicketPriority? Priority, RecurrenceRule Rule,
+        List<Guid> AssigneeIds, List<Guid> LabelIds)
+    {
+        public static Snapshot Of(RecurringTask t) => new(t.Title, t.Description, t.ColumnId, t.Priority, t.Rule,
+            t.Assignees.Select(a => a.UserId).ToList(), t.Labels.Select(l => l.LabelId).ToList());
+    }
+
+    private async Task LogChangesAsync(RecurringTask task, Snapshot before, CancellationToken ct)
+    {
+        var after = Snapshot.Of(task);
+        void Changed(BoardDetail detail, string? was, string? now) =>
+            log.Changed(task.BoardId, BoardSubject.RecurringTicket, task.Title, detail, was, now);
+
+        log.Renamed(task.BoardId, BoardSubject.RecurringTicket, before.Title, after.Title);
+        if (before.Description != after.Description)
+            log.Add(task.BoardId, BoardSubject.RecurringTicket, BoardAction.Changed, task.Title, detail: BoardDetail.Description);
+        if (before.ColumnId != after.ColumnId)
+        {
+            var columns = await db.Columns.Where(c => c.Id == before.ColumnId || c.Id == after.ColumnId).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+            Changed(BoardDetail.Column, columns.GetValueOrDefault(before.ColumnId), columns.GetValueOrDefault(after.ColumnId));
+        }
+        Changed(BoardDetail.Priority, before.Priority?.ToString(), after.Priority?.ToString());
+        if (before.Rule with { StartDate = after.Rule.StartDate } != after.Rule)
+            Changed(BoardDetail.Schedule, Json(before.Rule), Json(after.Rule));
+        Changed(BoardDetail.StartDate, before.Rule.StartDate.ToString("yyyy-MM-dd"), after.Rule.StartDate.ToString("yyyy-MM-dd"));
+        if (!before.AssigneeIds.ToHashSet().SetEquals(after.AssigneeIds))
+        {
+            var ids = before.AssigneeIds.Union(after.AssigneeIds).ToList();
+            var names = await db.Users.Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
+            Changed(BoardDetail.Assignees, Names(before.AssigneeIds, names), Names(after.AssigneeIds, names));
+        }
+        if (!before.LabelIds.ToHashSet().SetEquals(after.LabelIds))
+        {
+            var ids = before.LabelIds.Union(after.LabelIds).ToList();
+            var names = await db.Labels.Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+            Changed(BoardDetail.Labels, Names(before.LabelIds, names), Names(after.LabelIds, names));
+        }
+    }
+
+    private static string? Names(List<Guid> ids, Dictionary<Guid, string> names) =>
+        ids.Count == 0 ? null : string.Join(", ", ids.Select(id => names.GetValueOrDefault(id)).Order());
+
+    private static readonly JsonSerializerOptions RuleJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    /// <summary>With the names the API gives a rule: the app describes it the way it describes the recurring ticket.</summary>
+    private static string Json(RecurrenceRule r) => JsonSerializer.Serialize(
+        new { r.Frequency, r.Interval, Weekdays = Recurrence.Days(r.Weekdays), r.MonthDay, r.StartDate, r.EndDate }, RuleJson);
 
     private IQueryable<User> Assignable(Guid boardId) => Assignees.Assignable(db, boardId);
 

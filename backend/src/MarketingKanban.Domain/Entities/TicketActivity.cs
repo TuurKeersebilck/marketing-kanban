@@ -60,6 +60,13 @@ public class TicketActivity
     public int Step { get; set; }
 
     public Guid TicketId { get; set; }
+    /// <summary>The ticket's board, so the board's Activity tab (#232) can read a page of it from an index.</summary>
+    public Guid BoardId { get; set; }
+    /// <summary>
+    /// Follows from a change to the board: its label was deleted, someone left it. The Activity tab shows that change once
+    /// (<see cref="BoardActivity"/>) instead of a line for every ticket.
+    /// </summary>
+    public bool FromBoardChange { get; set; }
     /// <summary>Who did it; null for changes made by the app itself (recurrence, auto-archive), shown as "Automation".</summary>
     public Guid? ActorId { get; set; }
     public TicketActivityType Type { get; set; }

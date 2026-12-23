@@ -14,8 +14,9 @@ internal static class BoardLeaver
     /// assigning does: an assign at the same moment either commits first (and is removed here) or sees they are gone.
     /// On deleted tickets too (#231), or they would be back on one that is restored.
     /// </summary>
+    /// <param name="logged">The caller logs it as a change to the board, so its Activity tab doesn't list every ticket.</param>
     public static async Task UnassignAsync(IAppDbContext db, IReadOnlyCollection<Guid> boardIds, User user,
-        Guid actorId, DateTimeOffset now, CancellationToken ct)
+        Guid actorId, DateTimeOffset now, bool logged, CancellationToken ct)
     {
         await db.TicketWatchers.WithDeleted().Where(w => w.UserId == user.Id && boardIds.Contains(w.Ticket.BoardId)).ExecuteDeleteAsync(ct);
 
@@ -23,14 +24,15 @@ internal static class BoardLeaver
             .Where(a => a.UserId == user.Id && db.RecurringTasks.Any(r => r.Id == a.RecurringTaskId && boardIds.Contains(r.BoardId)))
             .ExecuteDeleteAsync(ct);
 
-        var ticketIds = await db.TicketAssignees.WithDeleted().Where(a => a.UserId == user.Id && boardIds.Contains(a.Ticket.BoardId))
-            .Select(a => a.TicketId).ToListAsync(ct);
+        var tickets = await db.TicketAssignees.WithDeleted().Where(a => a.UserId == user.Id && boardIds.Contains(a.Ticket.BoardId))
+            .Select(a => new { a.TicketId, a.Ticket.BoardId }).ToListAsync(ct);
+        var ticketIds = tickets.Select(t => t.TicketId).ToList();
         await db.TicketAssignees.Where(a => a.UserId == user.Id && ticketIds.Contains(a.TicketId)).ExecuteDeleteAsync(ct);
         await db.Tickets.Where(t => ticketIds.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
-        foreach (var ticketId in ticketIds)
+        foreach (var ticket in tickets)
             db.TicketActivity.Add(new TicketActivity
             {
-                Id = Guid.NewGuid(), TicketId = ticketId, ActorId = actorId,
+                Id = Guid.NewGuid(), TicketId = ticket.TicketId, BoardId = ticket.BoardId, FromBoardChange = logged, ActorId = actorId,
                 Type = TicketActivityType.AssigneeRemoved, OldValue = user.DisplayName, CreatedAt = now,
             });
     }

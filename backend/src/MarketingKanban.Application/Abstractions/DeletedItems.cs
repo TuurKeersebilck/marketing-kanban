@@ -25,12 +25,15 @@ public static class DeletedItems
     public static Task<int> MarkDeletedAsync<T>(this IQueryable<T> query, DateTimeOffset now, CancellationToken ct) where T : class, IDeletable =>
         query.ExecuteUpdateAsync(s => s.SetProperty(x => x.DeletedAt, now), ct);
 
-    /// <summary>The row for the board's Activity tab, saved with the caller's changes.</summary>
+    /// <summary>
+    /// Makes it restorable from the board's Activity tab, saved with the caller's changes. <paramref name="activityId"/>: the
+    /// line in that tab that says it was deleted.
+    /// </summary>
     public static void Record(this DbSet<Deletion> deletions, DeletedKind kind, Guid boardId, Guid itemId, string name, Guid deletedById,
-        DateTimeOffset now, Guid? ticketId = null, Guid? authorId = null) =>
+        DateTimeOffset now, Guid activityId, Guid? ticketId = null, Guid? authorId = null) =>
         deletions.Add(new Deletion
         {
             Id = Guid.NewGuid(), BoardId = boardId, Kind = kind, ItemId = itemId, TicketId = ticketId, Name = name,
-            AuthorId = authorId, DeletedById = deletedById, DeletedAt = now,
+            AuthorId = authorId, DeletedById = deletedById, DeletedAt = now, ActivityId = activityId,
         });
 }

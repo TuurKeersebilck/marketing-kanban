@@ -13,7 +13,8 @@ public sealed record LabelDto(Guid Id, string Name, LabelColor Color);
 /// Board settings → Labels (business-rules#Labels). Every change runs under the board lock, like ticket
 /// labelling, so a name check can't race another create and a delete can't race someone adding it.
 /// </summary>
-public sealed class LabelService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, Realtime.IBoardEvents events)
+public sealed class LabelService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
+    Activity.BoardLog log, Realtime.IBoardEvents events)
 {
     /// <summary>For everyone on the board (pickers, filters), by name.</summary>
     public async Task<IReadOnlyList<LabelDto>> ListAsync(Guid boardId, CancellationToken ct)
@@ -30,7 +31,7 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         var valid = ValidName(name);
         EnsureDefined(color);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockBoardAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         await EnsureFreeAsync(boardId, valid, null, ct);
         await EnsureRoomAsync(boardId, ct);
         var label = new Label
@@ -39,6 +40,7 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
             CreatedAt = time.GetUtcNow(),
         };
         db.Labels.Add(label);
+        log.Add(boardId, BoardSubject.Label, BoardAction.Added, valid, newValue: color.ToString());
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.BoardChangedAsync(boardId, ct);
@@ -52,9 +54,11 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         var valid = ValidName(name);
         EnsureDefined(color);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockBoardAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var label = await db.Labels.SingleOrDefaultAsync(l => l.Id == labelId && l.BoardId == boardId, ct) ?? throw NotFound();
         await EnsureFreeAsync(boardId, valid, labelId, ct);
+        log.Renamed(boardId, BoardSubject.Label, label.Name, valid);
+        log.Changed(boardId, BoardSubject.Label, valid, BoardDetail.Color, label.Color.ToString(), color.ToString());
         label.Name = valid;
         label.NormalizedName = Label.Normalize(valid);
         label.Color = color;
@@ -72,12 +76,12 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockBoardAsync(boardId, ct);
+        await db.LockBoardAsync(boardId, ct);
         var name = await db.Labels.Where(l => l.Id == labelId && l.BoardId == boardId).Select(l => l.Name)
             .SingleOrDefaultAsync(ct) ?? throw NotFound();
         var now = time.GetUtcNow();
-        await LogOnTicketsAsync(labelId, TicketActivityType.LabelRemoved, name, null, now, ct);
-        db.Deletions.Record(DeletedKind.Label, boardId, labelId, name, currentUser.UserId!.Value, now);
+        await LogOnTicketsAsync(boardId, labelId, TicketActivityType.LabelRemoved, name, null, now, ct);
+        log.Deleted(DeletedKind.Label, boardId, labelId, name, now);
         await db.SaveChangesAsync(ct);
         await db.Labels.Where(l => l.Id == labelId).MarkDeletedAsync(now, ct);
         await tx.CommitAsync(ct);
@@ -96,19 +100,19 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         await EnsureFreeAsync(boardId, label.Name, labelId, ct);
         await EnsureRoomAsync(boardId, ct);
         label.DeletedAt = null;
-        await LogOnTicketsAsync(labelId, TicketActivityType.LabelAdded, null, label.Name, time.GetUtcNow(), ct);
+        await LogOnTicketsAsync(boardId, labelId, TicketActivityType.LabelAdded, null, label.Name, time.GetUtcNow(), ct);
         return label.Name;
     }
 
     /// <summary>On every ticket with this label. Deleted ones too: they can come back, and then their history is right.</summary>
-    private async Task LogOnTicketsAsync(Guid labelId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, CancellationToken ct)
+    private async Task LogOnTicketsAsync(Guid boardId, Guid labelId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, CancellationToken ct)
     {
         var ticketIds = await db.TicketLabels.WithDeleted().Where(tl => tl.LabelId == labelId).Select(tl => tl.TicketId).ToListAsync(ct);
         await db.Tickets.Where(t => ticketIds.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         foreach (var ticketId in ticketIds)
             db.TicketActivity.Add(new TicketActivity
             {
-                Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value,
+                Id = Guid.NewGuid(), TicketId = ticketId, BoardId = boardId, FromBoardChange = true, ActorId = currentUser.UserId!.Value,
                 Type = type, OldValue = oldValue, NewValue = newValue, CreatedAt = now,
             });
     }
@@ -144,8 +148,4 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
     }
 
     private static NotFoundException NotFound() => new("LABEL_NOT_FOUND", "Label not found.");
-
-    /// <summary>Same lock as TicketService and ColumnService: a no-op update of the board row.</summary>
-    private Task LockBoardAsync(Guid boardId, CancellationToken ct) =>
-        db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
 }
