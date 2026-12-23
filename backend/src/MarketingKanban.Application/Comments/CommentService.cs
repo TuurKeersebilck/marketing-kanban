@@ -32,7 +32,7 @@ public sealed record CommentDto(
 /// </summary>
 public sealed class CommentService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    TicketNotifier notifier, TicketService tickets)
+    TicketNotifier notifier, TicketService tickets, Realtime.InboxSignals signals)
 {
     /// <summary>The ticket's comments, newest first. Archived tickets too: they keep their comments.</summary>
     public async Task<IReadOnlyList<CommentDto>> ListAsync(Guid boardId, Guid ticketId, CancellationToken ct)
@@ -65,8 +65,8 @@ public sealed class CommentService(
         Log(ticketId, TicketActivityType.CommentAdded, null, now);
         // Someone mentioned gets "mentioned you" instead of "commented", watching or not (#94).
         var mentioned = await NotifyMentionsAsync(comment, ct);
-        await notifier.QueueAsync(ticketId, NotificationEvent.Commented, $"commented: “{TicketNotifier.Excerpt(body)}”", ct,
-            already: mentioned);
+        await notifier.QueueAsync(ticketId, NotificationEvent.Commented, TicketNotifier.CommentText(NotificationEvent.Commented, body), ct,
+            already: mentioned, commentId: comment.Id);
         await SaveOrTicketNotFoundAsync(ticketId, ct);
         await tickets.CardChangedAsync(boardId, ticketId, CancellationToken.None); // the comment count
         return await ReadAsync(comment.Id, ct);
@@ -89,14 +89,21 @@ public sealed class CommentService(
             comment.Body = body;
             comment.EditedAt = time.GetUtcNow();
             await NotifyMentionsAsync(comment, ct); // only people this comment never notified
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             try
             {
                 await db.SaveChangesAsync(ct);
             }
-            catch (DbUpdateConcurrencyException)
+            catch (DbUpdateException ex)
             {
-                throw NotFound(); // deleted meanwhile
+                await tx.RollbackAsync(CancellationToken.None);
+                // Deleted meanwhile: the comment itself, or what a new mention refers to.
+                if (ex is DbUpdateConcurrencyException || !await db.Comments.AsNoTracking().AnyAsync(c => c.Id == commentId, CancellationToken.None))
+                    throw NotFound();
+                throw;
             }
+            await notifier.UpdateCommentAsync(commentId, body, ct);
+            await tx.CommitAsync(ct);
         }
         return await ReadAsync(commentId, ct);
     }
@@ -114,12 +121,15 @@ public sealed class CommentService(
             throw Archived();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var bells = await notifier.InBellOfAsync(commentId, ct);
+        // Its notifications go with it (FK cascade): not in the bell anymore, and not in mail that still has to go out.
         // Of two deletes at once the second finds nothing: 404, and no second activity row.
         if (await db.Comments.Where(c => c.Id == commentId).ExecuteDeleteAsync(ct) == 0)
             throw NotFound();
         Log(comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, time.GetUtcNow());
         await SaveOrTicketNotFoundAsync(comment.TicketId, ct);
         await tx.CommitAsync(ct);
+        signals.Add(bells);
         await tickets.CardChangedAsync(boardId, comment.TicketId, CancellationToken.None); // the comment count
     }
 
@@ -152,7 +162,7 @@ public sealed class CommentService(
         if (fresh.Count == 0)
             return TicketNotifier.Delivered.None;
         var queued = await notifier.QueueToAsync(comment.TicketId, NotificationEvent.Mentioned,
-            $"mentioned you: “{TicketNotifier.Excerpt(comment.Body)}”", fresh, ct);
+            TicketNotifier.CommentText(NotificationEvent.Mentioned, comment.Body), fresh, ct, comment.Id);
         // Everyone mentioned counts as notified, also those who switched it off: turning it on later
         // doesn't send old mentions. A new list, so EF sees the change.
         comment.NotifiedMentions = [.. comment.NotifiedMentions, .. fresh];

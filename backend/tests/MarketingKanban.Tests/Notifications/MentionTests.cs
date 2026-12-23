@@ -222,4 +222,80 @@ public class MentionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         Assert.Empty(MailsTo(_carol));
     }
+
+    private List<InboxItem> Bell(User user) =>
+        NewContext().InboxItems.AsNoTracking().Where(i => i.RecipientId == user.Id && i.CommentId != null).ToList();
+
+    [Fact]
+    public async Task A_deleted_comment_leaves_the_bell_and_the_mail_that_still_has_to_go_out()
+    {
+        await SetUpAsync();
+        await Comment("<p>Keep this one</p>");
+        var wrong = (await Json(await Comment($"<p>{Mention(_carol)} wrong ticket, confidential</p>"))).GetProperty("id").GetGuid();
+        Assert.Single(Bell(_carol));
+        Assert.Equal(2, Bell(_watcher).Count);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_author).DeleteAsync($"/api/boards/{_board.Id}/comments/{wrong}")).StatusCode);
+
+        Assert.Empty(Bell(_carol));
+        Assert.Contains("Keep this one", Assert.Single(Bell(_watcher)).Text);
+        Assert.Equal(1, await Digest());
+        Assert.Empty(MailsTo(_carol));
+        var mail = Assert.Single(MailsTo(_watcher));
+        Assert.Contains("Keep this one", mail.TextBody);
+        Assert.DoesNotContain("confidential", mail.TextBody);
+    }
+
+    [Fact]
+    public async Task An_edited_comment_is_mailed_and_shown_with_its_new_text()
+    {
+        await SetUpAsync();
+        var id = (await Json(await Comment($"<p>{Mention(_carol)} the budget is 5000</p>"))).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await Edit(id, $"<p>{Mention(_carol)} {Mention(_admin)} see the brief</p>")).StatusCode);
+
+        foreach (var user in new[] { _carol, _admin })
+            Assert.Equal($"mentioned you: “@{_carol.DisplayName} @{_admin.DisplayName} see the brief”", Assert.Single(Bell(user)).Text);
+        Assert.StartsWith("commented: “", Assert.Single(Bell(_watcher)).Text);
+        Assert.Equal(3, await Digest());
+        foreach (var user in new[] { _carol, _watcher, _admin })
+        {
+            var mail = Assert.Single(MailsTo(user));
+            Assert.Contains("see the brief", mail.TextBody);
+            Assert.DoesNotContain("5000", mail.TextBody);
+        }
+    }
+
+    [Fact]
+    public async Task Deleting_a_comment_leaves_other_notifications_and_older_ones_alone()
+    {
+        await SetUpAsync();
+        var id = (await Json(await Comment("<p>First</p>"))).GetProperty("id").GetGuid();
+        await using (var db = NewContext())
+        {
+            // From before #216: not linked to a comment.
+            db.InboxItems.Add(new InboxItem { Id = Guid.NewGuid(), RecipientId = _watcher.Id, TicketId = _ticket, ActorId = _author.Id, Event = NotificationEvent.Commented, Text = "commented: “old”", CreatedAt = _time.GetUtcNow() });
+            await db.SaveChangesAsync();
+        }
+        await As(_author).DeleteAsync($"/api/boards/{_board.Id}/comments/{id}");
+        Assert.Equal("commented: “old”", Assert.Single(NewContext().InboxItems.Where(i => i.RecipientId == _watcher.Id && i.Event == NotificationEvent.Commented)).Text);
+    }
+
+    [Fact]
+    public async Task A_comment_deleted_while_it_is_edited_gives_404_and_notifies_nobody()
+    {
+        await SetUpAsync();
+        var id = (await Json(await Comment("<p>First</p>"))).GetProperty("id").GetGuid();
+        for (var i = 0; i < 5; i++)
+        {
+            var edit = Edit(id, $"<p>{Mention(_carol)} again {i}</p>");
+            var delete = As(_author).DeleteAsync($"/api/boards/{_board.Id}/comments/{id}");
+            await Task.WhenAll(edit, delete);
+            Assert.Contains((await edit).StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound });
+            Assert.Equal(HttpStatusCode.NoContent, (await delete).StatusCode);
+            Assert.Empty(Bell(_carol));
+            Assert.Empty(Pending(NotificationEvent.Mentioned));
+            id = (await Json(await Comment("<p>Next</p>"))).GetProperty("id").GetGuid();
+        }
+    }
 }
