@@ -220,6 +220,70 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("Comments");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CustomField", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("CustomFields");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CustomFieldOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FieldId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FieldId", "Position");
+
+                    b.ToTable("CustomFieldOptions", (string)null);
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.EmailMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -920,6 +984,10 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FieldName")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<string>("NewValue")
                         .HasColumnType("text");
 
@@ -962,6 +1030,33 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("TicketAssignees");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketFieldValue", b =>
+                {
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FieldId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("TicketId", "FieldId");
+
+                    b.HasIndex("FieldId");
+
+                    b.HasIndex("OptionId");
+
+                    b.ToTable("TicketFieldValues", t =>
+                        {
+                            t.HasCheckConstraint("CK_TicketFieldValues_One", "(\"Value\" IS NULL) <> (\"OptionId\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketLabel", b =>
@@ -1340,6 +1435,28 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CustomField", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CustomFieldOption", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.CustomField", "Field")
+                        .WithMany("Options")
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Field");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.InboxItem", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.User", "Actor")
@@ -1615,6 +1732,32 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketFieldValue", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.CustomField", "Field")
+                        .WithMany()
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.CustomFieldOption", "Option")
+                        .WithMany()
+                        .HasForeignKey("OptionId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
+                        .WithMany("FieldValues")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Field");
+
+                    b.Navigation("Option");
+
+                    b.Navigation("Ticket");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketLabel", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.Label", "Label")
@@ -1718,6 +1861,11 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Members");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CustomField", b =>
+                {
+                    b.Navigation("Options");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Invite", b =>
                 {
                     b.Navigation("Boards");
@@ -1739,6 +1887,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Attachments");
 
                     b.Navigation("Comments");
+
+                    b.Navigation("FieldValues");
 
                     b.Navigation("Labels");
 

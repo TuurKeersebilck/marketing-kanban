@@ -189,8 +189,17 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
             .SingleAsync(ct);
 
         var permissions = await access.BoardPermissionsAsync(boardId, ct);
-        var fields = TicketFields.Arrange(board.FieldOrder, board.HiddenFields, TicketFields.BuiltIn)
-            .Select(f => new BoardFieldDto(f.Key, f.IsHidden)).ToList();
+        var custom = await db.CustomFields.AsNoTracking().Where(f => f.BoardId == boardId).OrderBy(f => f.CreatedAt).ThenBy(f => f.Id)
+            .Select(f => new
+            {
+                f.Id, f.Name, f.Type,
+                Options = f.Options.OrderBy(o => o.Position).Select(o => new FieldOptionDto(o.Id, o.Name)).ToList(),
+            })
+            .ToDictionaryAsync(f => CustomField.KeyOf(f.Id), ct);
+        var fields = TicketFields.Arrange(board.FieldOrder, board.HiddenFields, [.. TicketFields.BuiltIn, .. custom.Keys])
+            .Select(f => custom.TryGetValue(f.Key, out var own)
+                ? new BoardFieldDto(f.Key, f.IsHidden, own.Name, own.Type, own.Type == CustomFieldType.Dropdown ? own.Options : null)
+                : new BoardFieldDto(f.Key, f.IsHidden)).ToList();
         return new BoardDto(board.Id, board.Name, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions, fields);
     }
 

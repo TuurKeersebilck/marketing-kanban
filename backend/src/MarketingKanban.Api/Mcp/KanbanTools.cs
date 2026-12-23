@@ -22,8 +22,10 @@ public sealed record McpBoardDetails(string Prefix, string Name, bool IsArchived
 public sealed record McpSearchHit(string Ticket, string Title, string Board, string Column, bool IsArchived, string? Snippet, string Url);
 public sealed record McpTicketRow(string Ticket, string Title, string Board, string Column, string? DueDate, string? Priority, IReadOnlyList<string> Assignees, IReadOnlyList<string> Labels, string Url);
 public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tickets);
+/// <summary>One of the board's own fields that is filled in on the ticket (#197).</summary>
+public sealed record McpField(string Name, string Value);
 public sealed record McpComment(string Author, DateTimeOffset At, string Html);
-public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string Reporter, string? DescriptionHtml, int Attachments, IReadOnlyList<McpComment> Comments);
+public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string Reporter, string? DescriptionHtml, IReadOnlyList<McpField> CustomFields, int Attachments, IReadOnlyList<McpComment> Comments);
 public sealed record McpHelp(string Topic, string Title, string Summary, string? Text);
 /// <summary><paramref name="Cannot"/> says for each thing who can; <paramref name="Note"/> when the board itself is what stops things.</summary>
 public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, string? Note, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
@@ -87,7 +89,7 @@ public sealed partial class KanbanTools(
     }
 
     [McpServerTool(Name = "get_ticket", Title = "Show a ticket", ReadOnly = true, OpenWorld = false)]
-    [Description("One ticket with its description (HTML), who asked for it (reporter) and comments, newest first.")]
+    [Description("One ticket with its description (HTML), who asked for it (reporter), the board's own fields that are filled in, and comments, newest first.")]
     public async Task<McpTicket> GetTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
@@ -252,8 +254,22 @@ public sealed partial class KanbanTools(
 
     private async Task<McpTicket> DetailsAsync(BoardDto b, TicketDto t, CancellationToken ct) => new(
         Row(t, b.Prefix, b.Name, b.Columns), t.IsArchived, b.Columns.Any(c => c.Id == t.ColumnId && c.Category == ColumnCategory.Done),
-        t.CreatedBy.DisplayName, t.Reporter!.DisplayName, t.Description, t.Badges.Attachments,
+        t.CreatedBy.DisplayName, t.Reporter!.DisplayName, t.Description, CustomFields(b, t), t.Badges.Attachments,
         (await comments.ListAsync(b.Id, t.Id, ct)).Select(c => new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body)).ToList());
+
+    /// <summary>In the board's order, hidden ones too: hiding is only about the panel.</summary>
+    private static List<McpField> CustomFields(BoardDto b, TicketDto t) =>
+        [.. from f in b.Fields
+            where f.Name is not null
+            let stored = t.Fields?.FirstOrDefault(v => CustomField.KeyOf(v.FieldId) == f.Key)?.Value
+            let shown = f.Type switch
+            {
+                CustomFieldType.Checkbox => stored is null ? null : "Yes",
+                CustomFieldType.Dropdown => f.Options?.FirstOrDefault(o => o.Id.ToString() == stored)?.Name,
+                _ => stored,
+            }
+            where shown is not null
+            select new McpField(f.Name!, shown)];
 
     private McpTicketRow Row(TicketDto t, string prefix, string board, IReadOnlyList<ColumnDto> columns) => new(
         t.Key, t.Title, board, columns.FirstOrDefault(c => c.Id == t.ColumnId)?.Name ?? "", t.DueDate is { } due ? Text(due) : null, t.Priority?.ToString(),

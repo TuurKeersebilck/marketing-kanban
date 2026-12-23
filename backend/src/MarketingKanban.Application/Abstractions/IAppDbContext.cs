@@ -34,6 +34,8 @@ public interface IAppDbContext
     DbSet<Attachment> Attachments { get; }
     DbSet<Comment> Comments { get; }
     DbSet<TicketWatcher> TicketWatchers { get; }
+    DbSet<CustomField> CustomFields { get; }
+    DbSet<TicketFieldValue> TicketFieldValues { get; }
     DbSet<NotificationDefault> NotificationDefaults { get; }
     DbSet<UserNotificationPreference> UserNotificationPreferences { get; }
     DbSet<PendingNotification> PendingNotifications { get; }

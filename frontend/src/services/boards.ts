@@ -59,9 +59,51 @@ export interface Board extends BoardSummary {
 
 /** A property of the ticket panel (lib/ticketFields). */
 export interface BoardField {
+  /** A built-in property's name, or the id of one of the board's own fields (#197). */
   key: string;
   isHidden: boolean;
+  /** Only for the board's own fields. */
+  name?: string | null;
+  type?: CustomFieldType | null;
+  /** For a dropdown, in order. */
+  options?: FieldOption[] | null;
 }
+
+export type CustomFieldType = "Text" | "Number" | "Date" | "Dropdown" | "Checkbox";
+
+export interface FieldOption {
+  id: string;
+  name: string;
+}
+
+/** How many tickets have something in a field, archived ones too, and per option in use. */
+export interface FieldUsage {
+  tickets: number;
+  options: { id: string; tickets: number }[];
+}
+
+/** The server's limits (backend CustomField). */
+export const CUSTOM_FIELD_MAX_NAME = 50;
+export const CUSTOM_FIELD_MAX_PER_BOARD = 20;
+export const CUSTOM_FIELD_MAX_OPTIONS = 50;
+export const CUSTOM_FIELD_MAX_TEXT = 500;
+
+/** A board's own fields (#197). Every change returns the board, with its fields in order. */
+export const customFieldService = {
+  async add(boardId: string, name: string, type: CustomFieldType, options: string[]): Promise<Board> {
+    return (await api.post<Board>(`/boards/${boardId}/fields`, { name, type, options })).data;
+  },
+  /** `options`: renamed ones with their id, new ones without; the others stay as they are. */
+  async change(boardId: string, fieldId: string, name: string, options: { id?: string; name: string }[], removedOptions: string[]): Promise<Board> {
+    return (await api.put<Board>(`/boards/${boardId}/fields/${fieldId}`, { name, options, removedOptions })).data;
+  },
+  async usage(boardId: string, fieldId: string): Promise<FieldUsage> {
+    return (await api.get<FieldUsage>(`/boards/${boardId}/fields/${fieldId}/usage`)).data;
+  },
+  async remove(boardId: string, fieldId: string): Promise<Board> {
+    return (await api.delete<Board>(`/boards/${boardId}/fields/${fieldId}`)).data;
+  },
+};
 
 export interface BoardMember {
   userId: string;

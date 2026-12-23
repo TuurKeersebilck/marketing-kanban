@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import BoardFieldsSection from "@/components/boards/BoardFieldsSection.vue";
-import { boardService, type Board, type BoardField } from "@/services/boards";
+import { boardService, customFieldService, type Board, type BoardField } from "@/services/boards";
 
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
   boardService: { arrangeFields: vi.fn() },
+  customFieldService: { add: vi.fn(), change: vi.fn(), usage: vi.fn(), remove: vi.fn() },
 }));
 const error = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ error }) }));
+const success = vi.fn();
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ error, success }) }));
 
 const DEFAULT = ["assignees", "reporter", "labels", "dueDate", "priority"];
 const list = (...keys: string[]): BoardField[] => keys.map((k) => ({ key: k.replace("-", ""), isHidden: k.startsWith("-") }));
@@ -85,6 +87,50 @@ describe("BoardFieldsSection (#196)", () => {
     await flushPromises();
     expect(sent()).toEqual(DEFAULT);
     expect((reset.element as HTMLButtonElement).disabled).toBe(true);
+    wrapper.unmount();
+  });
+
+  const own = (key: string, name: string): BoardField => ({ key, isHidden: false, name, type: "Number", options: null });
+
+  it("shows the board's own fields with their type, and keeps their order on a reset", async () => {
+    const [a, b] = [own("f1", "Budget"), own("f2", "Reach")];
+    const wrapper = mountIt(board([b, ...list("priority", "assignees", "reporter", "labels", "dueDate"), a]));
+    expect(wrapper.get("[data-testid=field-row-f1]").text()).toContain("BudgetNumber");
+    expect(wrapper.findAll("[data-testid=field-edit]").map((e) => e.attributes("aria-label"))).toEqual(["Edit Reach", "Edit Budget"]);
+    await wrapper.get("[data-testid=fields-reset]").trigger("click");
+    await flushPromises();
+    expect(sent()).toEqual([...DEFAULT, "f2", "f1"]);
+    expect((wrapper.get("[data-testid=fields-reset]").element as HTMLButtonElement).disabled).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("says how many tickets lose something before deleting one", async () => {
+    let answer!: (u: { tickets: number; options: [] }) => void;
+    vi.mocked(customFieldService.usage).mockReturnValue(new Promise((r) => (answer = r)));
+    vi.mocked(customFieldService.remove).mockResolvedValue(board());
+    const wrapper = mountIt(board([...list(...DEFAULT), own("f1", "Budget")]));
+    await wrapper.get("[data-testid=field-edit]").trigger("click");
+    await flushPromises();
+    document.querySelector<HTMLElement>("[data-testid=field-delete]")!.click();
+    await flushPromises();
+    const confirm = () => document.querySelector<HTMLButtonElement>("[data-testid=field-delete-confirm]")!;
+    expect(confirm().disabled).toBe(true); // not before it is known
+
+    answer({ tickets: 12, options: [] });
+    await flushPromises();
+    expect(document.querySelector("[data-testid=field-delete-text]")!.textContent).toContain("12 tickets have something in it. That is deleted too, and can't be undone.");
+    confirm().click();
+    await flushPromises();
+    expect(customFieldService.remove).toHaveBeenCalledWith("b1", "f1");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(success).toHaveBeenCalledWith("Field Budget deleted");
+    wrapper.unmount();
+  });
+
+  it("stops at 20 of its own", () => {
+    const wrapper = mountIt(board([...list(...DEFAULT), ...Array.from({ length: 20 }, (_, i) => own(`f${i}`, `F${i}`))]));
+    expect((wrapper.get("[data-testid=field-add]").element as HTMLButtonElement).disabled).toBe(true);
+    expect(wrapper.text()).toContain("A board can have 20 fields of its own.");
     wrapper.unmount();
   });
 });

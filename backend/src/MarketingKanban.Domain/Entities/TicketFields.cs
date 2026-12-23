@@ -1,7 +1,8 @@
 namespace MarketingKanban.Domain.Entities;
 
 /// <summary>
-/// The properties in the ticket panel that a board can put in its own order and hide (#196). The title, status and
+/// The properties in the ticket panel that a board can put in its own order and hide (#196),
+/// together with its custom fields (<see cref="CustomField"/>). The title, status and
 /// description aren't among them: those always show.
 /// </summary>
 public static class TicketFields
@@ -14,6 +15,10 @@ public static class TicketFields
 
     /// <summary>In the default order.</summary>
     public static readonly IReadOnlyList<string> BuiltIn = [Assignees, Reporter, Labels, DueDate, Priority];
+
+    /// <summary>Names a custom field can't have: the ticket already shows a field called that.</summary>
+    public static readonly IReadOnlyList<string> ReservedNames =
+        ["Title", "Status", "Description", "Assignees", "Assignee", "Reporter", "Labels", "Due date", "Priority", "Watchers"];
 
     /// <summary>
     /// The <paramref name="known"/> fields as the board arranged them. One the board has no place for (added in a later

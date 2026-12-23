@@ -82,6 +82,7 @@ public sealed class TicketActivityConfiguration : IEntityTypeConfiguration<Ticke
     public void Configure(EntityTypeBuilder<TicketActivity> builder)
     {
         builder.Property(a => a.Type).HasConversion<string>().HasMaxLength(40);
+        builder.Property(a => a.FieldName).HasMaxLength(CustomField.MaxNameLength);
         builder.HasIndex(a => new { a.TicketId, a.CreatedAt });
         builder.HasOne(a => a.Ticket).WithMany(t => t.Activity).HasForeignKey(a => a.TicketId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne(a => a.Actor).WithMany().HasForeignKey(a => a.ActorId).OnDelete(DeleteBehavior.Restrict);
