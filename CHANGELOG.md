@@ -8,6 +8,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Sign in with Google**, as a choice per installation: with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, people accept their invitation and sign in with Google only, and passwords are gone from the app. Without them nothing changes. Still invite-only: a Google account without an invitation is refused. Existing accounts connect once, through a link by email. Step by step in `docs/google-sign-in.md` (#200)
 - **Invite someone with their role and boards already set** in Settings → Users: one email, and everything is ready when they accept (#190)
 - **Open invitations** are listed in Settings → Users, with the time left: change what they give, send again, or withdraw. Board Admins see those for their own board in Board settings → Members (#199)
+- **Reporter** on a ticket: who asked for the work, next to who does it. It is the creator until someone changes it, also for existing tickets. AI assistants see it too (#194)
 
 ### Changed
 - A ticket opens at two thirds of the window, with a button for full screen that is remembered. When there is room, its properties sit on the right of the description, and the description box starts taller (#191)

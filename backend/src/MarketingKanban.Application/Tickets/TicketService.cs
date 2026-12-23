@@ -48,7 +48,9 @@ public sealed record TicketDto(
     /// <summary>What the card shows without opening the ticket (#88): a description, checklist progress, counts.</summary>
     TicketBadgesDto Badges,
     /// <summary>By name. Null in board and backlog lists: read the ticket.</summary>
-    IReadOnlyList<AssigneeDto>? Watchers = null);
+    IReadOnlyList<AssigneeDto>? Watchers = null,
+    /// <summary>Who asked for it (#194). Null in board and backlog lists, like the watchers.</summary>
+    AssigneeDto? Reporter = null);
 
 /// <param name="Attachments">Files in the list; inline images of the description don't count.</param>
 public sealed record TicketBadgesDto(bool HasDescription, int ChecklistDone, int ChecklistTotal, int Comments, int Attachments);
@@ -209,7 +211,7 @@ public sealed class TicketService(
             Id = Guid.NewGuid(), BoardId = boardId, ColumnId = columnId, Number = number, Title = title,
             DueDate = dueDate, Priority = priority, Position = await BottomOfAsync(columnId, null, ct),
             CompletedAt = category == ColumnCategory.Done ? now : null,
-            CreatedById = currentUser.UserId!.Value, CreatedAt = now, UpdatedAt = now,
+            CreatedById = currentUser.UserId!.Value, ReporterId = currentUser.UserId!.Value, CreatedAt = now, UpdatedAt = now,
         };
         db.Tickets.Add(ticket);
         db.TicketWatchers.Add(new TicketWatcher { TicketId = ticket.Id, UserId = ticket.CreatedById, AddedAt = now });
@@ -513,6 +515,34 @@ public sealed class TicketService(
     }
 
     /// <summary>
+    /// Sets who asked for the work (#194): someone who can be assigned here. Like an assignment: under the board lock,
+    /// without the row version. The new reporter watches the ticket; the old one keeps watching.
+    /// </summary>
+    public async Task<TicketDto> SetReporterAsync(Guid boardId, Guid ticketId, Guid userId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        var ticket = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
+            .Select(t => new { t.IsArchived, t.ReporterId, Reporter = t.Reporter.DisplayName }).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (ticket.IsArchived)
+            throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.");
+        if (ticket.ReporterId == userId)
+            return await ReadAsync(boardId, ticketId, ct);
+
+        var name = await Assignable(boardId).Where(u => u.Id == userId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
+            ?? throw new ValidationException("REPORTER_NOT_ALLOWED", "Only members of this board and Workspace Admins can be the reporter.");
+        var now = time.GetUtcNow();
+        await db.Tickets.Where(t => t.Id == ticketId)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.ReporterId, userId).SetProperty(t => t.UpdatedAt, now), ct);
+        await WatchAsync(ticketId, userId, now, ct);
+        Log(ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now);
+        await SaveOrNotFoundAsync(ticketId, ct);
+        await tx.CommitAsync(ct);
+        return await ChangedAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>
     /// Assignees watch the ticket (business-rules#Notifications); someone who already does keeps their row.
     /// Callers hold the board lock, so two adds can't both insert. Unassigning doesn't unwatch.
     /// </summary>
@@ -661,6 +691,9 @@ public sealed class TicketService(
             withDescription
                 ? t.Watchers.OrderBy(w => w.User.DisplayName).ThenBy(w => w.UserId)
                     .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled, User.AvatarUrlOf(w.UserId, w.User.HasAvatar, w.User.AvatarVersion))).ToList()
+                : null,
+            withDescription
+                ? new AssigneeDto(t.ReporterId, t.Reporter.DisplayName, t.Reporter.IsDisabled, User.AvatarUrlOf(t.ReporterId, t.Reporter.HasAvatar, t.Reporter.AvatarVersion))
                 : null));
 
     /// <summary>
@@ -687,7 +720,7 @@ public sealed class TicketService(
     private async Task<TicketDto> ChangedAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         var ticket = await ReadAsync(boardId, ticketId, ct);
-        await events.TicketChangedAsync(ticket with { Description = null, Watchers = null }, ct);
+        await events.TicketChangedAsync(ticket with { Description = null, Watchers = null, Reporter = null }, ct);
         return ticket;
     }
 

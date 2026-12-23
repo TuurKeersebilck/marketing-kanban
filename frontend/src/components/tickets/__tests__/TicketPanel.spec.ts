@@ -13,7 +13,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), setReporter: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
 }));
 vi.mock("@/services/labels", async (orig) => ({
@@ -742,6 +742,55 @@ describe("TicketPanel", () => {
     expect(wrapper.emitted("changed")).toHaveLength(changes);
     expect(success).toHaveBeenCalledWith("Archive undone: SOC-012 is back where it was");
     wrapper.unmount();
+  });
+
+  describe("reporter (#194)", () => {
+    const ann = { id: "u1", displayName: "Ann", isDisabled: false };
+    const bram = { id: "u2", displayName: "Bram", isDisabled: false };
+    const open = async () => {
+      inBody("[data-testid=ticket-reporter-button]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await flushPromises();
+    };
+
+    it("changes to the one person you pick, and leaves the fields alone", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ reporter: ann }));
+      vi.mocked(ticketService.setReporter).mockResolvedValue(ticket({ reporter: bram, version: 8 }));
+      const wrapper = mount(TicketPanel, { props: { board: board(), number: 12, assignable: [ann, bram] }, attachTo: document.body });
+      await flushPromises();
+      expect(inBody("[data-testid=ticket-reporter-button]")!.getAttribute("aria-label")).toBe("Reporter: Ann");
+
+      await open();
+      expect(inBody("[data-testid=reporter-option-u1]")!.getAttribute("aria-checked")).toBe("true");
+      inBody("[data-testid=reporter-option-u2]")!.click();
+      await flushPromises();
+
+      expect(ticketService.setReporter).toHaveBeenCalledWith("b1", "t1", "u2");
+      expect(inBody("[data-testid=ticket-reporter]")!.textContent).toContain("Bram");
+      expect(wrapper.emitted("changed")).toHaveLength(1);
+      wrapper.unmount();
+    });
+
+    it("keeps a reporter who left, and choosing them again sends nothing", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ reporter: { ...ann, isDisabled: true } }));
+      vi.mocked(ticketService.setReporter).mockClear();
+      const wrapper = mount(TicketPanel, { props: { board: board(), number: 12, assignable: [bram] }, attachTo: document.body });
+      await flushPromises();
+      expect(inBody("[data-testid=ticket-reporter]")!.textContent).toContain("Ann (disabled)");
+
+      await open();
+      inBody("[data-testid=reporter-option-u1]")!.click();
+      await flushPromises();
+      expect(ticketService.setReporter).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("is read only without TicketEdit", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ reporter: ann }));
+      const wrapper = await mountPanel(board(["BoardView"]));
+      expect(inBody("[data-testid=ticket-reporter-button]")).toBeNull();
+      expect(inBody("[data-testid=ticket-reporter]")!.textContent).toContain("Ann");
+      wrapper.unmount();
+    });
   });
 
   describe("watchers", () => {

@@ -841,6 +841,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<Guid>("ReporterId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset?>("RestoredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -870,6 +873,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasIndex("DueDate")
                         .HasDatabaseName("IX_Tickets_DueDate_Open")
                         .HasFilter("NOT \"IsArchived\" AND \"CompletedAt\" IS NULL AND \"DueDate\" IS NOT NULL");
+
+                    b.HasIndex("ReporterId");
 
                     b.HasIndex("Title");
 
@@ -1546,11 +1551,19 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "Reporter")
+                        .WithMany()
+                        .HasForeignKey("ReporterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Board");
 
                     b.Navigation("Column");
 
                     b.Navigation("CreatedBy");
+
+                    b.Navigation("Reporter");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.TicketActivity", b =>

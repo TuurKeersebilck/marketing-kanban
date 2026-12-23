@@ -126,7 +126,7 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
             Id = Guid.NewGuid(), BoardId = task.BoardId, ColumnId = task.ColumnId, Number = number, Title = task.Title,
             DueDate = date, Priority = task.Priority, Position = FractionalIndex.Between(last, null),
             CompletedAt = category == ColumnCategory.Done ? now : null,
-            CreatedById = task.CreatedById, CreatedAt = now, UpdatedAt = now,
+            CreatedById = task.CreatedById, ReporterId = task.CreatedById, CreatedAt = now, UpdatedAt = now,
         };
         ticket.SetDescription(task.Description, sanitizer);
         db.Tickets.Add(ticket);
