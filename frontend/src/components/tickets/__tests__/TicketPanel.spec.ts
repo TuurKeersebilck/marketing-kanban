@@ -778,6 +778,7 @@ describe("TicketPanel", () => {
       expect(inBody("[data-testid=ticket-reporter]")!.textContent).toContain("Ann (disabled)");
 
       await open();
+      expect(inBody("[data-testid=reporter-option-u1]")!.textContent).toContain("disabled");
       inBody("[data-testid=reporter-option-u1]")!.click();
       await flushPromises();
       expect(ticketService.setReporter).not.toHaveBeenCalled();
