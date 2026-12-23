@@ -57,6 +57,12 @@ const fieldError = (field: string) => error.value?.fieldErrors[field]?.[0] ?? nu
 const formError = computed(() =>
   error.value && Object.keys(error.value.fieldErrors).length === 0 ? error.value.message : null,
 );
+/** What accepting gives, as the inviter set it (#190). */
+const gives = computed(() => {
+  if (!details.value) return "";
+  if (details.value.workspaceRole === "Admin") return "You'll be a workspace admin, with access to every board.";
+  return details.value.boards.length ? `You'll get access to ${details.value.boards.join(", ")}.` : "";
+});
 </script>
 
 <template>
@@ -76,19 +82,18 @@ const formError = computed(() =>
 
     <SignInMethodGate v-else>
       <template #google>
-          <div class="flex flex-col gap-5">
-            <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
-              <template v-if="details.boards.length">You'll get access to {{ details.boards.join(", ") }}.</template>
-              Use the Google account with the address {{ details.email }}.
-            </p>
-            <GoogleButton :start="{ flow: 'Invite', token }" :refused="googleError" :expected-email="details.email" />
-          </div>
+        <div class="flex flex-col gap-5">
+          <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
+            {{ gives }}
+            Use the Google account with the address {{ details.email }}.
+          </p>
+          <GoogleButton :start="{ flow: 'Invite', token }" :refused="googleError" :expected-email="details.email" />
+        </div>
       </template>
       <template #password>
         <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
           <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
-            <template v-if="details.boards.length">You'll get access to {{ details.boards.join(", ") }}.</template>
-            <template v-else>Choose your name and a password to get started.</template>
+            {{ gives || "Choose your name and a password to get started." }}
           </p>
 
           <p

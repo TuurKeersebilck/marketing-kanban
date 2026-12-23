@@ -22,6 +22,7 @@ public interface IAppDbContext
     DbSet<UserAvatar> UserAvatars { get; }
     DbSet<EmailMessage> EmailMessages { get; }
     DbSet<Invite> Invites { get; }
+    DbSet<InviteBoard> InviteBoards { get; }
     DbSet<PasswordResetToken> PasswordResetTokens { get; }
     DbSet<Workspace> Workspaces { get; }
     DbSet<Column> Columns { get; }

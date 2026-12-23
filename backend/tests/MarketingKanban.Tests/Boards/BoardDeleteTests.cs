@@ -80,7 +80,7 @@ public class BoardDeleteTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
             + await db.Columns.CountAsync(c => c.BoardId == board)
             + await db.Labels.CountAsync(l => l.BoardId == board)
             + await db.BoardMembers.CountAsync(m => m.BoardId == board)
-            + await db.Invites.CountAsync(i => i.BoardId == board)
+            + await db.InviteBoards.CountAsync(i => i.BoardId == board)
             + await db.RecurringTasks.CountAsync(r => r.BoardId == board)
             + await tickets.CountAsync()
             + await db.Comments.CountAsync(c => tickets.Contains(c.TicketId))

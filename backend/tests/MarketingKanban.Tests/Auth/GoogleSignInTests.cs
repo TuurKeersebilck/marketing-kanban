@@ -55,7 +55,7 @@ public abstract class GoogleTestBase(PostgresFixture fixture) : DatabaseTestBase
         var token = SecureTokens.Create();
         Db.Invites.Add(new Invite
         {
-            Id = Guid.NewGuid(), Email = email, NormalizedEmail = PasswordRules.Normalize(email), BoardId = boardId, BoardRole = role,
+            Id = Guid.NewGuid(), Email = email, NormalizedEmail = PasswordRules.Normalize(email), Boards = boardId is { } b ? [new InviteBoard { BoardId = b, Role = role!.Value }] : [],
             InvitedByUserId = _inviter.Id, TokenHash = SecureTokens.Hash(token), CreatedAt = DateTimeOffset.UtcNow,
             ExpiresAt = DateTimeOffset.UtcNow + (lifetime ?? TimeSpan.FromDays(7)),
         });
