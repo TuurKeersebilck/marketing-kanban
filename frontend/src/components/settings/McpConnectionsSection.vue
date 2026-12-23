@@ -61,6 +61,7 @@ const NAMES: Record<string, string> = {
   assign_ticket: "Assigned a ticket",
   unassign_ticket: "Unassigned a ticket",
   add_comment: "Commented",
+  report_feedback: "Sent feedback about the app",
 };
 const label = (call: McpCall) =>
   (call.error ? `Failed: ${call.tool.replaceAll("_", " ")}` : (NAMES[call.tool] ?? call.tool.replaceAll("_", " "))) + (call.target ? ` · ${call.target}` : "");

@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- The release, the same as in frontend/package.json (version.spec.ts there checks it). -->
+    <Version>0.11.0</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

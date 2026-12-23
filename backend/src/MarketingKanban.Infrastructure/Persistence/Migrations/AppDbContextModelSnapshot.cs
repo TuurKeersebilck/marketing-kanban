@@ -379,6 +379,64 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("EmailMessages");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.FeedbackAnswer", b =>
+                {
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Question")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("ReportId", "Question");
+
+                    b.ToTable("FeedbackAnswers", (string)null);
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.FeedbackReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AppVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DoneAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ReporterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DoneAt", "CreatedAt");
+
+                    b.HasIndex("ReporterId", "CreatedAt");
+
+                    b.ToTable("FeedbackReports");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.InboxItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1503,6 +1561,26 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Board");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.FeedbackAnswer", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.FeedbackReport", null)
+                        .WithMany("Answers")
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.FeedbackReport", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "Reporter")
+                        .WithMany()
+                        .HasForeignKey("ReporterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Reporter");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.InboxItem", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.User", "Actor")
@@ -1910,6 +1988,11 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("MarketingKanban.Domain.Entities.CustomField", b =>
                 {
                     b.Navigation("Options");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.FeedbackReport", b =>
+                {
+                    b.Navigation("Answers");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Invite", b =>

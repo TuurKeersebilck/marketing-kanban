@@ -12,6 +12,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Fields** in Board settings: put a ticket's properties in your own order and hide the ones the team doesn't use. A ticket with something in a hidden field says so (#196)
 - **Fields of your own**: add text, number, date, dropdown and checkbox fields to a board's tickets, like a budget or a channel. AI assistants can read them (#197)
 - **Description templates**: Board Admins save the texts a team starts from, like the headings of a newsletter, and an empty description offers them with one click (#192)
+- **Feedback**: tell your connected AI assistant what goes wrong in the app or what you miss. It asks what is needed to make it clear and sends it to the Workspace Admins, who find it in Settings → Workspace → Feedback (#198)
 
 ### Changed
 - A ticket opens at two thirds of the window, with a button for full screen that is remembered. When there is room, its properties sit on the right of the description, and the description box starts taller (#191)
