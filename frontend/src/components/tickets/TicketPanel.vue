@@ -76,6 +76,7 @@ import UserAvatar from "@/components/common/UserAvatar.vue";
 import TicketAttachments from "@/components/tickets/TicketAttachments.vue";
 import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
+import { descriptionTemplateService, type DescriptionTemplate } from "@/services/descriptionTemplates";
 import { labelService, pickLabelColor, type Label as BoardLabel } from "@/services/labels";
 
 // Tiptap is most of the editor's weight: loaded when a panel first shows a description, not with the board.
@@ -280,6 +281,24 @@ let descriptionTimer: ReturnType<typeof setTimeout> | undefined;
 /** TicketEdit on the board the shown ticket was loaded from: props.board may already be the next board. */
 let loadedWithEdit = false;
 
+/**
+ * The board's description templates (#192), read only when this ticket has an empty description to start. When that fails
+ * the description is just empty, as without them. Declared up here: the ticket watcher below runs at once.
+ */
+const templates = ref<DescriptionTemplate[]>([]);
+let templatesFor: string | undefined;
+watch(() => (editable.value && draft.description === null ? ticket.value?.id : undefined), async (ticketId) => {
+  if (!ticketId || !ticket.value || templatesFor === ticketId) return;
+  templatesFor = ticketId;
+  templates.value = [];
+  try {
+    const loaded = await descriptionTemplateService.list(ticket.value.boardId);
+    if (templatesFor === ticketId) templates.value = loaded;
+  } catch {
+    if (templatesFor === ticketId) templatesFor = undefined;
+  }
+});
+
 /** Answers for a ticket the user has since left are dropped. */
 let latest = 0;
 async function load(number: number) {
@@ -308,6 +327,7 @@ watch(
     outcome.value = "idle";
     fieldRetry.value = false;
     revealed.value = [];
+    templatesFor = undefined; // read again: they may have changed
     if (number === null) {
       latest++;
       ticket.value = null; // closed: nothing left for a later saveLeft to send again
@@ -1320,6 +1340,7 @@ async function copyLink() {
                   :revision="editorRevision"
                   :editable="editable"
                   :upload-image="uploadImage"
+                  :templates="templates"
                   @update:content="onDescription"
                   @blur="flushDescription"
                   @files="(files) => attachmentsSection?.upload(files)"

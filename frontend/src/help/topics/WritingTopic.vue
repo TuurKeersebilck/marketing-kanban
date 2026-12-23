@@ -9,6 +9,10 @@
   </ul>
   <p>The description saves a second after you stop typing, and when you click away, switch tickets or close the panel. It can be long (up to about 100,000 characters of formatted text); past that, the panel says so and saves the other fields.</p>
 
+  <h3>Start from a template</h3>
+  <p>Some tickets need the same information each time: the goal, the audience, a checklist. When the board has <strong>description templates</strong>, an empty description shows <strong>Start from:</strong> with their names. Click one to put its text in, then change it as you like. It is a copy: changing the template later doesn't change your ticket. Clicked the wrong one? <kbd>Ctrl</kbd> + <kbd>Z</kbd> (<kbd>Cmd</kbd> + <kbd>Z</kbd> on a Mac) takes it out again.</p>
+  <p>Board Admins make them in <HelpLink to="boards">Board settings → Description templates</HelpLink>.</p>
+
   <h3>Images in a description</h3>
   <p>Paste an image or drop it into the editor, and it appears in the text. PNG, JPEG, GIF and WebP images work this way. Dropping another kind of file into the editor adds it as an attachment instead.</p>
 

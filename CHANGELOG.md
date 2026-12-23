@@ -11,11 +11,15 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Reporter** on a ticket: who asked for the work, next to who does it. It is the creator until someone changes it, also for existing tickets. AI assistants see it too (#194)
 - **Fields** in Board settings: put a ticket's properties in your own order and hide the ones the team doesn't use. A ticket with something in a hidden field says so (#196)
 - **Fields of your own**: add text, number, date, dropdown and checkbox fields to a board's tickets, like a budget or a channel. AI assistants can read them (#197)
+- **Description templates**: Board Admins save the texts a team starts from, like the headings of a newsletter, and an empty description offers them with one click (#192)
 
 ### Changed
 - A ticket opens at two thirds of the window, with a button for full screen that is remembered. When there is room, its properties sit on the right of the description, and the description box starts taller (#191)
 - Watchers moved from the ticket's properties to an eye at the top: click it to watch, click the people next to it to see everyone and add or remove someone (#195)
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
+
+### Fixed
+- Adding a link to the description of a recurring ticket saved the ticket and closed the window (#192)
 
 ## 0.11.0 (2026-12-22)
 

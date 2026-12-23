@@ -12,6 +12,9 @@ public interface IDescriptionSanitizer
     /// </summary>
     string? Sanitize(string? html, Guid boardId);
 
+    /// <summary>A description template (#192): the markup of a description, without images. Null for no content.</summary>
+    string? SanitizeTemplate(string? html);
+
     /// <summary>
     /// A comment: paragraphs, bold/italic/underline/strike, code, quotes, lists, links and mentions
     /// (<c>&lt;span data-type="mention" data-id="…"&gt;</c>). No headings, checklists or images. Null for no content.

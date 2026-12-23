@@ -61,7 +61,9 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
 
     public string? Sanitize(string? html, Guid boardId) => Clean(html, Tags, Attributes, boardId);
 
-    public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null);
+    public string? SanitizeTemplate(string? html) => Clean(html, Tags, Attributes, null);
+
+    public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null, isComment: true);
 
     public IReadOnlyList<Guid> MentionIds(string html)
     {
@@ -125,7 +127,7 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
     private static partial Regex Whitespace();
 
     /// <param name="boardId">Images of this board's attachments stay; null: no images at all.</param>
-    private static string? Clean(string? html, IEnumerable<string> tags, IEnumerable<string> attributes, Guid? boardId)
+    private static string? Clean(string? html, IEnumerable<string> tags, IEnumerable<string> attributes, Guid? boardId, bool isComment = false)
     {
         if (string.IsNullOrWhiteSpace(html))
             return null;
@@ -162,9 +164,9 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
                 else // one spelling, so the attachment sweep finds it with a plain match
                     img.SetAttribute("src", img.GetAttribute("src")!.ToLowerInvariant());
             }
-            // Comments (no images allowed) keep spans only as mentions: data-type="mention", a user id
+            // Comments keep spans only as mentions: data-type="mention", a user id
             // and plain text inside. Anything else is unwrapped, its text kept.
-            if (boardId is null)
+            if (isComment)
             {
                 // data-type is only for mentions here: comments have no checklists.
                 foreach (var element in e.Document.QuerySelectorAll("[data-type]:not(span)").ToList())

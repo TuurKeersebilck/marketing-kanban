@@ -28,6 +28,7 @@ import BoardColumnsSection from "@/components/boards/BoardColumnsSection.vue";
 import BoardAutoArchiveSection from "@/components/boards/BoardAutoArchiveSection.vue";
 import BoardFieldsSection from "@/components/boards/BoardFieldsSection.vue";
 import BoardLabelsSection from "@/components/boards/BoardLabelsSection.vue";
+import BoardTemplatesSection from "@/components/boards/BoardTemplatesSection.vue";
 import BoardMembersSection from "@/components/boards/BoardMembersSection.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { boardService, isValidPrefix } from "@/services/boards";
@@ -229,6 +230,8 @@ async function onArchive() {
         <BoardLabelsSection v-if="can('BoardManage')" :key="`labels-${board.id}`" :board-id="board.id" />
 
         <BoardFieldsSection v-if="can('BoardManage')" :key="`fields-${board.id}`" :board="board" @changed="apply" />
+
+        <BoardTemplatesSection v-if="can('BoardManage')" :key="`templates-${board.id}`" :board-id="board.id" />
 
         <BoardAutoArchiveSection
           v-if="can('BoardManage') && !board.isArchived"

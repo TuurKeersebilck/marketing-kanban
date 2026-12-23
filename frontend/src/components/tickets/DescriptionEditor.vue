@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
@@ -8,6 +8,7 @@ import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
 import type { Editor } from "@tiptap/core";
 import { INLINE_IMAGE_TYPES } from "@/services/attachments";
+import type { DescriptionTemplate } from "@/services/descriptionTemplates";
 import {
   Bold,
   Code,
@@ -36,6 +37,11 @@ const props = defineProps<{
    * toolbar shown): an empty description must look like a field to click into. Read only, it is plain text.
    */
   framed?: boolean;
+  placeholder?: string;
+  /** What it is, for screen readers. */
+  label?: string;
+  /** Texts to start from (#192), offered while there is nothing in it. */
+  templates?: DescriptionTemplate[];
 }>();
 const emit = defineEmits<{
   /** On every change: the editor's HTML, or null when it is empty. */
@@ -63,7 +69,7 @@ const editor = useEditor({
     }),
     TaskList,
     TaskItem.configure({ nested: true }),
-    Placeholder.configure({ placeholder: "Add a description…" }),
+    Placeholder.configure({ placeholder: props.placeholder ?? "Add a description…" }),
     // Only our own attachment URLs survive the server's sanitizer; anything else pasted disappears on save.
     Image.configure({ allowBase64: false }),
     FileHandler.configure({
@@ -71,11 +77,13 @@ const editor = useEditor({
       onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
     }),
   ],
-  editorProps: { attributes: { class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor" } },
+  editorProps: { attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }) },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: () => emit("blur"),
 });
 
+/** Images on their way into the text. */
+const uploading = ref(0);
 /** Images go into the text where they were dropped (or at the cursor), one after the other; other files to the list. */
 async function insertFiles(editor: Editor, files: File[], pos: number | null) {
   if (!props.editable || !props.uploadImage) return;
@@ -84,7 +92,8 @@ async function insertFiles(editor: Editor, files: File[], pos: number | null) {
   if (others.length) emit("files", others);
   const revision = props.revision;
   for (const file of images) {
-    const src = await props.uploadImage(file);
+    uploading.value++;
+    const src = await props.uploadImage(file).finally(() => uploading.value--);
     // Another ticket (or a reload) is in the editor now: the image belongs to the one it was pasted into.
     if (!src || editor.isDestroyed || props.revision !== revision) continue;
     const image = { type: "image", attrs: { src, alt: file.name } };
@@ -103,6 +112,15 @@ watch(
   (editable) => editor.value?.setEditable(editable, false),
 );
 onBeforeUnmount(() => editor.value?.destroy());
+
+/** Only while empty, and with no image on its way into it, so a template never replaces or mixes with what someone put in. */
+const offered = computed(() => (props.editable && !uploading.value && editor.value?.isEmpty ? (props.templates ?? []) : []));
+/** A copy in the editor, as if typed: it saves like any text, and undo brings the empty description back. */
+function startFrom(template: DescriptionTemplate) {
+  if (!editor.value?.isEmpty) return;
+  editor.value.commands.setContent(template.body);
+  editor.value.commands.focus("start"); // on its own: in one chain it compares with the caret from before, and stays at the end
+}
 
 const linkOpen = ref(false);
 const linkHref = ref("");
@@ -153,22 +171,36 @@ const actions: Action[] = [
         ? 'border-input bg-card shadow-card focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/20'
         : '-mx-3 border-transparent',
       // Room to write in the ticket (#191); a dialog and plain text stay compact.
-      editable && !framed && '[&_.ProseMirror]:min-h-40',
+      // The templates take part of that room, so nothing moves when they go.
+      editable && !framed && 'flex flex-col [&>:first-child]:flex [&>:first-child]:min-h-40 [&>:first-child]:flex-col [&_.ProseMirror]:flex-1',
     ]"
   >
-    <EditorContent :editor="editor" />
-    <form
-      v-if="linkOpen && editable"
-      class="flex items-center gap-2 border-t p-2"
-      data-testid="description-link-form"
-      @submit.prevent="applyLink"
-    >
-      <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.esc.prevent="linkOpen = false" />
-      <Button type="submit" size="sm">Apply</Button>
+    <div>
+      <EditorContent :editor="editor" class="flex flex-1 flex-col" />
+      <div v-if="offered.length" class="flex flex-wrap items-center gap-1.5 px-3 pt-1 pb-2" role="group" aria-label="Start from a template" data-testid="description-templates">
+        <span class="mr-0.5 text-xs text-muted-foreground" aria-hidden="true">Start from:</span>
+        <Button
+          v-for="template in offered"
+          :key="template.id"
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-7 max-w-full rounded-full px-3 text-xs"
+          @mousedown.prevent
+          @click="startFrom(template)"
+        >
+          <span class="truncate">{{ template.name }}</span>
+        </Button>
+      </div>
+    </div>
+    <!-- Not a form: the dialogs with this editor in them are one, and would be sent along with it. -->
+    <div v-if="linkOpen && editable" class="flex items-center gap-2 border-t p-2" role="group" aria-label="Link" data-testid="description-link-form">
+      <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.enter.prevent="applyLink" @keydown.esc.prevent="linkOpen = false" />
+      <Button type="button" size="sm" @click="applyLink">Apply</Button>
       <Button v-if="editor?.isActive('link')" type="button" variant="ghost" size="icon" class="size-8" aria-label="Remove link" @click="removeLink">
         <Unlink class="size-4" />
       </Button>
-    </form>
+    </div>
     <div
       v-if="editable && editor"
       class="sticky bottom-0 flex flex-wrap items-center gap-0.5 rounded-b-xl bg-card/95 px-1.5 pt-0.5 pb-1.5 backdrop-blur-sm"

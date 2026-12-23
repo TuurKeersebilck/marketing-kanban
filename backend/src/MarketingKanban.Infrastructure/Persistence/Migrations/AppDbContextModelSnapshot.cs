@@ -284,6 +284,41 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("CustomFieldOptions", (string)null);
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.DescriptionTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(100000)
+                        .HasColumnType("character varying(100000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("DescriptionTemplates");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.EmailMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1455,6 +1490,17 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Field");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.DescriptionTemplate", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.InboxItem", b =>

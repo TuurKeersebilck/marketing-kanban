@@ -5,6 +5,7 @@ import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import { useAuthStore } from "@/stores/auth";
 import type { Board, BoardPermission } from "@/services/boards";
 import { ticketService, type Ticket } from "@/services/tickets";
+import { descriptionTemplateService } from "@/services/descriptionTemplates";
 import { labelService } from "@/services/labels";
 import { attachmentService } from "@/services/attachments";
 import { commentService } from "@/services/comments";
@@ -20,6 +21,7 @@ vi.mock("@/services/labels", async (orig) => ({
   ...(await orig<typeof import("@/services/labels")>()),
   labelService: { create: vi.fn() },
 }));
+vi.mock("@/services/descriptionTemplates", () => ({ descriptionTemplateService: { list: vi.fn().mockResolvedValue([]) } }));
 vi.mock("@/services/attachments", async (orig) => ({
   ...(await orig<typeof import("@/services/attachments")>()),
   attachmentService: { list: vi.fn().mockResolvedValue([]), upload: vi.fn(), remove: vi.fn() },
@@ -115,6 +117,7 @@ describe("TicketPanel", () => {
     useAuthStore().user = {
       id: "me", email: "me@example.test", displayName: "Me", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
     };
+    vi.mocked(descriptionTemplateService.list).mockResolvedValue([]);
     vi.mocked(attachmentService.list).mockResolvedValue([]);
     vi.mocked(commentService.list).mockResolvedValue([]);
     vi.mocked(ticketService.activity).mockResolvedValue([]);
@@ -754,6 +757,42 @@ describe("TicketPanel", () => {
     expect(wrapper.emitted("changed")).toHaveLength(changes);
     expect(success).toHaveBeenCalledWith("Archive undone: SOC-012 is back where it was");
     wrapper.unmount();
+  });
+
+  describe("description templates (#192)", () => {
+    const template = { id: "d1", name: "Newsletter", body: "<h2>Goal</h2>" };
+
+    it("reads them for an empty description only, and fills one in as a change like any other", async () => {
+      vi.mocked(descriptionTemplateService.list).mockResolvedValue([template]);
+      vi.mocked(ticketService.update).mockResolvedValue(ticket({ description: "<h2>Goal</h2>", version: 8 }));
+      const wrapper = await mountPanel();
+      await vi.waitFor(() => expect(inBody("[data-testid=description-templates] button")).not.toBeNull());
+      expect(descriptionTemplateService.list).toHaveBeenCalledExactlyOnceWith("b1");
+
+      inBody("[data-testid=description-templates] button")!.click();
+      // A second after the last keystroke, like typed text.
+      await vi.waitFor(() => expect(ticketService.update).toHaveBeenCalled(), { timeout: 2500 });
+      expect(ticketService.update).toHaveBeenCalledExactlyOnceWith("b1", "t1", expect.objectContaining({ description: expect.stringContaining("<h2>Goal</h2>") }), 7);
+      wrapper.unmount();
+    });
+
+    it("doesn't ask for them with a description, or when the ticket can't be changed", async () => {
+      for (const t of [ticket({ description: "<p>Text</p>" }), ticket({ isArchived: true })]) {
+        vi.mocked(ticketService.getByNumber).mockResolvedValue(t);
+        (await mountPanel()).unmount();
+      }
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket());
+      (await mountPanel(board(["BoardView"]))).unmount();
+      expect(descriptionTemplateService.list).not.toHaveBeenCalled();
+    });
+
+    it("is just an empty description when they can't be read", async () => {
+      vi.mocked(descriptionTemplateService.list).mockRejectedValue({ isAxiosError: true });
+      const wrapper = await mountPanel();
+      expect(inBody("[data-testid=description-templates]")).toBeNull();
+      expect(error).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
   });
 
   describe("the board's fields (#196)", () => {

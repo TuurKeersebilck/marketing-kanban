@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<ReminderProcessor>();
         services.AddScoped<AutoArchiveService>();
         services.AddScoped<BoardFieldService>();
+        services.AddScoped<DescriptionTemplateService>();
         services.AddScoped<Realtime.BoardViewCheck>();
         services.AddScoped<Search.SearchService>();
         services.AddScoped<Mcp.McpConnectionService>();
