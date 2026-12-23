@@ -10,7 +10,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { authService } from "@/services/auth";
 import { inviteService } from "@/services/invites";
-import { workspaceService, type SignInMethod } from "@/services/workspace";
+import { workspaceService } from "@/services/workspace";
 import InviteUserDialog from "@/components/settings/InviteUserDialog.vue";
 import LoginView from "@/views/LoginView.vue";
 import AcceptInviteView from "@/views/AcceptInviteView.vue";
@@ -22,7 +22,7 @@ import ResetPasswordView from "@/views/ResetPasswordView.vue";
 
 vi.mock("@/services/auth", async (orig) => ({
   ...(await orig<typeof import("@/services/auth")>()),
-  authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn(), startGoogle: vi.fn(), connectLink: vi.fn() },
+  authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn(), startGoogle: vi.fn(), connectLink: vi.fn(), forgotPassword: vi.fn() },
 }));
 vi.mock("@/services/invites", () => ({ inviteService: { lookup: vi.fn(), accept: vi.fn() } }));
 vi.mock("@/services/workspace", async (orig) => ({
@@ -37,12 +37,12 @@ function apiError(status: number, code: string, message: string) {
   return new AxiosError("fail", "ERR", config, {}, { status, data: { code, message }, statusText: "", headers: {}, config });
 }
 
-async function mountAt(view: Component, path: string, method: SignInMethod | null = "Google") {
+async function mountAt(view: Component, path: string, google: boolean | null = true, hasPassword = true) {
   const pinia = createPinia();
   setActivePinia(pinia);
-  useWorkspaceStore().signInMethod = method;
+  useWorkspaceStore().googleSignIn = google;
   useAuthStore().user = {
-    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null,
+    id: "1", email: "ann@example.test", displayName: "Ann", workspaceRole: "Member", workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword,
   };
   useAuthStore().checked = true;
   if (view !== AccountView) useAuthStore().user = null;
@@ -68,7 +68,6 @@ beforeEach(() => {
 describe("signing in with Google (#200)", () => {
   it("goes to Google and remembers where the person was going", async () => {
     const wrapper = await mountAt(LoginView, "/login?redirect=/b/MKT");
-    expect(wrapper.find("#password").exists()).toBe(false);
     await click(wrapper);
     expect(authService.startGoogle).toHaveBeenCalledWith({ flow: "Login", returnTo: "/b/MKT", chooseAccount: false });
     expect(browser.assign).toHaveBeenCalledWith(GOOGLE);
@@ -115,8 +114,8 @@ describe("signing in with Google (#200)", () => {
   });
 });
 
-describe("the sign-in method", () => {
-  it("shows neither form until it is known, and offers a retry when that fails", async () => {
+describe("Google next to passwords (#214)", () => {
+  it("shows neither until it is known, and offers a retry when that fails", async () => {
     const wrapper = await mountAt(LoginView, "/login", null);
     expect(wrapper.find("form").exists()).toBe(false);
     expect(wrapper.find("[data-testid=google-button]").exists()).toBe(false);
@@ -124,54 +123,105 @@ describe("the sign-in method", () => {
     vi.mocked(workspaceService.info).mockRejectedValueOnce(new Error("down"));
     await useWorkspaceStore().loadInfo();
     await flushPromises();
-    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, signInMethod: "Google" });
+    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, googleSignIn: true });
     await wrapper.findAll("button").find((b) => /again|retry/i.test(b.text()))!.trigger("click");
     await flushPromises();
     expect(wrapper.find("[data-testid=google-button]").exists()).toBe(true);
+    expect(wrapper.find("form").exists()).toBe(true);
   });
 
   it.each([
-    [ForgotPasswordView, "/forgot-password", "Google"],
-    [ResetPasswordView, "/reset-password#t", "Google"],
-    [ConnectLinkView, "/connect-link", "Password"],
-    [ConnectAccountView, "/connect-account#t", "Password"],
-  ] as const)("a page of the other method sends people to sign in (%#)", async (view, path, method) => {
-    const wrapper = await mountAt(view, path, method);
-    expect(wrapper.find("[data-testid=other-method]").exists()).toBe(true);
+    [LoginView, "/login"],
+    [AcceptInviteView, "/invite#t"],
+  ] as const)("a password always works, the button is only there when Google is set up (%#)", async (view, path) => {
+    for (const google of [true, false]) {
+      const wrapper = await mountAt(view, path, google);
+      expect(wrapper.find("#password").exists()).toBe(true);
+      expect(wrapper.find("[data-testid=google-button]").exists()).toBe(google);
+      expect(wrapper.text().includes("Google")).toBe(google);
+    }
+  });
+
+  it("a refused password points to Google, the same for every address", async () => {
+    vi.mocked(authService.login).mockRejectedValue(apiError(401, "INVALID_CREDENTIALS", "Email or password is incorrect."));
+    for (const google of [true, false]) {
+      const wrapper = await mountAt(LoginView, "/login", google);
+      await wrapper.get("#email").setValue("ann@example.test");
+      await wrapper.get("#password").setValue("wrong");
+      await wrapper.get("form").trigger("submit");
+      await flushPromises();
+      expect(wrapper.get("[data-testid=login-error]").text()).toBe(
+        "Email or password is incorrect." + (google ? " If you use Google here, continue with Google instead." : ""),
+      );
+    }
+  });
+
+  it.each([
+    [ForgotPasswordView, "/forgot-password"],
+    [ResetPasswordView, "/reset-password#t"],
+  ] as const)("choosing a password works with Google too (%#)", async (view, path) => {
+    expect((await mountAt(view, path)).find("form").exists()).toBe(true);
+  });
+
+  it.each([
+    [ConnectLinkView, "/connect-link"],
+    [ConnectAccountView, "/connect-account#t"],
+  ] as const)("a page about Google sends people to sign in when it isn't set up (%#)", async (view, path) => {
+    const wrapper = await mountAt(view, path, false);
+    expect(wrapper.find("[data-testid=google-off]").exists()).toBe(true);
     expect(wrapper.find("form").exists()).toBe(false);
     expect(wrapper.find("[data-testid=google-button]").exists()).toBe(false);
   });
 
-  it("the profile has a password section only with passwords", async () => {
-    const google = await mountAt(AccountView, "/settings/account");
-    expect(google.find("[data-testid=account-password]").exists()).toBe(false);
-    expect(google.find("[data-testid=account-google]").exists()).toBe(true);
-    const password = await mountAt(AccountView, "/settings/account", "Password");
-    expect(password.find("[data-testid=account-password]").exists()).toBe(true);
-    expect(password.find("[data-testid=account-google]").exists()).toBe(false);
+  it("the profile goes by how this person signs in", async () => {
+    const shown = async (google: boolean | null, hasPassword: boolean) => {
+      const w = await mountAt(AccountView, "/settings/account", google, hasPassword);
+      return ["account-password", "account-connect-google", "account-use-password"].filter((id) => w.find(`[data-testid=${id}]`).exists());
+    };
+    expect(await shown(true, true)).toEqual(["account-password", "account-connect-google"]);
+    expect(await shown(true, false)).toEqual(["account-connect-google", "account-use-password"]);
+    expect(await shown(false, true)).toEqual(["account-password"]);
+    // Google was taken away afterwards: a password is the only way left.
+    expect(await shown(false, false)).toEqual(["account-use-password"]);
   });
 
-  it("the profile asks again when the method didn't load with the app", async () => {
-    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, signInMethod: "Password" });
+  it.each([
+    ["account-connect-google", "connectLink"],
+    ["account-use-password", "forgotPassword"],
+  ] as const)("the profile mails a link to change it: %s", async (button, call) => {
+    const wrapper = await mountAt(AccountView, "/settings/account", true, false);
+    vi.mocked(authService[call]).mockRejectedValueOnce(apiError(500, "SERVER_ERROR", "Something went wrong."));
+    await wrapper.get(`[data-testid=${button}]`).trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=account-link-sent]").exists()).toBe(false);
+
+    vi.mocked(authService[call]).mockResolvedValue();
+    await wrapper.get(`[data-testid=${button}]`).trigger("click");
+    await flushPromises();
+    expect(authService[call]).toHaveBeenLastCalledWith("ann@example.test");
+    expect(wrapper.get("[data-testid=account-link-sent]").text()).toContain("on its way to ann@example.test");
+  });
+
+  it("the profile asks again when it didn't load with the app", async () => {
+    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, googleSignIn: true });
     const wrapper = await mountAt(AccountView, "/settings/account", null);
-    expect(wrapper.find("[data-testid=account-password]").exists()).toBe(true);
+    expect(wrapper.find("[data-testid=account-google]").exists()).toBe(true);
   });
 });
 
 describe("invitations with Google", () => {
-  it.each([["Google", "sign in with the Google account"], ["Password", "choose a name and password"]] as const)("the invite dialog says what happens with %s", async (method, text) => {
+  it.each([[true, "or to continue with the Google account"], [false, "to choose a name and password. What"]] as const)("the invite dialog says what they can choose (%#)", async (google, text) => {
     setActivePinia(createPinia());
-    useWorkspaceStore().signInMethod = method;
+    useWorkspaceStore().googleSignIn = google;
     const dialog = mount(InviteUserDialog, { props: { open: true }, attachTo: document.body });
     await flushPromises();
     expect(document.body.textContent).toContain(text);
     dialog.unmount();
   });
 
-  it("needs no name or password", async () => {
+  it("needs no name or password when they choose Google", async () => {
     const wrapper = await mountAt(AcceptInviteView, "/invite#tok");
     expect(wrapper.text()).toContain("You'll get access to Marketing.");
-    expect(wrapper.find("input").exists()).toBe(false);
     await click(wrapper);
     expect(authService.startGoogle).toHaveBeenCalledWith({ flow: "Invite", token: "tok", chooseAccount: false });
   });

@@ -19,7 +19,9 @@ public sealed record MeDto(
     /// <summary>IANA zone the workspace's dates live in (due dates, "today"): for overdue and due-soon.</summary>
     string WorkspaceTimeZone,
     /// <summary>The caller's profile picture (#139), null for initials.</summary>
-    string? AvatarUrl);
+    string? AvatarUrl,
+    /// <summary>False for someone who signs in with Google: an account has one way in at a time (#214).</summary>
+    bool HasPassword);
 
 public sealed class AuthService(
     IAppDbContext db,
@@ -129,7 +131,7 @@ public sealed class AuthService(
         var id = currentUser.UserId ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == id && !u.IsDisabled)
-            .Select(u => new { u.Email, u.DisplayName, u.WorkspaceRole, u.HasAvatar, u.AvatarVersion })
+            .Select(u => new { u.Email, u.DisplayName, u.WorkspaceRole, u.HasAvatar, u.AvatarVersion, HasPassword = u.PasswordHash != null })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
 
@@ -142,6 +144,6 @@ public sealed class AuthService(
             .Select(w => w.TimeZone).SingleOrDefaultAsync(cancellationToken) ?? Workspace.DefaultTimeZone;
 
         return new MeDto(id, user.Email ?? "", user.DisplayName, user.WorkspaceRole, workspacePermissions, timeZone,
-            User.AvatarUrlOf(id, user.HasAvatar, user.AvatarVersion));
+            User.AvatarUrlOf(id, user.HasAvatar, user.AvatarVersion), user.HasPassword);
     }
 }

@@ -18,8 +18,8 @@ import { useWorkspaceStore } from "@/stores/workspace";
 /** Settings → Your account → Profile (business-rules#Users and roles, #87): your own name, picture and password. */
 const auth = useAuthStore();
 const workspace = useWorkspaceStore();
-// Loaded with the app; if that failed, the section about signing in would stay away until a reload.
-if (!workspace.signInMethod) void workspace.loadInfo();
+// Loaded with the app; if that failed, the part about Google would stay away until a reload.
+if (workspace.googleSignIn === null) void workspace.loadInfo();
 const toast = useAppToast();
 
 // Name: saves itself on blur or Enter, like the other settings fields.
@@ -129,6 +129,18 @@ async function changePassword() {
   const assistants = assistantsDisconnected(changed.disconnectedAssistants);
   toast.success("Password changed. Other devices were signed out.", assistants || undefined);
 }
+
+// Changing how you sign in (#214) goes through your mailbox, like on the sign-in page.
+const { execute: requestLink, loading: sendingLink, error: linkError } = useApiCall(
+  (to: "google" | "password") => (to === "google" ? authService.connectLink : authService.forgotPassword)(auth.user!.email),
+  { errorToast: true },
+);
+const linkSent = ref(false);
+async function sendLink(to: "google" | "password") {
+  if (sendingLink.value) return;
+  await requestLink(to);
+  linkSent.value = !linkError.value;
+}
 </script>
 
 <template>
@@ -198,20 +210,7 @@ async function changePassword() {
     </SettingsSection>
 
     <SettingsSection
-      v-if="workspace.signInMethod === 'Google'"
-      title="Signing in"
-      description="This workspace uses Google, so there is no password here."
-      data-testid="account-google"
-    >
-      <p class="max-w-prose text-sm text-muted-foreground">
-        Changing to another Google account? Sign out and choose Connect your account on the sign-in page: you get a link by
-        email. The new Google account must have the address {{ auth.user?.email }}. It signs you out on every other device and
-        disconnects your AI assistants.
-      </p>
-    </SettingsSection>
-
-    <SettingsSection
-      v-else-if="workspace.signInMethod === 'Password'"
+      v-if="auth.user?.hasPassword"
       title="Password"
       description="Changing it signs you out on every other device."
       data-testid="account-password"
@@ -245,5 +244,31 @@ async function changePassword() {
       </form>
     </SettingsSection>
 
+    <SettingsSection
+      v-if="auth.user && (workspace.googleSignIn || !auth.user.hasPassword)"
+      :title="auth.user.hasPassword ? 'Google' : 'Signing in'"
+      :description="auth.user.hasPassword ? 'You can sign in with Google instead of a password.' : 'You sign in with Google, so there is no password here.'"
+      data-testid="account-google"
+    >
+      <div class="flex flex-col items-start gap-3">
+        <p class="max-w-prose text-sm text-muted-foreground">
+          {{
+            auth.user.hasPassword
+              ? "We email you a link to connect the Google account with this address. It replaces your password."
+              : `We email you a link${workspace.googleSignIn ? " to connect another Google account with this address, or" : ""} to use a password instead.`
+          }}
+          Using it signs you out on every other device and disconnects your AI assistants.
+        </p>
+        <p v-if="linkSent" class="text-sm" role="status" data-testid="account-link-sent">
+          A link is on its way to {{ auth.user.email }}. It works for one hour.
+        </p>
+        <div v-else class="flex flex-wrap gap-2">
+          <Button v-if="workspace.googleSignIn" variant="outline" :disabled="sendingLink" data-testid="account-connect-google" @click="sendLink('google')">
+            {{ auth.user.hasPassword ? "Connect Google" : "Connect another Google account" }}
+          </Button>
+          <Button v-if="!auth.user.hasPassword" variant="outline" :disabled="sendingLink" data-testid="account-use-password" @click="sendLink('password')">Use a password</Button>
+        </div>
+      </div>
+    </SettingsSection>
   </SettingsLayout>
 </template>

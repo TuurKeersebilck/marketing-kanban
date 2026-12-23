@@ -47,9 +47,9 @@ public sealed class AccountService(
         if (throttle.IsBlocked(key))
             throw new TooManyRequestsException("TOO_MANY_ATTEMPTS", "Too many attempts. Try again in a few minutes.");
 
-        // Signed in with Google before a switch back to passwords (#200): there is no current one to give.
+        // Signs in with Google (#200): there is no current one to give.
         if (user.PasswordHash is null)
-            throw new ValidationException("NO_PASSWORD_YET", "You have no password yet. Sign out and use \"Forgot password?\" on the sign-in page to choose one.");
+            throw new ValidationException("NO_PASSWORD_YET", "You sign in with Google and have no password. Ask for a link to choose one in Settings, Profile.");
 
         // 400 with a field error, not 401: a 401 means "signed out" to the app, which would end the session.
         if (hasher.VerifyHashedPassword(user, user.PasswordHash ?? "", currentPassword) == PasswordVerificationResult.Failed)

@@ -5,7 +5,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ## 0.12.0 (2026-12-23)
 
 ### Added
-- **Sign in with Google**, as a choice per installation: with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, people accept their invitation and sign in with Google only, and passwords are gone from the app. Without them nothing changes. Still invite-only: a Google account without an invitation is refused. Existing accounts connect once, through a link by email. Step by step in `docs/google-sign-in.md` (#200)
+- **Sign in with Google**, next to email and password: with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, invitations and the sign-in page also offer "Continue with Google". Everyone uses what suits them, so people without a Google account still get in. Still invite-only: a Google account without an invitation is refused. An account has one way in at a time, and people change it in Settings → Profile, through a link by email. Step by step in `docs/google-sign-in.md` (#200, #214)
 - **Invite someone with their role and boards already set** in Settings → Users: one email, and everything is ready when they accept (#190)
 - **Open invitations** are listed in Settings → Users, with the time left: change what they give, send again, or withdraw. Board Admins see those for their own board in Board settings → Members (#199)
 - **Reporter** on a ticket: who asked for the work, next to who does it. It is the creator until someone changes it, also for existing tickets. AI assistants see it too (#194)

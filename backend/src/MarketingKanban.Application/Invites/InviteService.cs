@@ -278,8 +278,8 @@ public sealed class InviteService(
         [
             $"{inviter} invited you to join {brand.Name}.",
             .. gives,
-            signIn.IsGoogle
-                ? $"Continue with the Google account of {email} to get started. This invitation is valid for 7 days."
+            signIn.HasGoogle
+                ? $"Choose a name and password to get started, or continue with the Google account of {email}. This invitation is valid for 7 days."
                 : "Choose your name and a password to get started. This invitation is valid for 7 days.",
         ],
         new EmailAction("Accept invitation", links.Invite(token)),
@@ -337,8 +337,7 @@ public sealed class InviteService(
     }
 
     /// <summary>
-    /// The same with a Google account instead of a name and password (#200). It must be the invited address, so a
-    /// forwarded invitation doesn't let someone else in.
+    /// The same with a Google account instead of a name and password (#200). It must be the invited address.
     /// </summary>
     public async Task<Guid> AcceptWithGoogleAsync(string token, GoogleIdentity google, CancellationToken ct)
     {

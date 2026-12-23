@@ -9,7 +9,8 @@ import AuthCard from "@/components/auth/AuthCard.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useApiCall } from "@/composables/useApiCall";
 import { safeRedirect } from "@/router/guards";
-import SignInMethodGate from "@/components/auth/SignInMethodGate.vue";
+import SignInGate from "@/components/auth/SignInGate.vue";
+import OrDivider from "@/components/auth/OrDivider.vue";
 import GoogleButton from "@/components/auth/GoogleButton.vue";
 import { useGoogleError } from "@/composables/useGoogleError";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -21,9 +22,6 @@ const router = useRouter();
 const workspace = useWorkspaceStore();
 const googleError = useGoogleError();
 const returnTo = safeRedirect(route.query.redirect);
-const subtitle = computed(() =>
-  workspace.signInMethod === "Password" ? "Welcome back. Use the email your invite was sent to." : "Welcome back.",
-);
 
 const email = ref("");
 const password = ref("");
@@ -43,24 +41,23 @@ async function submit() {
 
 /** Server field errors (malformed email) next to the input, anything else above the form. */
 const fieldError = (field: string) => error.value?.fieldErrors[field]?.[0] ?? null;
-const formError = computed(() =>
-  error.value && Object.keys(error.value.fieldErrors).length === 0 ? error.value.message : null,
-);
+const formError = computed(() => {
+  if (!error.value || Object.keys(error.value.fieldErrors).length > 0) return null;
+  // The same for every address, so it doesn't tell who has an account.
+  if (error.value.code === "INVALID_CREDENTIALS" && workspace.googleSignIn) return `${error.value.message} If you use Google here, continue with Google instead.`;
+  return error.value.message;
+});
 </script>
 
 <template>
-  <AuthCard title="Sign in" :subtitle="subtitle">
-    <SignInMethodGate>
-      <template #google>
-          <div class="flex flex-col gap-5">
-            <GoogleButton :start="{ flow: 'Login', returnTo }" :refused="googleError" />
-            <p class="text-center text-sm text-muted-foreground">
-              Had an account before Google, or a new Google account?
-              <RouterLink to="/connect-link" class="text-foreground underline underline-offset-4" data-testid="connect-link">Connect your account</RouterLink>
-            </p>
-          </div>
-      </template>
-      <template #password>
+  <AuthCard title="Sign in" subtitle="Welcome back. Use the email your invite was sent to.">
+    <SignInGate>
+      <div class="flex flex-col gap-5">
+        <template v-if="workspace.googleSignIn">
+          <GoogleButton :start="{ flow: 'Login', returnTo }" :refused="googleError" />
+          <OrDivider>or with your password</OrDivider>
+        </template>
+
         <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
           <p
             v-if="formError"
@@ -112,8 +109,13 @@ const formError = computed(() =>
             Sign in
           </Button>
         </form>
-      </template>
-    </SignInMethodGate>
+
+        <p v-if="workspace.googleSignIn" class="text-sm text-muted-foreground">
+          Have an account, but not with this Google account yet?
+          <RouterLink to="/connect-link" class="whitespace-nowrap text-foreground underline underline-offset-4" data-testid="connect-link">Connect Google</RouterLink>
+        </p>
+      </div>
+    </SignInGate>
 
     <p class="mt-8 border-t pt-5 text-sm text-muted-foreground">
       No account? Ask your workspace admin for an invite.

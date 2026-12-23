@@ -30,10 +30,11 @@ import RolesTable from "../RolesTable.vue";
   <p>In <RouterLink to="/settings/account">Settings → Profile</RouterLink> you change your name and your profile picture. Your picture is shown instead of your initials on cards, tickets and comments; the middle square of the image is used, and removing it brings the initials back. Your email address can't be changed in the app.</p>
 
   <h3>Signing in</h3>
-  <p>Your workspace uses either passwords or Google, the same for everyone. The sign-in page shows which one.</p>
+  <p>You sign in with a password, or with Google when your workspace offers it. You choose when you accept your invitation, and can change it later: your account has one of the two at a time.</p>
   <ul>
-    <li><strong>With a password:</strong> you choose it when you accept your invitation, and change it in Settings → Profile with your current one. That signs you out on every other device. The eye button in a password field shows what you typed. Forgot it? Use "Forgot password?" on the sign-in page.</li>
-    <li><strong>With Google:</strong> choose "Continue with Google" and pick the account with the address you were invited with. There is no password here.</li>
-    <li><strong>Google says you have no access, or you have a new Google account:</strong> if you already had an account here, choose "Connect your account" on the sign-in page and follow the link you get by email. Your boards and tickets stay. If you never had one, ask a Workspace Admin to invite you.</li>
+    <li><strong>With a password:</strong> you change it in Settings → Profile with your current one. That signs you out on every other device. The eye button in a password field shows what you typed. Forgot it? Use "Forgot password?" on the sign-in page.</li>
+    <li><strong>With Google:</strong> choose "Continue with Google" and pick the account with the address you were invited with. If Google says the app is only for people inside an organization, use a password instead.</li>
+    <li><strong>From one to the other:</strong> in Settings → Profile, ask for a link by email. "Connect Google" replaces your password, "Use a password" replaces Google. It signs you out on every other device and disconnects your AI assistants. Your boards and tickets stay.</li>
+    <li><strong>You can't get in, or you have a new Google account:</strong> "Connect Google" and "Forgot password?" on the sign-in page send the same links. If you never had an account, ask a Workspace Admin to invite you.</li>
   </ul>
 </template>

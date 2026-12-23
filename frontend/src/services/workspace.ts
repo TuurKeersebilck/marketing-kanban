@@ -6,11 +6,9 @@ export interface WorkspaceInfo {
   logoUrl: string | null;
 }
 
-/** One per installation, set on the server (#200). */
-export type SignInMethod = "Password" | "Google";
-
 export interface WorkspacePublicInfo extends WorkspaceInfo {
-  signInMethod: SignInMethod;
+  /** Whether Google is there next to passwords: set on the server (#200, #214). */
+  googleSignIn: boolean;
 }
 
 export interface WorkspaceSettings extends WorkspaceInfo {

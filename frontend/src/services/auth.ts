@@ -13,6 +13,8 @@ export interface Me {
   workspaceTimeZone: string;
   /** Your profile picture (#139); null: initials. */
   avatarUrl: string | null;
+  /** False for someone who signs in with Google: an account has one way in at a time (#214). */
+  hasPassword: boolean;
 }
 
 /** The session lives in an HttpOnly cookie the browser handles: these calls never see a token. */
@@ -34,7 +36,7 @@ export const authService = {
   async startGoogle(start: GoogleStart): Promise<string> {
     return (await api.post<{ url: string }>("/auth/google", start)).data.url;
   },
-  /** With Google sign-in: a link to connect a Google account. Like forgotPassword, never says whether the account exists. */
+  /** A link to connect a Google account. Like forgotPassword, never says whether the account exists. */
   async connectLink(email: string): Promise<void> {
     await api.post("/auth/connect-link", { email });
   },

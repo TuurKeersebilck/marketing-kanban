@@ -1,14 +1,16 @@
 # Sign in with Google
 
-By default people sign in with an email address and a password. You can switch your installation to Google instead. It is one or the other for everyone, chosen on the server.
+People sign in with an email address and a password. You can add Google next to it: a **Continue with Google** button on the sign-in page and on the invitation. Everyone then uses what suits them, so someone without a Google account still gets in.
 
-| | Passwords (default) | Google |
+| | Password | Google |
 |---|---|---|
-| What you set in `.env` | nothing | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
-| Accepting an invitation | choose a name and a password | **Continue with Google** |
+| Available | always | when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set in `.env` |
+| Accepting an invitation | choose a name and a password | **Continue with Google**, with the account of the invited address |
 | Signing in | email and password | **Continue with Google** |
-| Forgot how to get in | "Forgot password?" sends a link | "Connect your account" sends a link |
-| Who can use it | anyone with an email address | anyone with a Google account. It doesn't have to be a Gmail address: people can [create one with their own address](https://support.google.com/accounts/answer/27441) |
+| Can't get in | **Forgot password?** sends a link | **Connect Google** sends a link |
+| Who can use it | anyone with an email address | depends on the [audience](#1-create-the-client-at-google) you choose at Google |
+
+An account has **one way in at a time**. Connecting Google removes the password, and choosing a new password disconnects Google. People change it themselves, in **Settings → Profile** or on the sign-in page, always through a link sent to their own email address.
 
 Either way the app is **invite-only**. Google proves who someone is; an invitation decides whether they get in. A Google account without an invitation is refused, and no account is created.
 
@@ -25,8 +27,8 @@ Google changes these pages now and then. If a name differs, look for the closest
 1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project, or choose an existing one.
 2. Open [Google Auth Platform](https://console.cloud.google.com/auth/overview) and register the app when it asks: a name people will recognise, a support address, and a contact address.
 3. For **Audience**, choose:
-   - **External** if you also invite people from outside your organization, or don't use Google Workspace. An invitation is still needed to get in.
-   - **Internal** if only people in your own Google Workspace organization will ever use the app. Google then refuses everyone else, also when you invited them.
+   - **Internal** if you use Google Workspace and Google is for your own colleagues. People from outside sign in with a password: Google refuses them, also when you invited them.
+   - **External** if people from outside should be able to use Google too, or if you don't use Google Workspace. An invitation is still needed to get in.
 4. With External, open [Audience](https://console.cloud.google.com/auth/audience) and publish the app, so that it is **In production**. The app only asks for name, email address and profile; Google doesn't require verification for that. It may ask for one before it shows your logo or app name to people, which is optional.
 5. Open [Clients](https://console.cloud.google.com/auth/clients), choose **Create client**, and as type **Web application**.
 6. Under **Authorized redirect URIs** add your `APP_URL` followed by `/api/auth/google/callback`:
@@ -58,52 +60,49 @@ With only one of the two set the backend refuses to start and says which one is 
 
 ## 3. Check it
 
-1. Open the app in a private window. The sign-in page shows only **Continue with Google**.
-2. Sign in with an account that has no invitation. You should see "This Google account doesn't have access". This proves that Google and the app understand each other, and that strangers stay out.
+1. Open the app in a private window. The sign-in page shows **Continue with Google** above the email and password.
+2. Choose **Continue with Google** with an account that has no invitation. You should see "This Google account doesn't have access". This proves that Google and the app understand each other, and that strangers stay out.
 3. Now get in yourself:
    - **New installation:** see [the first admin](#the-first-admin).
-   - **Existing installation:** see [switching from passwords](#switching-from-passwords-to-google).
+   - **Existing installation:** sign in as you always did. See [accounts that already have a password](#accounts-that-already-have-a-password).
 
 ## The first admin
 
 With no users in the database, the backend creates a Workspace Admin at startup:
 
-- **Passwords:** from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Sign in with those.
-- **Google:** from `ADMIN_EMAIL`, which must be the address of a Google account. `ADMIN_PASSWORD` isn't used. That address gets an email with a link to connect the Google account. The link works for 7 days; **Connect your account** on the sign-in page sends a new one.
+- **With `ADMIN_EMAIL` and `ADMIN_PASSWORD`:** sign in with those. You can connect Google afterwards.
+- **With only `ADMIN_EMAIL`, and Google set up:** that address, which must be the address of a Google account, gets an email with a link to connect it. The link works for 7 days; **Connect Google** on the sign-in page sends a new one.
 
-A typo in `ADMIN_EMAIL`? With Google, correct it and restart, as long as nobody has signed in yet.
+A typo in `ADMIN_EMAIL`? In the second case, correct it and restart, as long as nobody has signed in yet.
 
-Invite a second Workspace Admin soon. If the only one loses their Google account, nobody else can let them back in.
+Invite a second Workspace Admin soon. If the only one loses their mailbox, nobody else can let them back in.
 
-## Switching from passwords to Google
+## Accounts that already have a password
 
-Accounts, roles, boards and tickets stay as they are. People who are signed in stay signed in.
+Nothing changes for them until they want it to. Someone who prefers Google opens **Settings → Profile**, chooses **Connect Google**, and follows the link in the email. The Google account must have the same address as the account in the app; an address can't be changed there.
 
-1. Check that every account's email address is also the address of that person's Google account. An address can't be changed in the app, so invite someone under their Google address first if it differs.
-2. Set up Google as above and restart.
-3. Tell people: open the sign-in page, choose **Connect your account**, enter your email address, and follow the link in the email. This is needed once.
+Connecting removes the password, signs the person out on their other devices, and disconnects their AI assistants.
 
-Connecting removes the old password, signs the person out on their other devices, and disconnects their AI assistants.
+## Taking Google away again
 
-## Switching back to passwords
-
-Remove both `GOOGLE_` variables and restart. People who had connected Google have no password: they choose one through **Forgot password?**. Others can use their old one. Someone who is still signed in from the Google time signs out first: changing a password in the profile asks for the current one, which they don't have. If you later switch to Google again, everyone who chose a new password connects their Google account again.
+Remove both `GOOGLE_` variables and restart. People who signed in with Google have no password: they choose one through **Forgot password?**. Everyone else notices nothing.
 
 ## When something goes wrong
 
 | What you see | What to do |
 |---|---|
 | Google says `redirect_uri_mismatch` | The address under **Authorized redirect URIs** isn't exactly `APP_URL` + `/api/auth/google/callback`. After a change, Google can take from 5 minutes to a few hours to use it |
-| Google says `org_internal`, or that the app is only for one organization | The audience is **Internal** and this person is outside your organization. Change it to External |
+| Google says `org_internal`, or that the app is only for one organization | The audience is **Internal** and this person is outside your organization. They can use a password instead: open the invitation again and choose one, or use **Forgot password?**. Or change the audience to External |
 | Google says `invalid_client` before you can choose an account | `GOOGLE_CLIENT_ID` is wrong, or the client was deleted |
 | "Signing in with Google didn't work" for everyone, after choosing an account | Look in `docker compose logs backend` for `Google sign-in failed`. `invalid_client` there means a wrong or deleted secret. Also check that the server can reach `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com`, and that its clock is right |
 | The same, for one person | They waited more than 15 minutes at Google, or their browser blocks cookies. Try again |
-| "This link is for another address" | They chose another Google account than the one invited. Choose the right one, or invite the address they do use |
-| "You have an account here, but it isn't connected" | Use **Connect your account** once |
+| "This link is for another address" | They chose another Google account than the one invited. Choose the right one, choose a password instead, or invite the address they do use |
+| "You have an account here, but it isn't connected" | Sign in with the password, or use **Connect Google** once |
+| "Email or password is incorrect" for someone who uses Google | They have no password. **Continue with Google**, or **Forgot password?** to choose one instead |
 | A `502` from your own reverse proxy when coming back from Google | Its header buffer is too small. For nginx: `proxy_buffer_size 16k; proxy_buffers 8 16k;` |
 | No email arrives | Check `SMTP_*`, and the log for the reason. Links are sent at most 3 times per hour per account |
 | The backend doesn't start | The last lines of `docker compose logs backend` say which variable is missing |
-| The only admin lost their Google account | If they can still read that mailbox: make a new Google account with the same address and use **Connect your account**. If not, another Workspace Admin invites them under a new address. Without a second admin, someone has to change the address in the database: switching back to passwords doesn't help, because that needs the mailbox too |
+| The only admin lost their Google account | If they can still read that mailbox: **Forgot password?** gives them a password instead. If not, another Workspace Admin invites them under a new address. Without a second admin, someone has to change the address in the database |
 
 ## Replacing the secret
 
@@ -114,5 +113,5 @@ Google allows two secrets at once, so nobody notices: add a second secret on the
 - **When someone leaves**, disable them in the app too (**Settings → Users**). Closing their Google account stops new sign-ins, but a browser that is already signed in here stays signed in for as long as it is used at least every 14 days.
 - Accounts are tied to Google's own account number, not to the email address. Someone who later gets the same address doesn't get the old account.
 - The app asks Google only for the account number, name and email address. It keeps none of Google's tokens and can't read mail, files or calendars. Nothing from Google is loaded on the app's pages.
-- Connecting an AI assistant while your account isn't connected to Google yet? Connect your account first, then start again from the assistant.
-- Two-step verification is Google's: turn it on for your organization there.
+- The app has no two-step verification of its own. People who use Google get Google's: turn it on for your organization there.
+- You can't require Google: whoever has an invitation can choose a password. With an invitation in the wrong hands, a password lets that person in and Google doesn't, so send invitations to the right address.

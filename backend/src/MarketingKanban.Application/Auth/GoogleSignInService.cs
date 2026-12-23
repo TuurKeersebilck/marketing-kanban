@@ -38,7 +38,7 @@ public sealed class GoogleSignInService(
         {
             var normalized = PasswordRules.Normalize(google.Email);
             if (await db.Users.AnyAsync(u => u.NormalizedEmail == normalized && !u.IsDisabled, ct))
-                throw new ForbiddenException("GOOGLE_NOT_CONNECTED", "Your account isn't connected to this Google account yet.");
+                throw new ForbiddenException("GOOGLE_NOT_CONNECTED", "Your account isn't connected to this Google account.");
             var now = time.GetUtcNow();
             if (await db.Invites.AnyAsync(i => i.NormalizedEmail == normalized && i.AcceptedAt == null && i.ExpiresAt > now, ct))
                 throw new ForbiddenException("INVITE_LINK_NEEDED", "Open the link in your invitation email first.");

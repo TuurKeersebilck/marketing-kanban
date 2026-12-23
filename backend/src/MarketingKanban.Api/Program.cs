@@ -89,10 +89,10 @@ try
     var authentication = builder.Services
         .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
         .AddCookie(AuthCookie.Configure);
-    // Passwords, or Google when its client id and secret are set (#200).
+    // Passwords, and Google too when its client id and secret are set (#200, #214).
     var signIn = SignInSettings.From(builder.Configuration["GOOGLE_CLIENT_ID"], builder.Configuration["GOOGLE_CLIENT_SECRET"]);
     builder.Services.AddSingleton(signIn);
-    if (signIn.IsGoogle)
+    if (signIn.HasGoogle)
         authentication.AddGoogleSignIn(signIn, appLinks);
     builder.Services.AddAuthorization();
     builder.Services.AddMcp(); // AI assistants (#156), switched on in Settings
@@ -143,7 +143,7 @@ try
     app.UseMiddleware<HubOriginMiddleware>();
     app.UseMiddleware<McpSwitchMiddleware>();
 
-    if (signIn.IsGoogle)
+    if (signIn.HasGoogle)
         app.UseMiddleware<GoogleCallbackLimitMiddleware>();
     app.UseAuthentication();
     app.UseAuthorization();

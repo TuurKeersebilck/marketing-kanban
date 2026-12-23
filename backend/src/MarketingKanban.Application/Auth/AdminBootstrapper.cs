@@ -8,9 +8,9 @@ using Microsoft.Extensions.Logging;
 namespace MarketingKanban.Application.Auth;
 
 /// <summary>
-/// First run: with no users at all, create the first Workspace Admin from ADMIN_EMAIL. With passwords,
-/// ADMIN_PASSWORD is theirs; with Google (#200) they get an email with the link to connect their account.
-/// Once any user exists this does nothing, so the env vars can stay or go. One exception, with Google: while
+/// First run: with no users at all, create the first Workspace Admin from ADMIN_EMAIL. ADMIN_PASSWORD is theirs;
+/// without one, and with Google set up (#200), they get an email with the link to connect their Google account.
+/// Once any user exists this does nothing, so the env vars can stay or go. One exception, for that link: while
 /// nobody has ever been able to sign in, a corrected ADMIN_EMAIL still counts, or a typo would need a new database.
 /// </summary>
 public sealed class AdminBootstrapper(
@@ -25,19 +25,20 @@ public sealed class AdminBootstrapper(
     {
         if (await db.Users.AnyAsync(cancellationToken))
         {
-            if (signIn.IsGoogle && !string.IsNullOrWhiteSpace(email))
+            if (signIn.HasGoogle && !string.IsNullOrWhiteSpace(email))
                 await CorrectAddressAsync(email.Trim(), cancellationToken);
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(email) || (!signIn.IsGoogle && string.IsNullOrEmpty(password)))
+        var byLink = string.IsNullOrEmpty(password);
+        if (string.IsNullOrWhiteSpace(email) || (byLink && !signIn.HasGoogle))
         {
             logger.LogWarning("No users exist yet. Set {Variables} and restart to create the first admin.",
-                signIn.IsGoogle ? "ADMIN_EMAIL" : "ADMIN_EMAIL and ADMIN_PASSWORD");
+                signIn.HasGoogle ? "ADMIN_EMAIL (with ADMIN_PASSWORD, or without to connect a Google account)" : "ADMIN_EMAIL and ADMIN_PASSWORD");
             return;
         }
 
-        if (!signIn.IsGoogle)
+        if (!byLink)
             PasswordRules.Validate(password!, "ADMIN_PASSWORD");
 
         var user = new User
@@ -50,13 +51,13 @@ public sealed class AdminBootstrapper(
             CreatedAt = time.GetUtcNow(),
         };
         SetAddress(user, email.Trim());
-        if (!signIn.IsGoogle)
+        if (!byLink)
             user.PasswordHash = hasher.HashPassword(user, password!);
         db.Users.Add(user);
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Created the first Workspace Admin");
 
-        if (signIn.IsGoogle)
+        if (byLink)
             await SendLinkAsync(user, cancellationToken);
     }
 
@@ -79,7 +80,7 @@ public sealed class AdminBootstrapper(
     private async Task SendLinkAsync(User user, CancellationToken ct)
     {
         await links.SendFirstAdminLinkAsync(user.Email!, ct);
-        logger.LogInformation("The first Workspace Admin gets an email to connect their Google account. If the link expires, \"Connect your account\" on the sign-in page sends a new one");
+        logger.LogInformation("The first Workspace Admin gets an email to connect their Google account. If the link expires, \"Connect Google\" on the sign-in page sends a new one");
     }
 
     private static void SetAddress(User user, string email)

@@ -7,11 +7,11 @@ const MESSAGES = {
   GOOGLE_LINK_RETRY: "Signing in with Google didn't work. Open the link in your email again.",
   TOO_MANY_ATTEMPTS: "Too many attempts. Try again in a few minutes.",
   GOOGLE_NO_ACCESS: "This Google account doesn't have access. Ask a workspace admin to invite you, or choose another account.",
-  GOOGLE_NOT_CONNECTED: "You have an account here, but it isn't connected to this Google account yet. Use Connect your account below.",
+  GOOGLE_NOT_CONNECTED: "You have an account here, but it isn't connected to this Google account. Sign in with your password, or choose Connect Google below.",
   INVITE_LINK_NEEDED: "You're invited, but not in yet: open the link in your invitation email first.",
   GOOGLE_ACCOUNT_MISMATCH: "That Google account has another email address than this link is for.",
   GOOGLE_ACCOUNT_IN_USE: "That Google account is already connected to someone else here. Ask a workspace admin for help.",
-  USER_EXISTS: "You already have an account here. Go to the sign-in page and continue with Google.",
+  USER_EXISTS: "You already have an account here. Go to the sign-in page.",
   INVITE_INVALID: "This invitation link is invalid or has expired. Ask for a new one.",
 } as const;
 

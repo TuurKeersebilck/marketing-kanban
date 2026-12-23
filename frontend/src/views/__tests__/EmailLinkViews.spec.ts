@@ -29,7 +29,7 @@ function apiError(status: number, code: string, message: string, errors?: Record
 async function mountAt(view: Component, path: string) {
   const pinia = createPinia();
   setActivePinia(pinia);
-  useWorkspaceStore().signInMethod = "Password";
+  useWorkspaceStore().googleSignIn = false;
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push(path);
   const wrapper = mount(view, { global: { plugins: [pinia, router] } });
@@ -37,7 +37,7 @@ async function mountAt(view: Component, path: string) {
   return { wrapper, router };
 }
 
-const me = { id: "1", email: "new@example.test", displayName: "New", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null };
+const me = { id: "1", email: "new@example.test", displayName: "New", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
 describe("AcceptInviteView", () => {
   beforeEach(() => {
