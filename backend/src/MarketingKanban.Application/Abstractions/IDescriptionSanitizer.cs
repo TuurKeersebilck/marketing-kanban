@@ -7,6 +7,12 @@ namespace MarketingKanban.Application.Abstractions;
 public interface IDescriptionSanitizer
 {
     /// <summary>
+    /// Whether text is HTML: it has a tag that a description can hold. "Press &lt;Enter&gt;" and
+    /// "Jan &lt;jan@example.com&gt;" aren't (#220).
+    /// </summary>
+    bool IsHtml(string text);
+
+    /// <summary>
     /// The allowed markup only; images only when they point at an attachment of <paramref name="boardId"/>.
     /// Null for no content (empty paragraphs and whitespace).
     /// </summary>
