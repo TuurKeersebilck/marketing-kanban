@@ -1,5 +1,6 @@
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Authorization;
+using MarketingKanban.Application.Boards;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,7 @@ public sealed record UserDto(
 /// manage the workspace again. Who that is comes from the permission table, not a role name.
 /// </summary>
 public sealed class UserManagementService(IAppDbContext db, IAccessService access, ICurrentUser currentUser,
-    Realtime.IBoardEvents events)
+    TimeProvider time, Realtime.IBoardEvents events)
 {
     public async Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken ct)
     {
@@ -51,10 +52,23 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         if (!ManagerRoles.Contains(role))
             await EnsureAnotherActiveManagerAsync(user.Id, ct);
 
+        var sawEveryBoard = RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView);
         user.WorkspaceRole = role;
         await db.SaveChangesAsync(ct);
+        IReadOnlyList<Guid> changed = [];
+        if (sawEveryBoard && !RolePermissions.Grants(role, null, Permission.BoardView))
+        {
+            // The boards they aren't on are gone for them, as if they were taken off (#221). All boards are locked first
+            // (the lock assigning and removing a member take), then who is on them is read.
+            await db.Boards.ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
+            var gone = await db.Boards.Where(b => !b.Members.Any(m => m.UserId == userId)).Select(b => b.Id).ToListAsync(ct);
+            changed = await BoardLeaver.UnassignAsync(db, gone, user, currentUser.UserId!.Value, time.GetUtcNow(), ct);
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
+        foreach (var boardId in changed)
+            await events.BoardChangedAsync(boardId, CancellationToken.None); // their assignee spots are gone
         return await GetAsync(userId, ct);
     }
 
