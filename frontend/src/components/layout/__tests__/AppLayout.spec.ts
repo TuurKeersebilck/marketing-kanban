@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App.vue";
 import { routes } from "@/router";
+import { boardService } from "@/services/boards";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { pageTitleOverride } from "@/composables/usePageTitle";
 import type { RouteRecordRaw } from "vue-router";
@@ -54,6 +55,16 @@ describe("app shell", () => {
 
     expect(wrapper.text()).toContain("Social Media");
     expect(wrapper.find("[data-testid='no-boards']").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("reads the boards again when you come back to the tab (#219)", async () => {
+    const { wrapper } = await mountAt("/");
+    vi.mocked(boardService.list).mockResolvedValueOnce([{ id: "1", name: "Just added", prefix: "NEW", isArchived: false }]);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Just added");
     wrapper.unmount();
   });
 

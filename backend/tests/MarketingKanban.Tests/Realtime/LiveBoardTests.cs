@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
@@ -246,6 +247,27 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         await As(_admin).PostAsync($"/api/users/{_ann.Id}/disable", null);
         Assert.Equal("boardAccessLost", (await ann.NextAsync()).Event);
+    }
+
+    [Fact]
+    public async Task New_members_can_be_picked_on_open_boards_at_once()
+    {
+        await SetUpAsync();
+        var ann = await ConnectAsync(_ann);
+        await ann.Connection.InvokeAsync<bool>("JoinBoard", _board.Id);
+
+        // Someone with an account is on the board right away.
+        Assert.True((await As(_admin).PostAsJsonAsync($"/api/boards/{_board.Id}/invites", new { email = _bob.Email, role = "Member" })).IsSuccessStatusCode);
+        Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
+
+        // Someone new only once they accept.
+        Assert.True((await As(_admin).PostAsJsonAsync($"/api/boards/{_board.Id}/invites", new { email = "new@example.test", role = "Member" })).IsSuccessStatusCode);
+        Assert.True(await ann.QuietAsync());
+        var mail = NewContext().EmailMessages.Single(m => m.To == "new@example.test").TextBody;
+        var token = Regex.Match(mail, @"/invite#(\S+)").Groups[1].Value;
+        var accepted = await Api.CreateClient().PostAsJsonAsync("/api/invites/accept", new { token, displayName = "New", password = "a good long password" });
+        Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
+        Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
     }
 
     [Fact]

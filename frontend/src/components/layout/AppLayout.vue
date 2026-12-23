@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { Search } from "@lucide/vue";
 import { useRoute } from "vue-router";
+import { useEventListener } from "@vueuse/core";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import AppSidebar from "./AppSidebar.vue";
@@ -12,7 +13,12 @@ import { pageTitleOverride } from "@/composables/usePageTitle";
 
 const route = useRoute();
 // The layout only renders for signed-in users, so this is the moment to load their boards.
-void useWorkspaceStore().loadBoards();
+const workspace = useWorkspaceStore();
+void workspace.loadBoards();
+// Back in this tab: someone may have been added to a board meanwhile (#219).
+useEventListener(document, "visibilitychange", () => {
+  if (document.visibilityState === "visible") void workspace.loadBoards();
+});
 const searching = ref(false);
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /**

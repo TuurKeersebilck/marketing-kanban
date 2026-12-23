@@ -56,6 +56,74 @@ describe("useBoard", () => {
     stop();
   });
 
+  it("looks a board up again that isn't in the list: added to it, or renamed, since it was read (#219)", async () => {
+    vi.mocked(boardService.list).mockResolvedValueOnce(summaries).mockResolvedValue([...summaries, { id: "n", name: "New", prefix: "NEW", isArchived: false }]);
+    vi.mocked(boardService.get).mockResolvedValue(full("n", "NEW"));
+    await useWorkspaceStore().loadBoards();
+    const { state, stop } = run("NEW");
+    await flushPromises();
+
+    expect(state.board.value?.id).toBe("n");
+    expect(state.notFound.value).toBe(false);
+    expect(boardService.list).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("doesn't ask for the list again for a board that is in it, nor twice in a row", async () => {
+    vi.mocked(boardService.list).mockResolvedValue(summaries);
+    vi.mocked(boardService.get).mockResolvedValue(full("a", "AA"));
+    await useWorkspaceStore().loadBoards();
+    const known = run("AA");
+    await flushPromises();
+    expect(boardService.list).toHaveBeenCalledTimes(1);
+    known.stop();
+
+    const unknown = run("HR");
+    await flushPromises();
+    expect(boardService.list).toHaveBeenCalledTimes(2);
+    expect(unknown.state.notFound.value).toBe(true);
+    unknown.stop();
+  });
+
+  it("says it couldn't look, not 'not found', when that second look fails", async () => {
+    vi.mocked(boardService.list).mockResolvedValueOnce(summaries).mockRejectedValue(new Error("network"));
+    await useWorkspaceStore().loadBoards();
+    const { state, stop } = run("NEW");
+    await flushPromises();
+
+    expect(state.notFound.value).toBe(false);
+    expect(state.error.value?.code).toBe("BOARDS_UNAVAILABLE");
+    stop();
+  });
+
+  it("asks once for a board the list has but the server refuses, never without end", async () => {
+    vi.mocked(boardService.list).mockResolvedValue(summaries);
+    // The limit keeps a loop from filling the memory: past it the answer never comes.
+    vi.mocked(boardService.get).mockImplementation(() =>
+      vi.mocked(boardService.get).mock.calls.length > 5 ? new Promise(() => {}) : Promise.reject({ isAxiosError: true, response: { status: 404, data: { code: "BOARD_NOT_FOUND", message: "Board not found." } } }),
+    );
+    const { state, stop } = run("AA");
+    for (let i = 0; i < 20; i++) await flushPromises();
+
+    expect(boardService.get).toHaveBeenCalledTimes(1);
+    expect(state.notFound.value).toBe(true);
+    stop();
+  });
+
+  it("opens the board as soon as the list has it, while 'not found' is on screen", async () => {
+    vi.mocked(boardService.list).mockResolvedValue(summaries);
+    vi.mocked(boardService.get).mockResolvedValue(full("n", "NEW"));
+    const { state, stop } = run("NEW");
+    await flushPromises();
+    expect(state.notFound.value).toBe(true);
+
+    vi.mocked(boardService.list).mockResolvedValue([...summaries, { id: "n", name: "New", prefix: "NEW", isArchived: false }]);
+    await useWorkspaceStore().loadBoards();
+    await flushPromises();
+    expect(state.board.value?.id).toBe("n");
+    stop();
+  });
+
   describe("a board shown before (#181)", () => {
     const kept = (board: Board) => keepBoard({ board, tickets: [], labels: [], assignable: [] });
     beforeEach(() => {
@@ -170,6 +238,22 @@ describe("useBoard", () => {
 
     expect(state.board.value).toBeNull();
     stop();
+  });
+});
+
+describe("the list of boards", () => {
+  it("never loses a board made here while an older answer was on its way (#219)", async () => {
+    vi.resetAllMocks();
+    setActivePinia(createPinia());
+    const workspace = useWorkspaceStore();
+    const made = { id: "n", name: "New", prefix: "NEW", isArchived: false };
+    let answer!: (list: typeof summaries) => void;
+    vi.mocked(boardService.list).mockReturnValueOnce(new Promise((r) => (answer = r))).mockResolvedValue([...summaries, made]);
+    const loading = workspace.loadBoards();
+    workspace.upsertBoard(made);
+    answer(summaries);
+    expect(await loading).toBe(true);
+    expect(workspace.boardByPrefix("NEW")).toEqual(made);
   });
 });
 

@@ -132,7 +132,7 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
               </SidebarMenuButton>
             </SidebarMenuItem>
             <li
-              v-if="!boardsLoading && boards.length === 0"
+              v-if="(boardsLoaded || !boardsLoading) && boards.length === 0"
               class="text-muted-foreground px-2 py-1.5 text-xs group-data-[collapsible=icon]:hidden"
               data-testid="no-boards"
             >

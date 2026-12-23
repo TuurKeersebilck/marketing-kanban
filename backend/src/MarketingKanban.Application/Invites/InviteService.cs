@@ -2,6 +2,7 @@ using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Email;
+using MarketingKanban.Application.Realtime;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
@@ -50,7 +51,8 @@ public sealed class InviteService(
     IPasswordHasher<User> hasher,
     Branding branding,
     SignInSettings signIn,
-    TimeProvider time)
+    TimeProvider time,
+    IBoardEvents events)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
@@ -95,6 +97,8 @@ public sealed class InviteService(
             ? await AddExistingUserAsync(existing, boardId, role, ct)
             : await InviteNewToBoardAsync(boardId, email, normalized, role, ct);
         await tx.CommitAsync(ct);
+        if (result.Outcome == InviteOutcome.AddedToBoard)
+            await events.BoardChangedAsync(boardId, ct); // open boards offer the new member at once (#219)
         return result;
     }
 
@@ -421,6 +425,8 @@ public sealed class InviteService(
             throw;
         }
         await tx.CommitAsync(ct);
+        foreach (var b in boards)
+            await events.BoardChangedAsync(b.BoardId, CancellationToken.None); // open boards offer the new member at once (#219)
         return user.Id;
     }
 
