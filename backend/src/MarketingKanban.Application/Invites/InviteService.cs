@@ -101,7 +101,8 @@ public sealed class InviteService(
     private async Task<InviteResult> InviteNewToBoardAsync(Guid boardId, string email, string normalized, BoardRole role, CancellationToken ct)
     {
         var invite = await OpenInviteAsync(normalized, ct) ?? Add(normalized);
-        if (invite.ExpiresAt <= time.GetUtcNow())
+        var isOpen = invite.ExpiresAt > time.GetUtcNow();
+        if (!isOpen)
         {
             // What an expired invite gave is over. A Board Admin must not bring it back to life, least of all an
             // admin role: it starts again with only this board.
@@ -114,7 +115,7 @@ public sealed class InviteService(
         else
             invite.Boards.Add(new InviteBoard { InviteId = invite.Id, BoardId = boardId, Role = role });
 
-        await SendAsync(invite, email, ct);
+        await SendAsync(invite, isOpen ? invite.Email : email, ct); // to the address it was made for, not another spelling of it
         await db.SaveChangesAsync(ct);
         return new InviteResult(InviteOutcome.Invited, email);
     }

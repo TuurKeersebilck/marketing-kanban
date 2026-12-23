@@ -21,11 +21,10 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
  * once the board has loaded, which is when it sets the title override; while it loads or when the board
  * isn't found, the bar shows the title.
  */
-const OWN_HEADER_ROUTES = new Set(["settings", "settings-account", "settings-users", "settings-notifications", "help"]);
 const BOARD_HEADER_ROUTES = new Set(["board", "board-backlog", "board-archived", "board-recurring", "board-settings"]);
 const titleInPage = computed(() => {
   const name = String(route.name);
-  return OWN_HEADER_ROUTES.has(name) || (BOARD_HEADER_ROUTES.has(name) && pageTitleOverride.value !== null);
+  return name.startsWith("settings") || name === "help" || (BOARD_HEADER_ROUTES.has(name) && pageTitleOverride.value !== null);
 });
 const title = computed(() => pageTitleOverride.value ?? (route.meta.title as string | undefined) ?? "");
 </script>

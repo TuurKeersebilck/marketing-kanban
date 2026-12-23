@@ -205,7 +205,7 @@ function boardsLabel(user: WorkspaceUser) {
           <Table>
             <TableHeader class="bg-muted/40">
               <TableRow class="hover:bg-transparent">
-                <TableHead class="pl-4 sm:pl-5">Person</TableHead>
+                <TableHead class="pl-4 sm:pl-5 md:w-2/5">Person</TableHead>
                 <TableHead class="w-28 sm:w-40"><span class="sm:hidden">Role</span><span class="hidden sm:inline">Workspace role</span></TableHead>
                 <TableHead class="hidden md:table-cell">Boards</TableHead>
                 <TableHead class="w-12 pr-3 sm:w-14 sm:pr-4"><span class="sr-only">Actions</span></TableHead>
