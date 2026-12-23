@@ -216,6 +216,26 @@ public class GoogleLoginTests(PostgresFixture fixture) : GoogleTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_longer_address_never_stops_someone_from_signing_in()
+    {
+        await AddUserAsync("ann@example.test", Ann.Subject);
+        Assert.Equal("/", await Browser().GoAsync("Login", Ann, returnTo: "/connect?client_id=" + new string('a', 4000)));
+    }
+
+    [Fact]
+    public async Task Unfinished_trips_do_not_pile_up_cookies()
+    {
+        await AddUserAsync("ann@example.test", Ann.Subject);
+        var browser = Browser();
+        for (var i = 0; i < 12; i++)
+        {
+            await browser.StartUrlAsync("Login");
+            Assert.InRange(browser.Cookies.Count, 2, 8);
+        }
+        Assert.Equal("/", await browser.GoAsync("Login", Ann));
+    }
+
+    [Fact]
     public async Task Cancelling_at_Google_returns_to_the_sign_in_page_and_remembers_the_destination()
     {
         var browser = Browser();
@@ -350,7 +370,7 @@ public class GoogleAttackTests(PostgresFixture fixture) : GoogleTestBase(fixture
     public async Task Starting_is_rate_limited()
     {
         var browser = Browser();
-        for (var i = 0; i < LoginRateLimit.PermitsPerMinute; i++)
+        for (var i = 0; i < LoginRateLimit.GoogleStartsPerMinute; i++)
             await browser.StartUrlAsync("Login");
         Assert.Equal(HttpStatusCode.TooManyRequests, (await browser.StartAsync("Login")).StatusCode);
     }
@@ -615,6 +635,13 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
 
         // Without a password nothing signs in, also not an empty one.
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/login", new { email = "ann@example.test", password = TestUsers.Password })).StatusCode);
+        // Still signed in from before the switch: told what to do, not that a password they never had is wrong.
+        var before = Browser();
+        Assert.Equal("/", await before.GoAsync("Login", Ann));
+        var change = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password") { Content = JsonContent.Create(new { currentPassword = "anything", newPassword = "a brand new password" }) };
+        change.Headers.Add("Cookie", string.Join("; ", before.Cookies.Select(c => $"{c.Key}={c.Value}")));
+        Assert.Equal("NO_PASSWORD_YET", await Code(await client.SendAsync(change)));
+
         await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = "ann@example.test" });
         var token = await TokenFromMailAsync("ann@example.test", "reset-password");
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/reset-password", new { token, password = "a brand new password" })).StatusCode);

@@ -16,6 +16,9 @@ public static class LoginRateLimit
     public const string Policy = "login";
     public const string EmailLinkPolicy = "email-link";
     public const int PermitsPerMinute = 10;
+    /// <summary>Starting a trip to Google (#200), per IP. Nothing can be guessed there, and a whole office signs in or connects from one IP.</summary>
+    public const string GooglePolicy = "google";
+    public const int GoogleStartsPerMinute = 30;
     /// <summary>AI assistants registering and getting tokens (#156), per IP: one provider's servers sign in many people.</summary>
     public const string McpSignInPolicy = "mcp-sign-in";
     public const int McpSignInsPerMinute = 60;
@@ -35,6 +38,7 @@ public static class LoginRateLimit
             }));
         PerMinute(Policy, PermitsPerMinute, Ip);
         PerMinute(EmailLinkPolicy, PermitsPerMinute, Ip);
+        PerMinute(GooglePolicy, GoogleStartsPerMinute, Ip);
         PerMinute(McpSignInPolicy, McpSignInsPerMinute, Ip);
         PerMinute(McpPolicy, McpCallsPerMinute, ctx => ctx.User.FindFirstValue(Mcp.McpTokenHandler.ConnectionClaim) ?? Ip(ctx));
 

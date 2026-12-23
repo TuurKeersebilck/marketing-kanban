@@ -11,7 +11,7 @@ namespace MarketingKanban.Api.Middleware;
 /// </summary>
 public sealed class GoogleCallbackLimitMiddleware(RequestDelegate next, AppLinks links) : IDisposable
 {
-    public const int PermitsPerMinute = 2 * LoginRateLimit.PermitsPerMinute;
+    public const int PermitsPerMinute = 2 * LoginRateLimit.GoogleStartsPerMinute;
 
     private readonly PartitionedRateLimiter<HttpContext> _limiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
         RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",

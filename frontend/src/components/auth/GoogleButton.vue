@@ -29,17 +29,26 @@ const message = computed(() => {
   return props.refused?.message ?? null;
 });
 
+/** useLinkToken took the link's token out of the address. Back from Google may load the page afresh, which needs it there. */
+function showToken(on: boolean) {
+  if (!props.start.token) return;
+  window.history.replaceState(window.history.state, "", window.location.pathname + (on ? `#${props.start.token}` : ""));
+}
+
 async function go() {
   if (loading.value || leaving.value) return;
   const url = await startGoogle({ ...props.start, chooseAccount: chooseAnother.value });
   if (!url) return;
   leaving.value = true;
+  showToken(true);
   browser.assign(url);
 }
 
 // Back from Google with the Back button: the browser may show this page as it was left, still waiting.
 const onPageShow = (event: PageTransitionEvent) => {
-  if (event.persisted) leaving.value = false;
+  if (!event.persisted) return;
+  leaving.value = false;
+  showToken(false);
 };
 onMounted(() => window.addEventListener("pageshow", onPageShow));
 onBeforeUnmount(() => window.removeEventListener("pageshow", onPageShow));

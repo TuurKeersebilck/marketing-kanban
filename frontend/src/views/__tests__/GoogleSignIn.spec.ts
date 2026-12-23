@@ -176,6 +176,16 @@ describe("invitations with Google", () => {
     expect(authService.startGoogle).toHaveBeenCalledWith({ flow: "Invite", token: "tok", chooseAccount: false });
   });
 
+  it("keeps the link working when Back loads the page afresh", async () => {
+    window.history.replaceState(null, "", "/invite");
+    const wrapper = await mountAt(AcceptInviteView, "/invite#tok");
+    expect(window.location.hash).toBe("");
+    await click(wrapper);
+    expect(window.location.hash).toBe("#tok");
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(window.location.hash).toBe("");
+  });
+
   it("after the wrong account it names the right one, and the link still works", async () => {
     const wrapper = await mountAt(AcceptInviteView, "/invite?error=GOOGLE_ACCOUNT_MISMATCH#tok");
     expect(wrapper.get("[data-testid=google-error]").text()).toContain("This link is for ann@example.test");

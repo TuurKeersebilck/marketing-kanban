@@ -33,9 +33,7 @@ public sealed record ChangePasswordRequest(
 public sealed record GoogleStartRequest(
     [Required] GoogleFlow? Flow,
     [MaxLength(100)] string? Token = null,
-    // Room for the AI assistant approval page, whose address holds the assistant's whole registration. More would make
-    // Google's address back too long for nginx (8 KB).
-    [MaxLength(4000)] string? ReturnTo = null,
+    string? ReturnTo = null,
     bool ChooseAccount = false);
 
 public sealed record GoogleStartDto(string Url);
@@ -68,7 +66,7 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     [HttpPost("google")]
     [AllowAnonymous]
     [ForSignInMethod(SignInMethod.Google)]
-    [EnableRateLimiting(LoginRateLimit.Policy)]
+    [EnableRateLimiting(LoginRateLimit.GooglePolicy)]
     public async Task<ActionResult<GoogleStartDto>> Google(GoogleStartRequest request, [FromServices] InviteService invites, CancellationToken ct)
     {
         // A link that no longer works is refused here, before the trip to Google.
@@ -80,6 +78,7 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
             default: throw new Domain.Exceptions.ValidationException("VALIDATION_FAILED", "Unknown sign-in flow.");
         }
 
+        GoogleSignIn.ForgetOldTrips(HttpContext);
         await HttpContext.ChallengeAsync(GoogleSignIn.Scheme,
             GoogleSignIn.Properties(request.Flow.Value, request.Token, request.ReturnTo, request.ChooseAccount));
         // The handler answers with a redirect, which a fetch can't follow to another site: hand over the address.

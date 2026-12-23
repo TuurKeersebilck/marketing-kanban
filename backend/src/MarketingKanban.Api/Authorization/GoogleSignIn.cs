@@ -49,8 +49,8 @@ public static class GoogleSignIn
             o.ResponseMode = OpenIdConnectResponseMode.Query;
             // __Host- like the session cookie: another app on a sibling subdomain can't plant them, which would let
             // it finish a trip it started itself in someone else's browser.
-            Harden(o.CorrelationCookie, "__Host-mk-google-trip.");
-            Harden(o.NonceCookie, "__Host-mk-google-nonce.");
+            Harden(o.CorrelationCookie, CookiePrefix + "trip.");
+            Harden(o.NonceCookie, CookiePrefix + "nonce.");
             o.UsePkce = true;
             o.Scope.Clear();
             o.Scope.Add("openid");
@@ -91,6 +91,22 @@ public static class GoogleSignIn
             };
         });
 
+    private const string CookiePrefix = "__Host-mk-google-";
+    /// <summary>Two per trip, so four trips can be under way in different tabs.</summary>
+    private const int MaxTripCookies = 8;
+
+    /// <summary>
+    /// Every trip leaves cookies until it comes back or 15 minutes pass, and they go along with every request. Someone
+    /// who keeps pressing Back at Google would collect so many that nginx refuses the whole app: drop them in time.
+    /// </summary>
+    public static void ForgetOldTrips(HttpContext http)
+    {
+        var trips = http.Request.Cookies.Keys.Where(k => k.StartsWith(CookiePrefix, StringComparison.Ordinal)).ToList();
+        if (trips.Count < MaxTripCookies) return;
+        foreach (var name in trips)
+            http.Response.Cookies.Delete(name, new CookieOptions { Path = "/", Secure = true, HttpOnly = true, SameSite = SameSiteMode.Lax });
+    }
+
     private static void Harden(CookieBuilder cookie, string name)
     {
         cookie.Name = name;
@@ -100,11 +116,15 @@ public static class GoogleSignIn
         cookie.SecurePolicy = CookieSecurePolicy.Always;
     }
 
+    public const int MaxReturnTo = 4000;
+
     public static AuthenticationProperties Properties(GoogleFlow flow, string? token, string? returnTo, bool chooseAccount)
     {
         var properties = new AuthenticationProperties { Items = { [FlowKey] = flow.ToString() } };
         if (flow != GoogleFlow.Login) properties.Items[TokenKey] = token;
-        else if (returnTo is not null) properties.Items[ReturnToKey] = returnTo;
+        // Room for the AI assistant approval page, whose address holds the assistant's registration. A longer one would
+        // make Google's address back too long for nginx (8 KB): then sign in and open the home page.
+        else if (returnTo is { Length: <= MaxReturnTo }) properties.Items[ReturnToKey] = returnTo;
         if (chooseAccount || flow != GoogleFlow.Login) properties.Items[ChooseAccountKey] = "1";
         return properties;
     }
