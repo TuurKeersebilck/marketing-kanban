@@ -17,8 +17,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
+import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
-import { toApiError } from "@/lib/apiError";
 import { CUSTOM_FIELD_TYPES, fieldIcon, fieldLabel, TICKET_FIELDS } from "@/lib/ticketFields";
 import { boardService, CUSTOM_FIELD_MAX_PER_BOARD, customFieldService, type Board, type BoardField } from "@/services/boards";
 
@@ -28,52 +28,50 @@ import { boardService, CUSTOM_FIELD_MAX_PER_BOARD, customFieldService, type Boar
  */
 const props = defineProps<{ board: Board }>();
 const emit = defineEmits<{ changed: [board: Board] }>();
-
 const toast = useAppToast();
+
 /** What is on screen: ahead of the server while a save runs. */
 const fields = ref<BoardField[]>([]);
 const saving = ref(false);
 const dragging = ref(false);
 useActiveDrag(dragging);
-let saveAgain = false;
 watch(() => props.board.fields, (saved) => {
   if (!saving.value) fields.value = [...saved];
 }, { immediate: true });
 
+const custom = computed(() => fields.value.filter((f) => f.type));
 /** The built-in ones first, in their usual order; the board's own keep theirs. */
 const defaults = computed(() => {
   const order = Object.keys(TICKET_FIELDS);
   const place = (f: BoardField) => (f.type ? order.length : order.indexOf(f.key));
   return [...fields.value].sort((a, b) => place(a) - place(b));
 });
-const isDefault = computed(() => fields.value.every((f, i) => !f.isHidden && f.key === defaults.value[i]!.key));
+/** With several of its own only the server knows which was added first: Reset stays available then. */
+const isDefault = computed(() => custom.value.length < 2 && fields.value.every((f, i) => !f.isHidden && f.key === defaults.value[i]!.key));
 
-/** The whole list, one request at a time; a change made meanwhile goes after it. When it fails the saved list comes back. */
+const { execute: arrange } = useApiCall(boardService.arrangeFields, { errorToast: true });
+/** What still has to go to the server: every field in order, or an empty list for the default. */
+let next: BoardField[] | null = null;
+/** One request at a time; a change made meanwhile goes after it. When one fails, what the server has comes back. */
 async function save(list = fields.value) {
-  if (saving.value) {
-    saveAgain = true;
-    return;
-  }
+  next = list;
+  if (saving.value) return;
+  let saved = props.board.fields;
   // Dropped where it was.
-  if (list.every((f, i) => f.key === props.board.fields[i]?.key && f.isHidden === props.board.fields[i]?.isHidden)) return;
+  if (list.length && list.every((f, i) => f.key === saved[i]?.key && f.isHidden === saved[i]?.isHidden)) return;
   saving.value = true;
   const boardId = props.board.id;
-  try {
-    let updated: Board;
-    do {
-      saveAgain = false;
-      updated = await boardService.arrangeFields(boardId, list);
-      list = fields.value;
-    } while (saveAgain);
-    saving.value = false;
-    fields.value = [...updated.fields];
+  while (next) {
+    const sending: BoardField[] = next;
+    next = null;
+    const updated = await arrange(boardId, sending);
+    if (!updated) break;
+    saved = updated.fields;
     emit("changed", updated);
-  } catch (err) {
-    saving.value = false;
-    saveAgain = false;
-    fields.value = [...props.board.fields];
-    toast.error(toApiError(err).message);
   }
+  next = null;
+  saving.value = false;
+  fields.value = [...saved];
 }
 
 function onDragEnd() {
@@ -104,10 +102,9 @@ function show(field: BoardField, on: boolean) {
 }
 function reset() {
   fields.value = defaults.value.map((f) => ({ ...f, isHidden: false }));
-  void save();
+  void save([]); // no layout of its own any more: a property added in a later version gets its usual place
 }
 
-const custom = computed(() => fields.value.filter((f) => f.type));
 const full = computed(() => custom.value.length >= CUSTOM_FIELD_MAX_PER_BOARD);
 const dialogOpen = ref(false);
 const editing = ref<BoardField | null>(null);
@@ -121,17 +118,15 @@ const deleteTarget = ref<BoardField | null>(null);
 const confirmOpen = ref(false);
 /** How many tickets lose something: undefined while it is read, null when that failed. */
 const inUse = ref<number | null>();
+const { execute: readUsage } = useApiCall(customFieldService.usage);
+const { execute: sendRemove } = useApiCall(customFieldService.remove, { errorToast: true });
 async function askDelete(field: BoardField) {
   dialogOpen.value = false;
   deleteTarget.value = field;
   inUse.value = undefined;
   confirmOpen.value = true;
-  try {
-    const { tickets } = await customFieldService.usage(props.board.id, field.key);
-    if (deleteTarget.value === field) inUse.value = tickets;
-  } catch {
-    if (deleteTarget.value === field) inUse.value = null;
-  }
+  const usage = await readUsage(props.board.id, field.key);
+  if (deleteTarget.value?.key === field.key) inUse.value = usage?.tickets ?? null;
 }
 const deleteText = computed(() => {
   if (inUse.value === undefined) return "Checking which tickets use it…";
@@ -142,12 +137,10 @@ const deleteText = computed(() => {
 async function remove() {
   const target = deleteTarget.value;
   if (!target) return;
-  try {
-    emit("changed", await customFieldService.remove(props.board.id, target.key));
-    toast.success(`Field ${fieldLabel(target)} deleted`);
-  } catch (err) {
-    toast.error(toApiError(err).message);
-  }
+  const updated = await sendRemove(props.board.id, target.key);
+  if (!updated) return;
+  emit("changed", updated);
+  toast.success(`Field ${fieldLabel(target)} deleted`);
 }
 </script>
 
