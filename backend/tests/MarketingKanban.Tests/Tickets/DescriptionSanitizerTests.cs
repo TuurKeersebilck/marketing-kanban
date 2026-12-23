@@ -36,6 +36,14 @@ public class DescriptionSanitizerTests
     [InlineData("")]
     public void Any_other_text_is_not(string text) => Assert.False(new DescriptionSanitizer().IsHtml(text));
 
+    [Theory]
+    [InlineData("<h2>Summary</h2>", false)] // a comment has no headings: they would run into the text
+    [InlineData("use the <input> element", false)]
+    [InlineData("<p>a</p>", true)]
+    [InlineData("<ul><li>a</li></ul>", true)]
+    public void A_comment_only_counts_the_tags_it_can_show(string text, bool html) =>
+        Assert.Equal(html, new DescriptionSanitizer().IsHtml(text, forComment: true));
+
     [Fact]
     public void Deciding_that_stays_fast_for_long_odd_text()
     {

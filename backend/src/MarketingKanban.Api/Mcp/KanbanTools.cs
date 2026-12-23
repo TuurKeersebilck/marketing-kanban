@@ -204,10 +204,10 @@ public sealed partial class KanbanTools(
 
     [McpServerTool(Name = "add_comment", Title = "Comment on a ticket", Destructive = false, OpenWorld = false)]
     [Description("Adds a comment in the user's name. People watching the ticket are notified.")]
-    public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text, or HTML with " + Tags)] string text, CancellationToken ct)
+    public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text, or HTML with " + CommentTags)] string text, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
-        var c = await comments.AddAsync(b.Id, t.Id, Html(text), ct);
+        var c = await comments.AddAsync(b.Id, t.Id, Html(text, forComment: true), ct);
         return new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body);
     }
 
@@ -339,11 +339,14 @@ public sealed partial class KanbanTools(
         : Enum.GetValues<TicketPriority>().Where(p => Same(p.ToString(), text.Trim())).Select(p => (TicketPriority?)p).FirstOrDefault()
           ?? throw new ValidationException("VALIDATION_FAILED", "priority must be Low, Medium, High or Urgent.");
 
-    /// <summary>What a description or comment can hold, for the assistant: anything else would be dropped or show as it was typed.</summary>
+    /// <summary>What a comment can hold, for the assistant: anything else would be dropped or show as it was typed.</summary>
+    private const string CommentTags = "p, br, strong, em, u, s, code, pre, blockquote, ul, ol, li and a. No headings, tables or other tags";
+
+    /// <summary>The same for a description.</summary>
     private const string Tags = "p, br, h1 to h3, strong, em, u, s, code, pre, blockquote, ul, ol, li and a. No tables or other tags";
 
     /// <summary>Plain text becomes paragraphs, as it was written; HTML goes on as it is, to the sanitizer in the service.</summary>
-    private string Html(string text) => sanitizer.IsHtml(text)
+    private string Html(string text, bool forComment = false) => sanitizer.IsHtml(text, forComment)
         ? text
         : string.Concat(text.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(p => $"<p>{WebUtility.HtmlEncode(p).Replace("\n", "<br>")}</p>"));
