@@ -88,7 +88,10 @@ public sealed class CommentService(
         {
             comment.Body = body;
             comment.EditedAt = time.GetUtcNow();
-            await NotifyMentionsAsync(comment, ct); // only people this comment never notified
+            // Taken out: nothing to notify them of anymore. Put back later, it counts as a new mention.
+            var takenOut = comment.NotifiedMentions.Except(sanitizer.MentionIds(body)).ToList();
+            comment.NotifiedMentions = comment.NotifiedMentions.Except(takenOut).ToList();
+            await NotifyMentionsAsync(comment, ct); // only people this comment hasn't notified yet
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             try
             {
@@ -102,6 +105,8 @@ public sealed class CommentService(
                     throw NotFound();
                 throw;
             }
+            if (takenOut.Count > 0)
+                await notifier.WithdrawMentionsAsync(comment.TicketId, commentId, takenOut, ct);
             await notifier.UpdateCommentAsync(commentId, body, ct);
             await tx.CommitAsync(ct);
         }

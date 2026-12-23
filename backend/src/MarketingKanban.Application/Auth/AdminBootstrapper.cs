@@ -11,7 +11,8 @@ namespace MarketingKanban.Application.Auth;
 /// First run: with no users at all, create the first Workspace Admin from ADMIN_EMAIL. ADMIN_PASSWORD is theirs;
 /// without one, and with Google set up (#200), they get an email with the link to connect their Google account.
 /// Once any user exists this does nothing, so the env vars can stay or go. One exception, for that link: while
-/// nobody has ever been able to sign in, a corrected ADMIN_EMAIL still counts, or a typo would need a new database.
+/// nobody has ever been able to sign in, a corrected ADMIN_EMAIL and an ADMIN_PASSWORD set later still count, or a
+/// typo or a mail that never arrives would need a new database.
 /// </summary>
 public sealed class AdminBootstrapper(
     IAppDbContext db,
@@ -25,8 +26,8 @@ public sealed class AdminBootstrapper(
     {
         if (await db.Users.AnyAsync(cancellationToken))
         {
-            if (signIn.HasGoogle && !string.IsNullOrWhiteSpace(email))
-                await CorrectAddressAsync(email.Trim(), cancellationToken);
+            if (!string.IsNullOrWhiteSpace(email))
+                await CorrectAsync(email.Trim(), password, cancellationToken);
             return;
         }
 
@@ -62,12 +63,23 @@ public sealed class AdminBootstrapper(
     }
 
     /// <summary>Only for the one account this class made, before anyone connected it: no password, no Google account.</summary>
-    private async Task CorrectAddressAsync(string email, CancellationToken ct)
+    private async Task CorrectAsync(string email, string? password, CancellationToken ct)
     {
         var users = await db.Users.OrderBy(u => u.CreatedAt).Take(2).ToListAsync(ct);
-        if (users is not [{ PasswordHash: null, WorkspaceRole: WorkspaceRole.Admin } user]
-            || user.NormalizedEmail == PasswordRules.Normalize(email)
-            || await db.UserLogins.AnyAsync(ct))
+        if (users is not [{ PasswordHash: null, WorkspaceRole: WorkspaceRole.Admin } user] || await db.UserLogins.AnyAsync(ct))
+            return;
+
+        if (!string.IsNullOrEmpty(password))
+        {
+            PasswordRules.Validate(password, "ADMIN_PASSWORD");
+            SetAddress(user, email);
+            user.PasswordHash = hasher.HashPassword(user, password);
+            await db.PasswordResetTokens.Where(t => t.UserId == user.Id).ExecuteDeleteAsync(ct); // the link isn't needed anymore
+            await db.SaveChangesAsync(ct);
+            logger.LogInformation("ADMIN_PASSWORD was set before the first Workspace Admin could sign in: it is their password now");
+            return;
+        }
+        if (!signIn.HasGoogle || user.NormalizedEmail == PasswordRules.Normalize(email))
             return;
 
         SetAddress(user, email);

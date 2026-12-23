@@ -267,6 +267,65 @@ public class MentionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Someone_taken_out_of_a_comment_is_not_told_anymore()
+    {
+        await SetUpAsync();
+        var id = (await Json(await Comment($"<p>{Mention(_carol)} {Mention(_admin)} salary list</p>"))).GetProperty("id").GetGuid();
+
+        await Edit(id, $"<p>{Mention(_admin)} see the list</p>");
+
+        Assert.Empty(Bell(_carol));
+        Assert.Single(Bell(_admin));
+        await Digest();
+        Assert.Empty(MailsTo(_carol));
+        Assert.Contains("see the list", Assert.Single(MailsTo(_admin)).TextBody);
+        // Put back: a new mention.
+        await Edit(id, $"<p>{Mention(_carol)} {Mention(_admin)} see the list</p>");
+        Assert.Single(Bell(_carol));
+        await Digest();
+        Assert.Single(MailsTo(_carol));
+        Assert.Single(MailsTo(_admin));
+    }
+
+    [Fact]
+    public async Task A_watcher_taken_out_of_a_comment_still_hears_once_that_someone_commented()
+    {
+        await SetUpAsync();
+        var id = (await Json(await Comment($"<p>{Mention(_watcher)} first</p>"))).GetProperty("id").GetGuid();
+
+        await Edit(id, "<p>second</p>");
+        var item = Assert.Single(Bell(_watcher));
+        Assert.Equal((NotificationEvent.Commented, "commented: “second”"), (item.Event, item.Text));
+
+        // Mentioned after all and taken out again: "commented" is there already.
+        await Edit(id, $"<p>{Mention(_watcher)} third</p>");
+        Assert.Equal(2, Bell(_watcher).Count);
+        await Edit(id, "<p>fourth</p>");
+        Assert.Equal("commented: “fourth”", Assert.Single(Bell(_watcher)).Text);
+        await Digest();
+        var mail = Assert.Single(MailsTo(_watcher)).TextBody;
+        Assert.Contains("fourth", mail);
+        Assert.DoesNotContain("mentioned you", mail);
+        Assert.Equal(mail.IndexOf("commented", StringComparison.Ordinal), mail.LastIndexOf("commented", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_watcher_without_comment_emails_gets_none_after_being_taken_out()
+    {
+        await SetUpAsync();
+        await using (var db = NewContext())
+        {
+            db.Set<UserNotificationPreference>().Add(new UserNotificationPreference { UserId = _watcher.Id, Event = NotificationEvent.Commented, Enabled = false });
+            await db.SaveChangesAsync();
+        }
+        var id = (await Json(await Comment($"<p>{Mention(_watcher)} first</p>"))).GetProperty("id").GetGuid();
+        await Edit(id, "<p>second</p>");
+        await Digest();
+        Assert.Empty(MailsTo(_watcher));
+        Assert.Equal(NotificationEvent.Commented, Assert.Single(Bell(_watcher)).Event);
+    }
+
+    [Fact]
     public async Task Deleting_a_comment_leaves_other_notifications_and_older_ones_alone()
     {
         await SetUpAsync();

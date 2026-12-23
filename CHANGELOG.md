@@ -21,12 +21,12 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
 ### Fixed
-- A Workspace Admin who is made a Member is no longer assigned to tickets on boards they can't open, nor to recurring tickets there (#221)
+- A Workspace Admin who is made a Member is no longer assigned to tickets on boards they can't open, nor to recurring tickets there. Open boards show at once who can be assigned after such a change (#221)
 - Text from an AI assistant with signs like `<Enter>` or `<jan@example.com>` arrives as it was written; that part used to disappear, and the line breaks with it (#220)
 - Someone who is added to a board while the app is open can follow a link to it right away, instead of "Board not found" until a reload; the sidebar is up to date again when you come back to the tab. People who have that board open can assign them at once (#219)
 - After an update, a tab that was still open loads the new version when a page needs it, where a click used to do nothing. A ticket's text editor that can't be loaded says so. And a file that wasn't found during the update is no longer remembered for a year (#218)
 - Deleting a ticket no longer breaks the images in tickets and recurring tickets that copied its description (#217)
-- A deleted comment disappears from the bell, and from emails that still have to go out. After an edit, both show the new text (#216)
+- A deleted comment disappears from the bell, and from emails that still have to go out. After an edit, both show the new text, and someone who is no longer mentioned in it isn't told anymore (#216)
 - On a server without a CDN in front, someone could get around the limit on sign-in attempts per address by making up addresses. The limit per email address did hold (#215)
 - Adding a link to the description of a recurring ticket saved the ticket and closed the window (#192)
 - Typing a due date saved every step of it: no date, other days and the year 0002, each with a line in the history. It saves once now, after the typing, and says so when a date isn't whole

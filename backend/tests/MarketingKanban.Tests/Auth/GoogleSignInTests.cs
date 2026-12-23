@@ -811,6 +811,31 @@ public class SignInMethodTests(PostgresFixture fixture) : GoogleTestBase(fixture
     }
 
     [Fact]
+    public async Task A_password_set_later_still_lets_the_first_admin_in_when_the_mail_never_came()
+    {
+        await BootstrapAsync("ann@example.test");
+        var link = await TokenFromMailAsync("ann@example.test", "connect-account");
+        await BootstrapAsync("ann@example.test", "a good long password");
+
+        var login = await Api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = "ann@example.test", password = "a good long password" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal("CONNECT_LINK_INVALID", await Code(await Browser().StartAsync("Connect", link))); // one way in at a time
+        // From here on the variable is ignored, as before.
+        await BootstrapAsync("ann@example.test", "another long password");
+        var other = await Api.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = "ann@example.test", password = "another long password" });
+        Assert.Equal(HttpStatusCode.Unauthorized, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_password_set_later_changes_nothing_once_the_admin_connected_or_others_joined()
+    {
+        await BootstrapAsync("ann@example.test");
+        await Browser().GoAsync("Connect", Ann, await TokenFromMailAsync("ann@example.test", "connect-account"));
+        await BootstrapAsync("ann@example.test", "a good long password");
+        Assert.Null((await NewContext().Users.SingleAsync()).PasswordHash);
+    }
+
+    [Fact]
     public async Task Switching_an_installation_with_a_password_admin_leaves_that_admin_alone()
     {
         await AddUserAsync("boss@example.test", role: WorkspaceRole.Admin);
