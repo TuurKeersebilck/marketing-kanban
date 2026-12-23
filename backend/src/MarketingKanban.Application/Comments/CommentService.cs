@@ -76,7 +76,8 @@ public sealed class CommentService(
     public async Task<CommentDto> EditAsync(Guid boardId, Guid commentId, string body, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
-        body = await WithMentionsAsync(ValidBody(body), boardId, ct);
+        var written = ValidBody(body);
+        body = await WithMentionsAsync(written, boardId, ct);
         var comment = await db.Comments.Include(c => c.Ticket)
             .SingleOrDefaultAsync(c => c.Id == commentId && c.Ticket.BoardId == boardId, ct) ?? throw NotFound();
         if (comment.AuthorId != currentUser.UserId)
@@ -86,9 +87,14 @@ public sealed class CommentService(
 
         if (comment.Body != body)
         {
+            // Taken out by the author. Compared with what they wrote: a mention of someone disabled or off the board turns
+            // into plain text in the body, but wasn't taken out.
+            var takenOut = sanitizer.MentionIds(comment.Body).Except(sanitizer.MentionIds(written)).Intersect(comment.NotifiedMentions).ToList();
+            var untold = await notifier.NotToldYetAsync(commentId, takenOut, ct);
+            comment.NotifiedMentions = comment.NotifiedMentions.Except(untold).ToList(); // put back later, they still hear of it
             comment.Body = body;
             comment.EditedAt = time.GetUtcNow();
-            await NotifyMentionsAsync(comment, ct); // only people this comment never notified
+            await NotifyMentionsAsync(comment, ct); // only people this comment hasn't notified yet
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             try
             {
@@ -102,6 +108,8 @@ public sealed class CommentService(
                     throw NotFound();
                 throw;
             }
+            if (takenOut.Count > 0)
+                await notifier.WithdrawMentionsAsync(comment.TicketId, commentId, takenOut, ct);
             await notifier.UpdateCommentAsync(commentId, body, ct);
             await tx.CommitAsync(ct);
         }

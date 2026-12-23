@@ -52,23 +52,26 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         if (!ManagerRoles.Contains(role))
             await EnsureAnotherActiveManagerAsync(user.Id, ct);
 
-        var sawEveryBoard = RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView);
+        var sawEveryBoard = SeesEveryBoard(user.WorkspaceRole);
         user.WorkspaceRole = role;
         await db.SaveChangesAsync(ct);
-        IReadOnlyList<Guid> changed = [];
-        if (sawEveryBoard && !RolePermissions.Grants(role, null, Permission.BoardView))
+        List<Guid> others = []; // the boards they come to see, or no longer see
+        if (sawEveryBoard != SeesEveryBoard(role))
         {
-            // The boards they aren't on are gone for them, as if they were taken off (#221). All boards are locked first
-            // (the lock assigning and removing a member take), then who is on them is read.
+            // All boards are locked first (the lock assigning and removing a member take), then who is on them is read.
             await db.Boards.ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
-            var gone = await db.Boards.Where(b => !b.Members.Any(m => m.UserId == userId)).Select(b => b.Id).ToListAsync(ct);
-            changed = await BoardLeaver.UnassignAsync(db, gone, user, currentUser.UserId!.Value, time.GetUtcNow(), ct);
-            await db.SaveChangesAsync(ct);
+            others = await db.Boards.Where(b => !b.Members.Any(m => m.UserId == userId)).Select(b => b.Id).ToListAsync(ct);
+            if (sawEveryBoard)
+            {
+                // Gone for them, as if they were taken off (#221).
+                await BoardLeaver.UnassignAsync(db, others, user, currentUser.UserId!.Value, time.GetUtcNow(), ct);
+                await db.SaveChangesAsync(ct);
+            }
         }
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
-        foreach (var boardId in changed)
-            await events.BoardChangedAsync(boardId, CancellationToken.None); // their assignee spots are gone
+        foreach (var boardId in others)
+            await events.BoardChangedAsync(boardId, CancellationToken.None); // who can be assigned there, and their assignee spots
         return await GetAsync(userId, ct);
     }
 
@@ -98,8 +101,14 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
         if (disabled)
             await events.SessionsEndedAsync(userId, CancellationToken.None);
+        var seesAll = SeesEveryBoard(user.WorkspaceRole);
+        var theirs = await db.Boards.Where(b => seesAll || b.Members.Any(m => m.UserId == userId)).Select(b => b.Id).ToListAsync(CancellationToken.None);
+        foreach (var boardId in theirs)
+            await events.BoardChangedAsync(boardId, CancellationToken.None); // who can be assigned there
         return await GetAsync(userId, ct);
     }
+
+    private static bool SeesEveryBoard(WorkspaceRole role) => RolePermissions.Grants(role, null, Permission.BoardView);
 
     /// <summary>The workspace roles that can manage users (today: Admin), read from RolePermissions.</summary>
     private static readonly WorkspaceRole[] ManagerRoles = Enum.GetValues<WorkspaceRole>()

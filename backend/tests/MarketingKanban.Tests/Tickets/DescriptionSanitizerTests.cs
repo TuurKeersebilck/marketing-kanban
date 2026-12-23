@@ -28,9 +28,21 @@ public class DescriptionSanitizerTests
     [InlineData("a<b && c>d")]
     [InlineData("3 < 5 > 2")]
     [InlineData("List<string> or <p")]
+    [InlineData("SELECT * FROM <table>")]
+    [InlineData("add the missing </td>")]
+    [InlineData("10<sup>6</sup> views")] // as HTML it would become 106
+    [InlineData("<table><tr><td>Name</td><td>Jan</td></tr></table>")]
     [InlineData("<script>alert(1)</script>")] // shown as text, never run
     [InlineData("")]
     public void Any_other_text_is_not(string text) => Assert.False(new DescriptionSanitizer().IsHtml(text));
+
+    [Theory]
+    [InlineData("<h2>Summary</h2>", false)] // a comment has no headings: they would run into the text
+    [InlineData("use the <input> element", false)]
+    [InlineData("<p>a</p>", true)]
+    [InlineData("<ul><li>a</li></ul>", true)]
+    public void A_comment_only_counts_the_tags_it_can_show(string text, bool html) =>
+        Assert.Equal(html, new DescriptionSanitizer().IsHtml(text, forComment: true));
 
     [Fact]
     public void Deciding_that_stays_fast_for_long_odd_text()

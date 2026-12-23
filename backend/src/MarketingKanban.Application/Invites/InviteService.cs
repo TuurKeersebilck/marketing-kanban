@@ -425,8 +425,12 @@ public sealed class InviteService(
             throw;
         }
         await tx.CommitAsync(ct);
-        foreach (var b in boards)
-            await events.BoardChangedAsync(b.BoardId, CancellationToken.None); // open boards offer the new member at once (#219)
+        // Open boards offer the new member at once (#219); a Workspace Admin can be assigned on every board.
+        var seen = RolePermissions.Grants(workspaceRole, null, Permission.BoardView)
+            ? await db.Boards.Select(b => b.Id).ToListAsync(CancellationToken.None)
+            : boards.Select(b => b.BoardId).ToList();
+        foreach (var id in seen)
+            await events.BoardChangedAsync(id, CancellationToken.None);
         return user.Id;
     }
 

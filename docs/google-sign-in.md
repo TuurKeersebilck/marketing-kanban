@@ -73,7 +73,7 @@ With no users in the database, the backend creates a Workspace Admin at startup:
 - **With `ADMIN_EMAIL` and `ADMIN_PASSWORD`:** sign in with those. You can connect Google afterwards.
 - **With only `ADMIN_EMAIL`, and Google set up:** that address, which must be the address of a Google account, gets an email with a link to connect it. The link works for 7 days; **Connect Google** on the sign-in page sends a new one.
 
-A typo in `ADMIN_EMAIL`? In the second case, correct it and restart, as long as nobody has signed in yet.
+A typo in `ADMIN_EMAIL`, or the email never arrives? In the second case, as long as that admin hasn't connected and there are no other accounts, correct the address, or set `ADMIN_PASSWORD` after all, and restart. With a password you sign in right away, and the link in the email stops working.
 
 Invite a second Workspace Admin soon. If the only one loses their mailbox, nobody else can let them back in.
 

@@ -121,7 +121,7 @@ try
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Could not create the first Workspace Admin; fix the ADMIN_* variables and restart");
+            Log.Error(ex, "Could not set up the first Workspace Admin; fix the ADMIN_* variables and restart");
         }
     }
 

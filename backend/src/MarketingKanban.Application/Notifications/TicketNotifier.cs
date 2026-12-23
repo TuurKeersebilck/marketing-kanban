@@ -91,6 +91,45 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
         signals.Add(await InBellOfAsync(commentId, ct));
     }
 
+    /// <summary>
+    /// Of these people mentioned in a comment, who wasn't told by email: it still has to go out, or they switched it off
+    /// and only have it under the bell. The others aren't told a second time.
+    /// </summary>
+    public async Task<IReadOnlyCollection<Guid>> NotToldYetAsync(Guid commentId, IReadOnlyCollection<Guid> userIds, CancellationToken ct)
+    {
+        if (userIds.Count == 0)
+            return [];
+        var byMail = await preferences.WhoWantsAsync(userIds, NotificationEvent.Mentioned, ct);
+        var waiting = await db.PendingNotifications
+            .Where(n => n.CommentId == commentId && n.Event == NotificationEvent.Mentioned && userIds.Contains(n.RecipientId))
+            .Select(n => n.RecipientId).ToListAsync(ct);
+        return userIds.Where(id => waiting.Contains(id) || !byMail.Contains(id)).ToList();
+    }
+
+    /// <summary>
+    /// Mentions taken out of a comment: their "mentioned you" leaves the bell and the mail that still has to go out.
+    /// It would quote a text that doesn't mention them. For a watcher it becomes "commented", which the mention replaced,
+    /// unless they got that as well. Call it before <see cref="UpdateCommentAsync"/>, which writes the texts.
+    /// </summary>
+    public async Task WithdrawMentionsAsync(Guid ticketId, Guid commentId, IReadOnlyCollection<Guid> userIds, CancellationToken ct)
+    {
+        var bell = db.InboxItems.Where(i => i.CommentId == commentId && i.Event == NotificationEvent.Mentioned && userIds.Contains(i.RecipientId));
+        var mail = db.PendingNotifications.Where(n => n.CommentId == commentId && n.Event == NotificationEvent.Mentioned && userIds.Contains(n.RecipientId));
+
+        var watching = await db.TicketWatchers.Where(w => w.TicketId == ticketId && userIds.Contains(w.UserId)
+                && !db.InboxItems.Any(i => i.CommentId == commentId && i.Event == NotificationEvent.Commented && i.RecipientId == w.UserId))
+            .Select(w => w.UserId).ToListAsync(ct);
+        if (watching.Count > 0)
+        {
+            var byMail = (await preferences.WhoWantsAsync(watching, NotificationEvent.Commented, ct)).ToList();
+            await bell.Where(i => watching.Contains(i.RecipientId)).ExecuteUpdateAsync(s => s.SetProperty(i => i.Event, NotificationEvent.Commented), ct);
+            await mail.Where(n => byMail.Contains(n.RecipientId)).ExecuteUpdateAsync(s => s.SetProperty(n => n.Event, NotificationEvent.Commented), ct);
+        }
+        await bell.ExecuteDeleteAsync(ct);
+        await mail.ExecuteDeleteAsync(ct);
+        signals.Add(userIds);
+    }
+
     /// <summary>Whose bell shows something about this comment.</summary>
     public Task<List<Guid>> InBellOfAsync(Guid commentId, CancellationToken ct) =>
         db.InboxItems.Where(i => i.CommentId == commentId).Select(i => i.RecipientId).Distinct().ToListAsync(ct);

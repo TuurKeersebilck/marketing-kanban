@@ -23,9 +23,13 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
 
     /// <summary>
     /// One of <see cref="Tags"/>, opening or closing, with nothing or attributes behind its name: "a&lt;b &amp;&amp; c&gt;d" isn't one.
+    /// Other HTML (a table, a superscript) doesn't count: the sanitizer would drop those tags and run their text together
+    /// ("10&lt;sup&gt;6&lt;/sup&gt;" as 106), so text with only such tags stays as it was written.
     /// NonBacktracking: linear, however long and odd the text is.
     /// </summary>
-    private static readonly Regex KnownTag = new($@"</?(?:{string.Join('|', Tags)})(?:\s+(?:[\w:-]+\s*=|checked)[^<>]*)?\s*/?>",
+    private static readonly Regex KnownTag = AnyOf(Tags);
+
+    private static Regex AnyOf(IEnumerable<string> tags) => new($@"</?(?:{string.Join('|', tags)})(?:\s+(?:[\w:-]+\s*=|checked)[^<>]*)?\s*/?>",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>Which tags may carry each allowed attribute (an attribute not listed here isn't allowed at all).</summary>
@@ -64,9 +68,11 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         "span",
     ];
 
+    private static readonly Regex KnownCommentTag = AnyOf(CommentTags);
+
     private static readonly string[] CommentAttributes = ["href", "start", "data-type", "data-id"];
 
-    public bool IsHtml(string text) => KnownTag.IsMatch(text);
+    public bool IsHtml(string text, bool forComment = false) => (forComment ? KnownCommentTag : KnownTag).IsMatch(text);
 
     public string? Sanitize(string? html, Guid boardId) => Clean(html, Tags, Attributes, boardId);
 
