@@ -17,7 +17,7 @@ export function useAppToast() {
         duration: Infinity,
         action: { label: "Reload", onClick: reload },
       }),
-    info: (message: string, description?: string) => toast.info(message, { description }),
+    info: (message: string, description?: string) => toast.info(message, description ? { description, duration: 10_000 } : {}),
     /** Info to act on, such as an address to copy by hand: stays until closed. */
     infoLong: (message: string, description?: string) => toast.info(message, { description, duration: Infinity, closeButton: true }),
   };

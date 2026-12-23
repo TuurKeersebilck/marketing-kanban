@@ -38,6 +38,14 @@ public enum TicketActivityType
     ReporterChanged,
     /// <summary>A custom field (#197): its name is in <see cref="TicketActivity.FieldName"/>, the values as people read them.</summary>
     FieldChanged,
+    /// <summary>Deleted, and shown again once it is restored (#231). No values.</summary>
+    Deleted,
+    /// <summary>Put back after it was deleted. No values. (Restored is out of the archive.)</summary>
+    RestoredFromDeleted,
+    /// <summary>New value: the comment author's display name.</summary>
+    CommentRestored,
+    /// <summary>New value: the file name.</summary>
+    AttachmentRestored,
 }
 
 /// <summary>

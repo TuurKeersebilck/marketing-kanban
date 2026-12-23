@@ -137,6 +137,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     /// <summary>
     /// Deletes an archived board for good (#172, business-rules#Boards): its tickets with their comments, history,
     /// attachments and notifications, its recurring tickets, columns, labels, members and the invites that were only for it. People stay.
+    /// What was deleted on it before goes too: nothing of a deleted board can be put back.
     /// <list type="bullet">
     /// <item>One transaction. The first statement locks the board row and checks it is still archived, so a
     /// restore at the same moment either happens first (then this refuses) or waits and finds nothing.</item>
@@ -159,10 +160,10 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
                     .ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, true), ct) == 0)
                 throw new ConflictException("BOARD_NOT_ARCHIVED", "Only an archived board can be deleted. Archive it first.");
             prefix = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Prefix).SingleAsync(ct);
-            files = await db.Attachments.Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
-            await db.Tickets.Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
-            await db.Attachments.Where(a => a.BoardId == boardId).ExecuteDeleteAsync(ct); // images without a ticket (#217)
-            await db.RecurringTasks.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
+            files = await db.Attachments.WithDeleted().Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
+            await db.Tickets.WithDeleted().Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
+            await db.Attachments.WithDeleted().Where(a => a.BoardId == boardId).ExecuteDeleteAsync(ct); // images without a ticket (#217)
+            await db.RecurringTasks.WithDeleted().Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
             // An invite that was only about this board has no reason left (#190). One a Workspace Admin made, or with other
             // boards on it, only loses this board (cascade).
             await db.Invites.Where(i => i.AcceptedAt == null && !i.ByWorkspaceAdmin

@@ -20,6 +20,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAppToast } from "@/composables/useAppToast";
+import { RESTORABLE } from "@/lib/deletions";
 import { formatDay } from "@/lib/activity";
 import { describeRecurrence } from "@/lib/recurrence";
 import { toApiError } from "@/lib/apiError";
@@ -213,7 +214,7 @@ const empty = computed(() => !loading.value && !error.value && tasks.value.lengt
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ confirming?.title }}?</AlertDialogTitle>
-          <AlertDialogDescription>No more tickets are created from it. Tickets it already created stay.</AlertDialogDescription>
+          <AlertDialogDescription>No more tickets are created from it. Tickets it already created stay. {{ RESTORABLE }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

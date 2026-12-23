@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<Mcp.McpConnectionService>();
         services.AddScoped<Feedback.FeedbackService>();
         services.AddScoped<NotificationDigestProcessor>();
+        services.AddScoped<Deletions.DeletionService>();
         return services;
     }
 }

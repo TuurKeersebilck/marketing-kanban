@@ -20,7 +20,11 @@ export type TicketActivityType =
   | "CommentDeleted"
   | "CreatedByRecurrence"
   | "ReporterChanged"
-  | "FieldChanged";
+  | "FieldChanged"
+  | "Deleted"
+  | "RestoredFromDeleted"
+  | "CommentRestored"
+  | "AttachmentRestored";
 
 /** One change to a ticket. Values are text as of the change (a title, an ISO date, a column name); null is "none". */
 export interface TicketActivity {
@@ -104,6 +108,14 @@ export function describeActivity(a: TicketActivity): string | null {
       return null;
     case "CommentDeleted":
       return from && from !== a.actor?.displayName ? `deleted a comment by ${from}` : "deleted a comment";
+    case "Deleted":
+      return "deleted this ticket";
+    case "RestoredFromDeleted":
+      return "restored this ticket after it was deleted";
+    case "CommentRestored":
+      return to && to !== a.actor?.displayName ? `restored a deleted comment by ${to}` : "restored a deleted comment";
+    case "AttachmentRestored":
+      return `restored the deleted file ${to}`;
     default:
       // A type this app version doesn't know yet (an older tab after an update).
       return "changed this ticket";

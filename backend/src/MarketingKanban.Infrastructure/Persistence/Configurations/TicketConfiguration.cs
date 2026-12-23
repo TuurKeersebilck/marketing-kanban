@@ -1,3 +1,4 @@
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -8,6 +9,7 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
 {
     public void Configure(EntityTypeBuilder<Ticket> builder)
     {
+        builder.HasQueryFilter(DeletedItems.Filter, x => x.DeletedAt == null);
         builder.Property(t => t.Title).HasMaxLength(Ticket.MaxTitleLength).IsRequired();
         builder.Property(t => t.Description).HasMaxLength(Ticket.MaxDescriptionLength);
         builder.Property(t => t.Priority).HasConversion<string>().HasMaxLength(20);
@@ -57,11 +59,12 @@ public sealed class LabelConfiguration : IEntityTypeConfiguration<Label>
 {
     public void Configure(EntityTypeBuilder<Label> builder)
     {
+        builder.HasQueryFilter(DeletedItems.Filter, x => x.DeletedAt == null);
         builder.Property(l => l.Name).HasMaxLength(Label.MaxNameLength).IsRequired();
         builder.Property(l => l.NormalizedName).HasMaxLength(Label.MaxNameLength).IsRequired();
         builder.Property(l => l.Color).HasConversion<string>().HasMaxLength(20);
         // Case-insensitive uniqueness per board; LabelService checks first and says LABEL_NAME_TAKEN.
-        builder.HasIndex(l => new { l.BoardId, l.NormalizedName }).IsUnique();
+        builder.HasIndex(l => new { l.BoardId, l.NormalizedName }).IsUnique().HasFilter("\"DeletedAt\" IS NULL"); // a deleted one gives its name free
         builder.HasOne(l => l.Board).WithMany().HasForeignKey(l => l.BoardId).OnDelete(DeleteBehavior.Cascade);
     }
 }
@@ -70,6 +73,8 @@ public sealed class TicketLabelConfiguration : IEntityTypeConfiguration<TicketLa
 {
     public void Configure(EntityTypeBuilder<TicketLabel> builder)
     {
+        // Queries that only look at LabelId don't join the label, so its own filter wouldn't reach them.
+        builder.HasQueryFilter(DeletedItems.Filter, tl => tl.Label.DeletedAt == null);
         builder.HasKey(tl => new { tl.TicketId, tl.LabelId });
         builder.HasIndex(tl => tl.LabelId);
         builder.HasOne(tl => tl.Ticket).WithMany(t => t.Labels).HasForeignKey(tl => tl.TicketId).OnDelete(DeleteBehavior.Cascade);
@@ -93,6 +98,8 @@ public sealed class AttachmentConfiguration : IEntityTypeConfiguration<Attachmen
 {
     public void Configure(EntityTypeBuilder<Attachment> builder)
     {
+        // A file on a deleted ticket isn't deleted itself: AttachmentService looks at the ticket too.
+        builder.HasQueryFilter(DeletedItems.Filter, x => x.DeletedAt == null);
         builder.Property(a => a.FileName).HasMaxLength(Attachment.MaxFileNameLength).IsRequired();
         builder.Property(a => a.ContentType).HasMaxLength(255).IsRequired();
         // Rows go with their ticket; AttachmentService and TicketService delete the files.
@@ -108,6 +115,7 @@ public sealed class CommentConfiguration : IEntityTypeConfiguration<Comment>
 {
     public void Configure(EntityTypeBuilder<Comment> builder)
     {
+        builder.HasQueryFilter(DeletedItems.Filter, x => x.DeletedAt == null);
         builder.Property(c => c.Body).HasMaxLength(Comment.MaxBodyLength).IsRequired();
         // uuid[]; existing comments notified nobody of a mention.
         builder.Property(c => c.NotifiedMentions).HasDefaultValueSql("'{}'::uuid[]");

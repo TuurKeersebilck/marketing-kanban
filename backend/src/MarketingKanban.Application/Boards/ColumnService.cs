@@ -127,6 +127,10 @@ public sealed class ColumnService(IAppDbContext db, IAccessService access, Board
             throw new ConflictException("COLUMN_HAS_TICKETS", "This column still has tickets, archived ones included. Move them first.");
         if (await db.RecurringTasks.AnyAsync(r => r.ColumnId == columnId, ct))
             throw new ConflictException("COLUMN_HAS_RECURRING_TICKETS", "Recurring tickets create their tickets in this column. Change or delete them first.");
+        // Deleted ones (#231) don't keep a column: put back, they go to the backlog.
+        var backlogId = await db.Columns.Where(c => c.BoardId == boardId && c.Category == ColumnCategory.Backlog).Select(c => c.Id).SingleAsync(ct);
+        await db.Tickets.OnlyDeleted().Where(t => t.ColumnId == columnId).ExecuteUpdateAsync(s => s.SetProperty(t => t.ColumnId, backlogId), ct);
+        await db.RecurringTasks.OnlyDeleted().Where(r => r.ColumnId == columnId).ExecuteUpdateAsync(s => s.SetProperty(r => r.ColumnId, backlogId), ct);
         db.Columns.Remove(column);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

@@ -326,6 +326,14 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
         await Run();
 
         Assert.Empty(Tickets());
+
+        await DeleteForGoodAsync(As(_member), ticket.Id);
+        db = NewContext();
+        db.RecurringTasks.Single(r => r.Id == id).NextRunDate = new DateOnly(2026, 12, 12);
+        await db.SaveChangesAsync();
+        await Run();
+
+        Assert.Empty(Tickets());
         Assert.Null(NewContext().RecurringOccurrences.Single().TicketId);
     }
 }

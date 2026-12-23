@@ -50,6 +50,13 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
     /// <summary>An HTTP client for the real API over this test's database.</summary>
     protected HttpClient CreateClient() => CreateApi().CreateClient();
 
+    /// <summary>Removes a deleted thing for good, as a Board Admin does in the Activity tab (#231).</summary>
+    protected async Task DeleteForGoodAsync(HttpClient boardAdmin, Guid itemId)
+    {
+        var deletion = await NewContext().Deletions.SingleAsync(d => d.ItemId == itemId);
+        (await boardAdmin.DeleteAsync($"/api/boards/{deletion.BoardId}/deletions/{deletion.Id}")).EnsureSuccessStatusCode();
+    }
+
     public virtual async Task DisposeAsync()
     {
         foreach (var factory in _factories) await factory.DisposeAsync();

@@ -275,6 +275,7 @@ public class LabelTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         await ApplyLabel(t, video);
 
         await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{t}");
+        await DeleteForGoodAsync(As(_admin), t);
 
         Assert.False(await NewContext().TicketLabels.AnyAsync(tl => tl.TicketId == t));
         Assert.True(await NewContext().Labels.AnyAsync(l => l.Id == video));

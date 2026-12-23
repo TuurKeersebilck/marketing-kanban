@@ -7,6 +7,7 @@ using MarketingKanban.Infrastructure.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Infrastructure;
@@ -16,7 +17,10 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString,
         IConfiguration configuration)
     {
-        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString)
+            // Deleted tickets are filtered out (#231), so a query that goes from an assignee or activity row to its ticket leaves
+            // out those of a deleted one. That is what we want; EF warns about it once per relation.
+            .ConfigureWarnings(w => w.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning)));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         // Keys that encrypt the auth cookie live in the database: a redeploy keeps everyone signed in.
@@ -53,6 +57,9 @@ public static class DependencyInjection
         // Off in tests (they run passes themselves). Safe with more instances: a delete by age.
         if (configuration.GetValue("INBOX_CLEANUP_WORKER_ENABLED", true))
             services.AddHostedService<Notifications.InboxCleanupWorker>();
+        // Off in tests too. Safe with more instances: each removal takes the board lock and looks again.
+        if (configuration.GetValue("DELETED_CLEANUP_WORKER_ENABLED", true))
+            services.AddHostedService<Deletions.DeletedCleanupWorker>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<AppDbContext>("database");

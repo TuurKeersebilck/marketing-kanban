@@ -72,6 +72,9 @@ public sealed class AttachmentService(
         try
         {
             attachment.ContentType = CheckedType(attachment.Id, contentType, inline);
+            // Storing a big file takes a while: the ticket can be deleted by now. (The catch below removes the file.)
+            if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
+                throw TicketNotFound();
             db.Attachments.Add(attachment);
             if (!inline)
                 Log(ticketId, TicketActivityType.AttachmentAdded, null, attachment.FileName, now);
@@ -81,7 +84,7 @@ public sealed class AttachmentService(
         catch (DbUpdateException)
         {
             storage.Delete(attachment.Id);
-            // The ticket was deleted between our read and the insert (FK).
+            // The ticket was deleted for good between our read and the insert (FK).
             if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
                 throw TicketNotFound();
             throw;
@@ -105,17 +108,19 @@ public sealed class AttachmentService(
     public async Task<AttachmentContent> OpenAsync(Guid boardId, Guid attachmentId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
-        var attachment = await db.Attachments.AsNoTracking().SingleOrDefaultAsync(a => a.Id == attachmentId && a.BoardId == boardId, ct)
-            ?? throw NotFound();
+        var attachment = await Visible(boardId, attachmentId).SingleOrDefaultAsync(ct) ?? throw NotFound();
         var content = storage.OpenRead(attachment.Id) ?? throw NotFound();
         return new AttachmentContent(attachment.FileName, attachment.ContentType, attachment.Size, content);
     }
 
-    /// <summary>The row first (with its activity), then the file: a file left by a failed delete is an orphan the sweep removes.</summary>
+    /// <summary>
+    /// A file in the list can be put back for 30 days (#231), so its bytes stay until then. An image of the description
+    /// goes for good: the row first, then the file, which the sweep removes if that fails.
+    /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid attachmentId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
-        var attachment = await db.Attachments.AsNoTracking().Where(a => a.Id == attachmentId && a.BoardId == boardId)
+        var attachment = await Visible(boardId, attachmentId)
             .Select(a => new { a.TicketId, a.FileName, a.IsInline, IsArchived = a.Ticket != null && a.Ticket.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
         if (attachment.IsArchived)
             throw Archived();
@@ -123,10 +128,12 @@ public sealed class AttachmentService(
         var now = time.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Of two deletes at once the second finds nothing: 404, and no second activity row.
-        if (await db.Attachments.Where(a => a.Id == attachmentId).ExecuteDeleteAsync(ct) == 0)
+        var one = db.Attachments.Where(a => a.Id == attachmentId);
+        if (await (attachment.IsInline ? one.ExecuteDeleteAsync(ct) : one.MarkDeletedAsync(now, ct)) == 0)
             throw NotFound();
         if (!attachment.IsInline && attachment.TicketId is { } ticketId)
         {
+            db.Deletions.Record(DeletedKind.Attachment, boardId, attachmentId, attachment.FileName, currentUser.UserId!.Value, now, ticketId);
             Log(ticketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
             try
             {
@@ -134,7 +141,7 @@ public sealed class AttachmentService(
             }
             catch (DbUpdateException)
             {
-                // The ticket (and so this file) was deleted meanwhile: the activity row lost its ticket (FK).
+                // The ticket (and so this file) was deleted for good meanwhile: the new rows lost their ticket (FK).
                 if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
                     throw NotFound();
                 throw;
@@ -142,10 +149,26 @@ public sealed class AttachmentService(
             await TouchAsync(ticketId, now, ct);
         }
         await tx.CommitAsync(ct);
-        storage.Delete(attachmentId); // logs instead of failing: a file left behind is the sweep's
+        if (attachment.IsInline)
+            storage.Delete(attachmentId); // logs instead of failing: a file left behind is the sweep's
         if (!attachment.IsInline && attachment.TicketId is { } changed)
             await tickets.CardChangedAsync(boardId, changed, CancellationToken.None); // the file count
     }
+
+    /// <summary>Puts a deleted file back in its ticket's list (#231). In the caller's transaction; the caller saves.</summary>
+    internal async Task PutBackAsync(Guid attachmentId, CancellationToken ct)
+    {
+        var attachment = await db.Attachments.OnlyDeleted().SingleOrDefaultAsync(a => a.Id == attachmentId, ct) ?? throw NotFound();
+        attachment.DeletedAt = null;
+        var now = time.GetUtcNow();
+        Log(attachment.TicketId!.Value, TicketActivityType.AttachmentRestored, null, attachment.FileName, now);
+        await TouchAsync(attachment.TicketId.Value, now, ct);
+    }
+
+    /// <summary>One file by its id: not a deleted one, and not on a deleted ticket. Without a ticket: see <see cref="InlineImages"/>.</summary>
+    private IQueryable<Attachment> Visible(Guid boardId, Guid attachmentId) =>
+        db.Attachments.AsNoTracking().Where(a => a.Id == attachmentId && a.BoardId == boardId
+            && (a.TicketId == null || db.Tickets.Any(t => t.Id == a.TicketId)));
 
     private Task TouchAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct) =>
         db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);

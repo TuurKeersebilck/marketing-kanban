@@ -5,7 +5,7 @@ namespace MarketingKanban.Domain.Entities;
 /// the original name is only metadata, so it never reaches a path. Inline images of the description are
 /// attachments too, kept out of the ticket's file list and swept once no description of the board uses them.
 /// </summary>
-public class Attachment
+public class Attachment : IDeletable
 {
     public const long MaxBytes = 25L * 1024 * 1024;
     public const int MaxFileNameLength = 255;
@@ -34,6 +34,7 @@ public class Attachment
     public long Size { get; set; }
     public Guid UploadedById { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
 
     public Ticket? Ticket { get; set; }
     public User UploadedBy { get; set; } = null!;

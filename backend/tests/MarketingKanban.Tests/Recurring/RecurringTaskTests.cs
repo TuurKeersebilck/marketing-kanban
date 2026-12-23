@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
@@ -255,8 +256,11 @@ public class RecurringTaskTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         Assert.Equal(HttpStatusCode.NoContent, (await As(_member).DeleteAsync($"{Url()}/{id}")).StatusCode);
 
         Assert.Empty(NewContext().RecurringTasks);
-        Assert.Empty(NewContext().RecurringTaskAssignees);
         Assert.Equal(HttpStatusCode.NotFound, (await As(_member).DeleteAsync($"{Url()}/{id}")).StatusCode);
+
+        await DeleteForGoodAsync(As(_boardAdmin), id);
+        Assert.Empty(NewContext().RecurringTasks.WithDeleted());
+        Assert.Empty(NewContext().RecurringTaskAssignees);
     }
 
     [Fact]

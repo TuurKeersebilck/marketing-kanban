@@ -34,7 +34,7 @@ const success = vi.fn();
 const successWithUndo = vi.fn();
 const error = vi.fn();
 const info = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, successWithUndo, error, infoLong: info }) }));
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, successWithUndo, error, info, infoLong: info }) }));
 const copyText = vi.fn();
 vi.mock("@/lib/ticketLink", async (orig) => ({ ...(await orig<typeof import("@/lib/ticketLink")>()), copyText: (t: string) => copyText(t) }));
 
@@ -416,6 +416,19 @@ describe("TicketPanel", () => {
     const wrapper = await mountPanel();
 
     expect(error).toHaveBeenCalledWith("Ticket not found.");
+    expect(wrapper.emitted("close")).toEqual([[true]]);
+    wrapper.unmount();
+  });
+
+  it("says that the linked ticket was deleted, and who can bring it back (#231)", async () => {
+    vi.mocked(ticketService.getByNumber).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 404, data: { code: "TICKET_DELETED", message: "This ticket was deleted." } },
+    });
+    const wrapper = await mountPanel();
+
+    expect(info).toHaveBeenCalledWith("SOC-012 was deleted.", expect.stringContaining("A Board Admin can restore it for 30 days"));
+    expect(error).not.toHaveBeenCalled();
     expect(wrapper.emitted("close")).toEqual([[true]]);
     wrapper.unmount();
   });

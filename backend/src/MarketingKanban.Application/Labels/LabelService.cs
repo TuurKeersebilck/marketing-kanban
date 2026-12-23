@@ -32,10 +32,7 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBoardAsync(boardId, ct);
         await EnsureFreeAsync(boardId, valid, null, ct);
-        // Under the board lock, so parallel creates can't pass the limit together.
-        if (await db.Labels.CountAsync(l => l.BoardId == boardId, ct) >= Label.MaxPerBoard)
-            throw new ConflictException("LABEL_LIMIT",
-                $"A board can have at most {Label.MaxPerBoard} labels. A Board Admin can delete unused ones in Board settings.");
+        await EnsureRoomAsync(boardId, ct);
         var label = new Label
         {
             Id = Guid.NewGuid(), BoardId = boardId, Name = valid, NormalizedName = Label.Normalize(valid), Color = color,
@@ -67,7 +64,10 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         return new LabelDto(label.Id, label.Name, label.Color);
     }
 
-    /// <summary>Removes it from every ticket (each gets a LabelRemoved row), then the label itself.</summary>
+    /// <summary>
+    /// Leaves every ticket (each gets a LabelRemoved row). A Board Admin can put it back for 30 days (#231): which tickets
+    /// had it stays stored, but nothing shows it.
+    /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid labelId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
@@ -75,23 +75,50 @@ public sealed class LabelService(IAppDbContext db, IAccessService access, ICurre
         await LockBoardAsync(boardId, ct);
         var name = await db.Labels.Where(l => l.Id == labelId && l.BoardId == boardId).Select(l => l.Name)
             .SingleOrDefaultAsync(ct) ?? throw NotFound();
-        // Ticket deletes don't take the board lock. Updating the labelled tickets first locks their rows:
-        // a delete already running finishes first (and its row drops out of the read below), a later one
-        // waits for this transaction, so no activity row below can lose its ticket.
         var now = time.GetUtcNow();
-        await db.Tickets.Where(t => t.Labels.Any(tl => tl.LabelId == labelId))
-            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
-        var ticketIds = await db.TicketLabels.Where(tl => tl.LabelId == labelId).Select(tl => tl.TicketId).ToListAsync(ct);
+        await LogOnTicketsAsync(labelId, TicketActivityType.LabelRemoved, name, null, now, ct);
+        db.Deletions.Record(DeletedKind.Label, boardId, labelId, name, currentUser.UserId!.Value, now);
+        await db.SaveChangesAsync(ct);
+        await db.Labels.Where(l => l.Id == labelId).MarkDeletedAsync(now, ct);
+        await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, ct);
+    }
+
+    /// <summary>
+    /// Puts a deleted label back on the tickets that had it (#231). <paramref name="name"/> when its own is in use by now.
+    /// In the caller's transaction, which holds the board lock; the caller saves.
+    /// </summary>
+    internal async Task<string> PutBackAsync(Guid boardId, Guid labelId, string? name, CancellationToken ct)
+    {
+        var label = await db.Labels.OnlyDeleted().SingleOrDefaultAsync(l => l.Id == labelId && l.BoardId == boardId, ct) ?? throw NotFound();
+        label.Name = name is null ? label.Name : ValidName(name);
+        label.NormalizedName = Label.Normalize(label.Name);
+        await EnsureFreeAsync(boardId, label.Name, labelId, ct);
+        await EnsureRoomAsync(boardId, ct);
+        label.DeletedAt = null;
+        await LogOnTicketsAsync(labelId, TicketActivityType.LabelAdded, null, label.Name, time.GetUtcNow(), ct);
+        return label.Name;
+    }
+
+    /// <summary>On every ticket with this label. Deleted ones too: they can come back, and then their history is right.</summary>
+    private async Task LogOnTicketsAsync(Guid labelId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, CancellationToken ct)
+    {
+        var ticketIds = await db.TicketLabels.WithDeleted().Where(tl => tl.LabelId == labelId).Select(tl => tl.TicketId).ToListAsync(ct);
+        await db.Tickets.Where(t => ticketIds.Contains(t.Id)).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         foreach (var ticketId in ticketIds)
             db.TicketActivity.Add(new TicketActivity
             {
                 Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value,
-                Type = TicketActivityType.LabelRemoved, OldValue = name, CreatedAt = now,
+                Type = type, OldValue = oldValue, NewValue = newValue, CreatedAt = now,
             });
-        await db.SaveChangesAsync(ct);
-        await db.Labels.Where(l => l.Id == labelId).ExecuteDeleteAsync(ct); // the TicketLabels rows go by cascade
-        await tx.CommitAsync(ct);
-        await events.BoardChangedAsync(boardId, ct);
+    }
+
+    /// <summary>Under the board lock, so parallel creates can't pass the limit together.</summary>
+    private async Task EnsureRoomAsync(Guid boardId, CancellationToken ct)
+    {
+        if (await db.Labels.CountAsync(l => l.BoardId == boardId, ct) >= Label.MaxPerBoard)
+            throw new ConflictException("LABEL_LIMIT",
+                $"A board can have at most {Label.MaxPerBoard} labels. A Board Admin can delete unused ones in Board settings.");
     }
 
     private async Task EnsureFreeAsync(Guid boardId, string name, Guid? except, CancellationToken ct)

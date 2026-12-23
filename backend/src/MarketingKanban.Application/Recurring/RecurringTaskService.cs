@@ -75,23 +75,47 @@ public sealed class RecurringTaskService(
         {
             task.IsPaused = paused;
             if (!paused)
-            {
-                // From today, without what was missed; a next run still ahead (paused and resumed the same day) stays.
-                var today = await clock.TodayAsync(ct);
-                task.NextRunDate = Recurrence.NextOccurrence(task.Rule, task.NextRunDate > today ? task.NextRunDate.Value : today);
-            }
+                await ContinueAsync(task, ct);
             task.UpdatedAt = time.GetUtcNow();
             await db.SaveChangesAsync(ct);
         }
         return await ReadAsync(boardId, id, ct);
     }
 
-    /// <summary>The template only: tickets it created stay.</summary>
+    /// <summary>The template only: tickets it created stay. A Board Admin can put it back for 30 days (#231).</summary>
     public async Task DeleteAsync(Guid boardId, Guid id, CancellationToken ct)
     {
         await access.RequireAsync(Permission.RecurringManage, boardId, ct);
-        if (await db.RecurringTasks.Where(r => r.Id == id && r.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
-            throw NotFound();
+        var one = db.RecurringTasks.Where(r => r.Id == id && r.BoardId == boardId);
+        var title = await one.Select(r => r.Title).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await one.MarkDeletedAsync(now, ct) == 0)
+            throw NotFound(); // someone else, at the same moment
+        db.Deletions.Record(DeletedKind.RecurringTicket, boardId, id, title, currentUser.UserId!.Value, now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Puts a deleted recurring ticket back (#231). Like after a pause it goes on from today, without the tickets it would
+    /// have created meanwhile. In the caller's transaction; the caller saves. Gives the column its tickets go to.
+    /// </summary>
+    internal async Task<string> PutBackAsync(Guid boardId, Guid id, CancellationToken ct)
+    {
+        var task = await db.RecurringTasks.OnlyDeleted().Include(r => r.Column).SingleOrDefaultAsync(r => r.Id == id && r.BoardId == boardId, ct)
+            ?? throw NotFound();
+        task.DeletedAt = null;
+        task.UpdatedAt = time.GetUtcNow();
+        await ContinueAsync(task, ct);
+        return task.Column.Name;
+    }
+
+    /// <summary>From today, without what was missed; a next run still ahead (paused and resumed the same day) stays.</summary>
+    private async Task ContinueAsync(RecurringTask task, CancellationToken ct)
+    {
+        var today = await clock.TodayAsync(ct);
+        task.NextRunDate = Recurrence.NextOccurrence(task.Rule, task.NextRunDate > today ? task.NextRunDate.Value : today);
     }
 
     private async Task ApplyAsync(RecurringTask task, RecurringTaskInput input, bool isNew, CancellationToken ct)

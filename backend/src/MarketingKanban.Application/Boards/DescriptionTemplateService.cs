@@ -13,7 +13,7 @@ public sealed record DescriptionTemplateDto(Guid Id, string Name, string Body);
 /// Board settings → Description templates (business-rules#Description templates). Board Admins make them; everyone on the
 /// board reads them, to start a description from. Filling one in happens in the editor: the ticket only ever gets a text.
 /// </summary>
-public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService access, IDescriptionSanitizer sanitizer, TimeProvider time)
+public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, IDescriptionSanitizer sanitizer, TimeProvider time)
 {
     /// <summary>By name.</summary>
     public async Task<IReadOnlyList<DescriptionTemplateDto>> ListAsync(Guid boardId, CancellationToken ct)
@@ -30,9 +30,7 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBoardAsync(boardId, ct);
         await EnsureFreeAsync(boardId, validName, null, ct);
-        // Under the board lock, so parallel creates can't pass the limit together.
-        if (await db.DescriptionTemplates.CountAsync(t => t.BoardId == boardId, ct) >= DescriptionTemplate.MaxPerBoard)
-            throw new ConflictException("TEMPLATE_LIMIT", $"A board can have at most {DescriptionTemplate.MaxPerBoard} description templates.");
+        await EnsureRoomAsync(boardId, ct);
         var template = new DescriptionTemplate
         {
             Id = Guid.NewGuid(), BoardId = boardId, Name = validName, NormalizedName = DescriptionTemplate.Normalize(validName), Body = validBody,
@@ -58,16 +56,42 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
         return new DescriptionTemplateDto(template.Id, template.Name, template.Body);
     }
 
-    /// <summary>Tickets started from it keep their text.</summary>
+    /// <summary>Tickets started from it keep their text. A Board Admin can put it back for 30 days (#231).</summary>
     public async Task DeleteAsync(Guid boardId, Guid templateId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         // The board lock: an update of it at the same moment saves first, or finds it gone.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBoardAsync(boardId, ct);
-        if (await db.DescriptionTemplates.Where(t => t.Id == templateId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
-            throw NotFound();
+        var one = db.DescriptionTemplates.Where(t => t.Id == templateId && t.BoardId == boardId);
+        var name = await one.Select(t => t.Name).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var now = time.GetUtcNow();
+        await one.MarkDeletedAsync(now, ct);
+        db.Deletions.Record(DeletedKind.Template, boardId, templateId, name, currentUser.UserId!.Value, now);
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Puts a deleted template back (#231). <paramref name="name"/> when its own is in use by now. In the caller's
+    /// transaction, which holds the board lock; the caller saves.
+    /// </summary>
+    internal async Task<string> PutBackAsync(Guid boardId, Guid templateId, string? name, CancellationToken ct)
+    {
+        var template = await db.DescriptionTemplates.OnlyDeleted().SingleOrDefaultAsync(t => t.Id == templateId && t.BoardId == boardId, ct) ?? throw NotFound();
+        template.Name = name is null ? template.Name : Valid(name, template.Body).Name;
+        template.NormalizedName = DescriptionTemplate.Normalize(template.Name);
+        await EnsureFreeAsync(boardId, template.Name, templateId, ct);
+        await EnsureRoomAsync(boardId, ct);
+        template.DeletedAt = null;
+        return template.Name;
+    }
+
+    /// <summary>Under the board lock, so parallel creates can't pass the limit together.</summary>
+    private async Task EnsureRoomAsync(Guid boardId, CancellationToken ct)
+    {
+        if (await db.DescriptionTemplates.CountAsync(t => t.BoardId == boardId, ct) >= DescriptionTemplate.MaxPerBoard)
+            throw new ConflictException("TEMPLATE_LIMIT", $"A board can have at most {DescriptionTemplate.MaxPerBoard} description templates.");
     }
 
     private (string Name, string Body) Valid(string name, string? body)

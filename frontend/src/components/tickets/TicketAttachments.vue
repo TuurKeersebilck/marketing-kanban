@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import AttachmentPreview from "@/components/tickets/AttachmentPreview.vue";
+import { RESTORABLE } from "@/lib/deletions";
 import { previewKind } from "@/lib/attachmentPreview";
 import { useAppToast } from "@/composables/useAppToast";
 import { toApiError } from "@/lib/apiError";
@@ -262,7 +263,7 @@ const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day:
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ deleteTarget?.fileName }}?</AlertDialogTitle>
-          <AlertDialogDescription>The file is removed for everyone. This can't be undone.</AlertDialogDescription>
+          <AlertDialogDescription>The file is removed for everyone. {{ RESTORABLE }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

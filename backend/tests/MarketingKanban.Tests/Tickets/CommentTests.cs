@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
@@ -241,7 +242,9 @@ public class CommentTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         await As(_member).PostAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/restore", null);
         Assert.Equal(HttpStatusCode.NoContent, (await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}")).StatusCode);
-        Assert.Empty(NewContext().Comments);
+        Assert.Equal(HttpStatusCode.NotFound, (await As(_member).GetAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/comments")).StatusCode);
+        await DeleteForGoodAsync(As(_boardAdmin), _ticket);
+        Assert.Empty(NewContext().Comments.WithDeleted());
     }
 
     [Fact]

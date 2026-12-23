@@ -49,6 +49,7 @@ public interface IAppDbContext
     DbSet<McpConnection> McpConnections { get; }
     DbSet<McpCall> McpCalls { get; }
     DbSet<FeedbackReport> FeedbackReports { get; }
+    DbSet<Deletion> Deletions { get; }
 
     /// <summary>Change tracking state of a loaded entity (e.g. "did this edit change anything").</summary>
     EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
