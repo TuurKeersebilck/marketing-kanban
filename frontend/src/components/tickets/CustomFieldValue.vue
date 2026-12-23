@@ -6,8 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { oneLine, useGrowingText } from "@/composables/useGrowingText";
 import { formatDay } from "@/lib/activity";
-import { dateValueClass, inputValueClass, selectValueClass } from "@/lib/propertyClasses";
-import { FIELD_MAX_DAY, FIELD_MIN_DAY, formatNumber, parseNumber } from "@/lib/ticketFields";
+import DayInput from "@/components/tickets/DayInput.vue";
+import { inputValueClass, selectValueClass } from "@/lib/propertyClasses";
+import { formatNumber, parseNumber } from "@/lib/ticketFields";
 import { CUSTOM_FIELD_MAX_TEXT, type BoardField } from "@/services/boards";
 
 /**
@@ -21,7 +22,11 @@ const props = defineProps<{
   /** The label points at it. */
   id: string;
 }>();
-const emit = defineEmits<{ save: [value: string | null] }>();
+const emit = defineEmits<{
+  /** `now` false: still typing, more may follow. */
+  save: [value: string | null, now?: boolean];
+  leave: [];
+}>();
 
 const option = computed(() => props.field.options?.find((o) => o.id === props.value));
 /** As people read it; null when there is nothing. */
@@ -71,29 +76,6 @@ function onEnter(event: KeyboardEvent) {
 
 const textField = ref<HTMLTextAreaElement | null>(null);
 useGrowingText(textField, () => typed.value);
-
-const fits = (day: string) => day >= FIELD_MIN_DAY && day <= FIELD_MAX_DAY;
-/** While someone types the year 2026 the field passes through 0002, 0020 and 0202: those aren't sent. */
-function onDate(day: string) {
-  typed.value = day;
-  if (day && !fits(day)) return;
-  error.value = null;
-  if ((day || null) !== props.value) emit("save", day || null);
-}
-function clearDate() {
-  error.value = null;
-  typed.value = "";
-  emit("save", null);
-}
-function leaveDate() {
-  editing.value = false;
-  if (typed.value && !fits(typed.value)) {
-    error.value = "Enter a date between 1900 and 2200.";
-    return;
-  }
-  error.value = null;
-  typed.value = props.value ?? "";
-}
 </script>
 
 <template>
@@ -129,20 +111,8 @@ function leaveDate() {
       @keydown.enter="onEnter"
     />
     <div v-else-if="field.type === 'Date'" class="flex flex-wrap items-center gap-1">
-      <Input
-        :id="id"
-        type="date"
-        :min="FIELD_MIN_DAY"
-        :max="FIELD_MAX_DAY"
-        :class="[inputValueClass, dateValueClass, !typed && 'text-muted-foreground']"
-        :model-value="typed"
-        :aria-invalid="!!error"
-        :aria-describedby="error ? `${id}-error` : undefined"
-        @focus="editing = true"
-        @change="onDate(($event.target as HTMLInputElement).value)"
-        @blur="leaveDate"
-      />
-      <Button v-if="value" variant="ghost" size="sm" class="ml-auto text-muted-foreground hover:text-foreground" :aria-label="`Clear ${field.name}`" @click="clearDate">
+      <DayInput :id="id" :value="value" @save="(day, now) => emit('save', day, now)" @leave="emit('leave')" />
+      <Button v-if="value" variant="ghost" size="sm" class="ml-auto text-muted-foreground hover:text-foreground" :aria-label="`Clear ${field.name}`" @click="emit('save', null)">
         Clear
       </Button>
     </div>

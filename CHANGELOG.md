@@ -21,6 +21,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ### Fixed
 - Adding a link to the description of a recurring ticket saved the ticket and closed the window (#192)
+- Typing a due date saved every step of it: no date, other days and the year 0002, each with a line in the history. It saves once now, after the typing, and says so when a date isn't whole
+- A ticket that is open while someone else changes the board (a column, a label, a member) keeps what you are typing in it
+- The settings pages for the workspace and AI assistants showed their title twice
 
 ## 0.11.0 (2026-12-22)
 

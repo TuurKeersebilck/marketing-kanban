@@ -37,7 +37,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -47,7 +46,7 @@ import { oneLine, useGrowingText } from "@/composables/useGrowingText";
 import { useTicketPanelSize } from "@/composables/useTicketPanelSize";
 import { useAuthStore } from "@/stores/auth";
 import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
-import { dateValueClass, inputValueClass, selectValueClass, valueClass } from "@/lib/propertyClasses";
+import { selectValueClass, valueClass } from "@/lib/propertyClasses";
 import { fieldIcon } from "@/lib/ticketFields";
 import { copyText, ticketUrl } from "@/lib/ticketLink";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
@@ -70,6 +69,7 @@ import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 import CustomFieldValue from "@/components/tickets/CustomFieldValue.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
+import DayInput from "@/components/tickets/DayInput.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
 import ReporterMenu from "@/components/tickets/ReporterMenu.vue";
 import UserAvatar from "@/components/common/UserAvatar.vue";
@@ -196,7 +196,7 @@ function onTitleInput(event: Event) {
 /** `keepDescription`: leave the editor alone (a failed save mustn't throw away what was typed). */
 function fill(from: Ticket, keepDescription = false) {
   ticket.value = from;
-  if (from.isArchived) pending.value = {}; // read-only now: show what the server has
+  if (!editable.value) pending.value = {}; // read-only (now): show what the server has
   loadedWithEdit = props.board.permissions.includes("TicketEdit");
   draft.title = committedTitle.value = from.title;
   draft.dueDate = from.dueDate;
@@ -217,9 +217,10 @@ let saveAgain = false;
 const pending = ref<Record<string, string | null>>({});
 const valueOf = (fieldId: string) =>
   fieldId in pending.value ? pending.value[fieldId]! : (ticket.value?.fields?.find((f) => f.fieldId === fieldId)?.value ?? null);
-function onField(fieldId: string, value: string | null) {
+function onField(fieldId: string, value: string | null, now = true) {
   pending.value[fieldId] = value;
-  void save();
+  if (now) void save();
+  else saveSoon();
 }
 
 // Up here: the save status below reads it while the panel sets up.
@@ -276,8 +277,8 @@ function retry() {
 /** Settles when the running save (and whatever it queued) is done. */
 let saveDone: Promise<void> = Promise.resolve();
 let mergeRetries = 0;
-/** The description's pending autosave (see onDescription). Declared up here: the ticket watcher reads it at once. */
-let descriptionTimer: ReturnType<typeof setTimeout> | undefined;
+/** The pending autosave of what is being typed (see saveSoon). Declared up here: the ticket watcher reads it at once. */
+let typingTimer: ReturnType<typeof setTimeout> | undefined;
 /** TicketEdit on the board the shown ticket was loaded from: props.board may already be the next board. */
 let loadedWithEdit = false;
 
@@ -319,7 +320,7 @@ async function load(number: number) {
 
 // The board too: the view is reused between boards, and MKT-1 and HR-1 share the number 1.
 watch(
-  () => [props.board.id, props.number] as const,
+  [() => props.board.id, () => props.number],
   ([boardId, number]) => {
     saveLeft();
     pending.value = {};
@@ -338,6 +339,16 @@ watch(
   },
   { immediate: true },
 );
+/**
+ * The same board, read again: someone changed its fields, labels, columns or members, or the live connection was away for
+ * a while. The ticket may have changed with it. Whatever is being typed or waits to be saved stays.
+ */
+watch(() => props.board, async (board, before) => {
+  const current = ticket.value;
+  if (board.id !== before.id || !current || !(await settled(current))) return; // an action still running brings the ticket itself
+  await refresh(current);
+  if (ticket.value?.id === current.id && !editable.value && loadedWithEdit) fill(ticket.value); // may only read it now
+});
 
 /**
  * Saves the fields, one request at a time. They stay editable meanwhile: an answer only overwrites a
@@ -565,16 +576,22 @@ async function uploadImage(file: File): Promise<string | null> {
   }
 }
 
-/** While typing, save a second after the last keystroke; leaving the editor saves at once. */
+/** While typing (the description, a date), save a second after the last keystroke; leaving the field saves at once. */
 function onDescription(html: string | null) {
   draft.description = html;
-  clearTimeout(descriptionTimer);
-  typing.value = true;
-  descriptionTimer = setTimeout(flushDescription, 1000);
+  saveSoon();
 }
-function flushDescription() {
-  clearTimeout(descriptionTimer);
-  descriptionTimer = undefined;
+function saveSoon() {
+  clearTimeout(typingTimer);
+  typing.value = true;
+  typingTimer = setTimeout(flush, 1000);
+}
+function flushTyped() {
+  if (typing.value) flush();
+}
+function flush() {
+  clearTimeout(typingTimer);
+  typingTimer = undefined;
   typing.value = false;
   void save();
 }
@@ -588,8 +605,8 @@ function saveLeft() {
   // One of the board's own fields still being typed in: leaving it hands over what is there.
   const typingIn = document.activeElement;
   if (typingIn instanceof HTMLElement && typingIn.closest("[data-custom-field]")) typingIn.blur();
-  clearTimeout(descriptionTimer);
-  descriptionTimer = undefined;
+  clearTimeout(typingTimer);
+  typingTimer = undefined;
   typing.value = false;
   const left = ticket.value;
   if (!left || left.isArchived || !loadedWithEdit) return;
@@ -691,9 +708,10 @@ function onPriority(value: unknown) {
   void save();
 }
 
-function onDueDate(value: string | number) {
-  draft.dueDate = String(value) || null;
-  void save();
+function onDueDate(value: string | null, now = true) {
+  draft.dueDate = value;
+  if (now) void save();
+  else saveSoon();
 }
 
 function clearDueDate() {
@@ -1227,20 +1245,15 @@ async function copyLink() {
                       </Label>
                     </dt>
                     <dd class="flex min-h-9 min-w-0 flex-wrap items-center gap-1">
-                      <Input
+                      <DayInput
                         id="ticket-due"
-                        type="date"
-                        :class="[
-                          inputValueClass,
-                          dateValueClass,
-                          !draft.dueDate && 'text-muted-foreground',
-                          due === 'overdue' && 'text-red-700 dark:text-red-300',
-                          due === 'soon' && 'text-amber-800 dark:text-amber-300',
-                        ]"
-                        :model-value="draft.dueDate ?? ''"
+                        :key="ticket.id"
+                        :class="due === 'overdue' ? 'text-red-700 dark:text-red-300' : due === 'soon' ? 'text-amber-800 dark:text-amber-300' : undefined"
+                        :value="draft.dueDate"
                         :disabled="!editable"
                         data-testid="ticket-due"
-                        @change="onDueDate(($event.target as HTMLInputElement).value)"
+                        @save="onDueDate"
+                        @leave="flushTyped"
                       />
                       <span
                         v-if="due"
@@ -1310,7 +1323,8 @@ async function copyLink() {
                         :field="field"
                         :value="valueOf(field.key)"
                         :editable="editable"
-                        @save="(value) => onField(field.key, value)"
+                        @save="(value, now) => onField(field.key, value, now)"
+                        @leave="flushTyped"
                       />
                     </dd>
                   </template>
@@ -1342,7 +1356,7 @@ async function copyLink() {
                   :upload-image="uploadImage"
                   :templates="templates"
                   @update:content="onDescription"
-                  @blur="flushDescription"
+                  @blur="flush"
                   @files="(files) => attachmentsSection?.upload(files)"
                 />
                 <p v-else class="text-sm text-muted-foreground" data-testid="description-none">None</p>

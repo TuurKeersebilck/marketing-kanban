@@ -8,7 +8,7 @@ const field = (type: CustomFieldType): BoardField => ({
 });
 const mountIt = (type: CustomFieldType, value: string | null = null, editable = true) =>
   mount(CustomFieldValue, { props: { field: field(type), value, editable, id: "field-f1" }, attachTo: document.body });
-const saved = (w: ReturnType<typeof mountIt>) => w.emitted("save")?.flat() ?? [];
+const saved = (w: ReturnType<typeof mountIt>) => w.emitted("save")?.map(([value]) => value) ?? [];
 
 describe("CustomFieldValue (#197)", () => {
   it("saves a text as one trimmed line on leaving, and nothing when nothing changed", async () => {
@@ -111,13 +111,15 @@ describe("CustomFieldValue (#197)", () => {
     }
     expect(saved(w)).toEqual(["2026-12-24"]);
     await w.setProps({ value: "2026-12-24" });
+    await input.trigger("blur");
 
     input.element.value = "0026-12-24";
     await input.trigger("change");
     await input.trigger("blur");
-    expect(w.get("[role=alert]").text()).toBe("Enter a date between 1900 and 2200.");
+    expect(w.get("[role=alert]").text()).toBe("Enter a whole date, between 1900 and 2200.");
     await w.get("button[aria-label='Clear Budget']").trigger("click");
     expect(saved(w)).toEqual(["2026-12-24", null]);
+    await w.setProps({ value: null });
     expect(w.find("[role=alert]").exists()).toBe(false);
     w.unmount();
   });

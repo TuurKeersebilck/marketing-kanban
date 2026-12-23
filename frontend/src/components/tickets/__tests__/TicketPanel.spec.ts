@@ -317,7 +317,7 @@ describe("TicketPanel", () => {
     wrapper.unmount();
   });
 
-  type DescriptionVm = { onDescription: (html: string | null) => void; flushDescription: () => void };
+  type DescriptionVm = { onDescription: (html: string | null) => void; flush: () => void };
 
   it("autosaves the description a second after the last change", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -338,7 +338,7 @@ describe("TicketPanel", () => {
       expect(ticketService.update).toHaveBeenCalledTimes(1);
       expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", description: "<p>Hello</p>", dueDate: null, priority: null }, 7);
 
-      vm.flushDescription(); // nothing new: no second save
+      vm.flush(); // nothing new: no second save
       await flushPromises();
       expect(ticketService.update).toHaveBeenCalledTimes(1);
       wrapper.unmount();
@@ -372,7 +372,7 @@ describe("TicketPanel", () => {
     const vm = wrapper.vm as unknown as DescriptionVm;
 
     vm.onDescription("<p>Mine</p>");
-    vm.flushDescription();
+    vm.flush();
     await flushPromises();
 
     expect(ticketService.update).toHaveBeenCalledTimes(1);
@@ -654,7 +654,7 @@ describe("TicketPanel", () => {
 
     expect(ticketService.update).toHaveBeenCalledTimes(1);
     expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Renamed", description: null, dueDate: null, priority: null }, 7);
-    (wrapper.vm as unknown as DescriptionVm).flushDescription();
+    (wrapper.vm as unknown as DescriptionVm).flush();
     await flushPromises();
     expect(inBody("[data-testid=save-status]")!.dataset.state).toBe("failed"); // never "Saved" for text not sent
     wrapper.unmount();
@@ -756,6 +756,27 @@ describe("TicketPanel", () => {
     expect(ticketService.restore).toHaveBeenCalledWith("b1", "t1", true);
     expect(wrapper.emitted("changed")).toHaveLength(changes);
     expect(success).toHaveBeenCalledWith("Archive undone: SOC-012 is back where it was");
+    wrapper.unmount();
+  });
+
+  it("saves a typed due date once, after the typing", async () => {
+    vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ dueDate: "2027-03-20" }));
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ dueDate: "2027-01-15", version: 8 }));
+    const wrapper = await mountPanel();
+    const due = inBody<HTMLInputElement>("[data-testid=ticket-due]")!;
+    due.focus();
+    for (const day of ["2027-01-20", "2027-01-01", "2027-01-15", "0002-01-15", "0020-01-15", "0202-01-15", "2027-01-15"]) {
+      due.dispatchEvent(new KeyboardEvent("keydown", { key: "1" }));
+      due.value = day;
+      due.dispatchEvent(new Event("input"));
+      due.dispatchEvent(new Event("change"));
+      await flushPromises();
+    }
+    expect(ticketService.update).not.toHaveBeenCalled();
+    due.blur();
+    await flushPromises();
+    expect(ticketService.update).toHaveBeenCalledExactlyOnceWith("b1", "t1", expect.objectContaining({ dueDate: "2027-01-15" }), 7);
+    expect(due.value).toBe("2027-01-15");
     wrapper.unmount();
   });
 
@@ -965,6 +986,43 @@ describe("TicketPanel", () => {
       await flushPromises();
       expect(vi.mocked(ticketService.setField).mock.calls).toEqual([["b1", "t1", "f1", "Winter"], ["b1", "t1", "f1", "Winter"]]);
       expect(campaign().value).toBe("");
+      wrapper.unmount();
+    });
+
+    it("keeps what is being typed when the board changes under the open ticket", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(filled({ f2: "5" }));
+      const wrapper = await mountPanel(withFields("f2"));
+      const vm = wrapper.vm as unknown as { draft: { description: string | null }; onDescription: (html: string | null) => void };
+      inBody("[data-testid=hidden-fields]")!.click();
+      vm.onDescription("<p>Not saved yet</p>");
+      await fill("Win", false); // still in it
+
+      // A colleague renames a field, and set the due date just before.
+      vi.mocked(ticketService.get).mockResolvedValue(filled({ f2: "5" }, { dueDate: "2027-01-15", version: 8 }));
+      const changed = withFields("f2");
+      changed.fields![1]!.name = "Campaigns";
+      await wrapper.setProps({ board: changed });
+      await flushPromises();
+
+      expect(document.activeElement).toBe(campaign());
+      expect(campaign().value).toBe("Win");
+      expect(ticketService.setField).not.toHaveBeenCalled(); // not sent half typed
+      expect(inBody("#field-f2")).not.toBeNull(); // the hidden ones stay open
+      expect(vm.draft.description).toBe("<p>Not saved yet</p>");
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-due]")!.value).toBe("2027-01-15");
+      expect(ticketService.getByNumber).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
+    it("shows what the server has once the board lets you only read", async () => {
+      vi.mocked(ticketService.setField).mockRejectedValue(offline);
+      vi.mocked(ticketService.get).mockResolvedValue(filled({ f1: "Theirs" }, { version: 8 }));
+      const wrapper = await mountPanel(withFields());
+      await fill("Mine");
+      await wrapper.setProps({ board: { ...withFields(), permissions: ["BoardView"] } });
+      await flushPromises();
+      expect(inBody("[data-custom-field=f1]")!.textContent).toContain("Theirs");
+      expect(document.body.textContent).not.toContain("Mine");
       wrapper.unmount();
     });
 

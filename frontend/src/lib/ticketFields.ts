@@ -52,3 +52,5 @@ export function formatNumber(stored: string, language?: string): string {
 /** The days a date field takes (backend CustomField.TryRead). */
 export const FIELD_MIN_DAY = "1900-01-01";
 export const FIELD_MAX_DAY = "2200-12-31";
+/** Typing the year 2027 passes through 0002, 0020 and 0202: days nobody means, that shouldn't be saved on the way. */
+export const isPlausibleDay = (day: string) => day >= FIELD_MIN_DAY && day <= FIELD_MAX_DAY;
