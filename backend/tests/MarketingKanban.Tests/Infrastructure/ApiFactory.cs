@@ -26,6 +26,7 @@ public class ApiFactory(string connectionString, string environment = "Developme
         // Passwords, also on a machine whose .env has Google sign-in; Google tests set these themselves.
         builder.UseSetting("GOOGLE_CLIENT_ID", "");
         builder.UseSetting("GOOGLE_CLIENT_SECRET", "");
+        builder.UseSetting("TRUSTED_PROXY_HOPS", "");
         builder.UseSetting("APP_URL", "https://kanban.example.test");
         // Tests run outbox passes themselves, deterministically.
         builder.UseSetting("EMAIL_WORKER_ENABLED", "false");
