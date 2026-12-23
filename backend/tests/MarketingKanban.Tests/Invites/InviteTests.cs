@@ -9,6 +9,7 @@ using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Tests.Invites;
@@ -137,10 +138,11 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
     public async Task Resending_replaces_the_token()
     {
         var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
-        await As(admin).PostAsJsonAsync("/api/invites", new { email = "new@example.test" });
+        var board = await AddBoardAsync("MKT");
+        await As(admin).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "new@example.test", role = "Member" });
         var first = await TokenFromMailAsync("new@example.test", "invite");
         await Task.Delay(10); // the newest mail must sort last
-        await As(admin).PostAsJsonAsync("/api/invites", new { email = "new@example.test" });
+        await As(admin).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "new@example.test", role = "Member" });
         var second = await TokenFromMailAsync("new@example.test", "invite");
 
         Assert.NotEqual(first, second);
@@ -283,5 +285,232 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
         Assert.DoesNotContain(responses, r => r.StatusCode == HttpStatusCode.InternalServerError);
         Assert.Equal(1, await NewContext().Users.CountAsync(u => u.NormalizedEmail == "NEW@EXAMPLE.TEST"));
+    }
+
+    private Task<HttpResponseMessage> InviteAsync(User by, string email, string workspaceRole = "Member", params (Guid Board, string Role)[] boards) =>
+        As(by).PostAsJsonAsync("/api/invites", new { email, workspaceRole, boards = boards.Select(b => new { boardId = b.Board, role = b.Role }) });
+
+    private Task<HttpResponseMessage> InviteToBoardAsync(User by, Board board, string email, string role = "Member") =>
+        As(by).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email, role });
+
+    [Fact]
+    public async Task Boards_and_roles_set_in_the_invite_are_there_at_once()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var (mkt, web, hr) = (await AddBoardAsync("MKT"), await AddBoardAsync("WEB"), await AddBoardAsync("HR"));
+
+        Assert.Equal(HttpStatusCode.OK, (await InviteAsync(admin, "new@example.test", "Member", (mkt.Id, "Admin"), (web.Id, "Member"))).StatusCode);
+
+        var mail = await NewContext().EmailMessages.SingleAsync(); // one, whatever the number of boards
+        Assert.Contains("You get access to MKT board and WEB board.", mail.TextBody);
+        Assert.Equal(HttpStatusCode.OK, (await Accept(await TokenFromMailAsync("new@example.test", "invite"))).StatusCode);
+        var user = await NewContext().Users.SingleAsync(u => u.Email == "new@example.test");
+        Assert.Equal(WorkspaceRole.Member, user.WorkspaceRole);
+        var roles = await NewContext().BoardMembers.Where(m => m.UserId == user.Id).ToDictionaryAsync(m => m.BoardId, m => m.Role);
+        Assert.Equal(2, roles.Count);
+        Assert.Equal((BoardRole.Admin, BoardRole.Member), (roles[mkt.Id], roles[web.Id]));
+        Assert.DoesNotContain(hr.Id, roles.Keys);
+    }
+
+    [Fact]
+    public async Task Someone_can_be_invited_as_workspace_admin()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var board = await AddBoardAsync("MKT");
+        await InviteAsync(admin, "new@example.test", "Admin", (board.Id, "Member"));
+
+        Assert.Contains("You will be a Workspace Admin", (await NewContext().EmailMessages.SingleAsync()).TextBody);
+        var token = await TokenFromMailAsync("new@example.test", "invite");
+        Assert.Equal("Admin", (await Json(await Anonymous().PostAsJsonAsync("/api/invites/lookup", new { token }))).GetProperty("workspaceRole").GetString());
+        await Accept(token);
+
+        Assert.Equal(WorkspaceRole.Admin, (await NewContext().Users.SingleAsync(u => u.Email == "new@example.test")).WorkspaceRole);
+        Assert.False(await NewContext().BoardMembers.AnyAsync()); // needs no place on a board
+    }
+
+    [Fact]
+    public async Task Only_a_workspace_admin_sets_a_workspace_role()
+    {
+        var lead = await TestUsers.AddAsync(Db, "lead@example.test");
+        var board = await AddBoardAsync("MKT", (lead, BoardRole.Admin));
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await InviteAsync(lead, "new@example.test", "Admin")).StatusCode);
+        // Extra fields on the board endpoint change nothing.
+        await As(lead).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "new@example.test", role = "Admin", workspaceRole = "Admin" });
+        await Accept(await TokenFromMailAsync("new@example.test", "invite"));
+
+        Assert.Equal(WorkspaceRole.Member, (await NewContext().Users.SingleAsync(u => u.Email == "new@example.test")).WorkspaceRole);
+    }
+
+    [Fact]
+    public async Task An_open_invite_is_not_replaced_silently()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        await InviteAsync(admin, "new@example.test");
+        var token = await TokenFromMailAsync("new@example.test", "invite");
+
+        Assert.Equal("ALREADY_INVITED", await Code(await InviteAsync(admin, "NEW@example.test", "Admin")));
+
+        Assert.Equal(1, await NewContext().EmailMessages.CountAsync());
+        await Accept(token);
+        Assert.Equal(WorkspaceRole.Member, (await NewContext().Users.SingleAsync(u => u.Email == "new@example.test")).WorkspaceRole);
+    }
+
+    [Fact]
+    public async Task Inviting_from_a_board_adds_it_to_the_open_invite_and_tells_the_board_admin_nothing()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var lead = await TestUsers.AddAsync(Db, "lead@example.test");
+        var hr = await AddBoardAsync("HR");
+        var mkt = await AddBoardAsync("MKT", (lead, BoardRole.Admin));
+        await InviteAsync(admin, "new@example.test", "Member", (hr.Id, "Admin"));
+        var old = await TokenFromMailAsync("new@example.test", "invite");
+        await Db.Invites.ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, DateTimeOffset.UtcNow.AddDays(1)));
+        await Task.Delay(10);
+
+        var known = await (await InviteToBoardAsync(lead, mkt, "new@example.test")).Content.ReadAsStringAsync();
+        var unknown = await (await InviteToBoardAsync(lead, mkt, "other@example.test")).Content.ReadAsStringAsync();
+
+        Assert.Equal(unknown.Replace("other@", "new@"), known); // the same answer as for someone never invited
+        Assert.Equal("INVITE_INVALID", await Code(await Accept(old)));
+        Assert.True((await NewContext().Invites.SingleAsync(i => i.Email == "new@example.test")).ExpiresAt > DateTimeOffset.UtcNow.AddDays(6));
+        await Accept(await TokenFromMailAsync("new@example.test", "invite"));
+        var roles = await NewContext().BoardMembers.Where(m => m.User.Email == "new@example.test").ToDictionaryAsync(m => m.BoardId, m => m.Role);
+        Assert.Equal((BoardRole.Admin, BoardRole.Member), (roles[hr.Id], roles[mkt.Id]));
+    }
+
+    [Fact]
+    public async Task A_board_admin_cannot_bring_an_expired_admin_invite_back_to_life()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var lead = await TestUsers.AddAsync(Db, "lead@example.test");
+        var mkt = await AddBoardAsync("MKT", (lead, BoardRole.Admin));
+        await InviteAsync(admin, "new@example.test", "Admin");
+        await Db.Invites.ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        await Task.Delay(10);
+
+        await InviteToBoardAsync(lead, mkt, "new@example.test");
+        await Accept(await TokenFromMailAsync("new@example.test", "invite"));
+
+        var user = await NewContext().Users.SingleAsync(u => u.Email == "new@example.test");
+        Assert.Equal(WorkspaceRole.Member, user.WorkspaceRole);
+        Assert.Equal(1, await NewContext().BoardMembers.CountAsync(m => m.UserId == user.Id));
+    }
+
+    [Fact]
+    public async Task An_expired_invite_can_be_sent_again_with_other_rights()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var (mkt, web) = (await AddBoardAsync("MKT"), await AddBoardAsync("WEB"));
+        await InviteAsync(admin, "new@example.test", "Member", (mkt.Id, "Admin"));
+        await Db.Invites.ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+
+        Assert.Equal(HttpStatusCode.OK, (await InviteAsync(admin, "new@example.test", "Member", (web.Id, "Member"))).StatusCode);
+
+        Assert.Equal(web.Id, (await NewContext().InviteBoards.SingleAsync()).BoardId);
+        Assert.Equal(1, await NewContext().Invites.CountAsync());
+    }
+
+    [Fact]
+    public async Task Boards_inviting_the_same_person_at_the_same_moment_make_one_invite_with_all_of_them()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var boards = new List<Board>();
+        foreach (var prefix in new[] { "MKT", "WEB", "HR", "OPS", "LAW" })
+            boards.Add(await AddBoardAsync(prefix));
+
+        var responses = await Task.WhenAll(boards.Select(b => InviteToBoardAsync(admin, b, "new@example.test")));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(1, await NewContext().Invites.CountAsync());
+        Assert.Equal(5, await NewContext().InviteBoards.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_board_added_while_the_person_accepts_is_never_lost()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var (mkt, web) = (await AddBoardAsync("MKT"), await AddBoardAsync("WEB"));
+        for (var i = 0; i < 5; i++) // at most 10 accepts, the limit per minute
+        {
+            var email = $"new{i}@example.test";
+            await InviteToBoardAsync(admin, mkt, email);
+            var token = await TokenFromMailAsync(email, "invite");
+
+            var accept = Accept(token);
+            var add = InviteToBoardAsync(admin, web, email);
+            Assert.Equal(HttpStatusCode.OK, (await add).StatusCode);
+
+            // Either the account was first, and is on both boards; or the invite was, and its new link gives both.
+            if ((await accept).StatusCode != HttpStatusCode.OK)
+                Assert.Equal(HttpStatusCode.OK, (await Accept(await TokenFromMailAsync(email, "invite"))).StatusCode);
+            Assert.Equal(2, await NewContext().BoardMembers.CountAsync(m => m.User.Email == email));
+        }
+    }
+
+    [Fact]
+    public async Task A_board_archived_or_deleted_after_the_invite_does_not_stop_accepting()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var (mkt, web) = (await AddBoardAsync("MKT"), await AddBoardAsync("WEB"));
+        await InviteAsync(admin, "new@example.test", "Member", (mkt.Id, "Member"), (web.Id, "Member"));
+        await As(admin).PostAsync($"/api/boards/{mkt.Id}/archive", null);
+        await Db.Boards.Where(b => b.Id == web.Id).ExecuteDeleteAsync();
+
+        Assert.Equal(HttpStatusCode.OK, (await Accept(await TokenFromMailAsync("new@example.test", "invite"))).StatusCode);
+        Assert.Equal(mkt.Id, (await NewContext().BoardMembers.SingleAsync(m => m.User.Email == "new@example.test")).BoardId);
+    }
+
+    [Fact]
+    public async Task Unknown_or_doubled_boards_and_roles_are_refused_and_nothing_is_sent()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var board = await AddBoardAsync("MKT");
+        foreach (var response in new[]
+        {
+            await InviteAsync(admin, "new@example.test", "Member", (Guid.NewGuid(), "Member")),
+            await InviteAsync(admin, "new@example.test", "Member", (board.Id, "Member"), (board.Id, "Admin")),
+            await InviteAsync(admin, "new@example.test", "Owner"),
+            await As(admin).PostAsJsonAsync("/api/invites", new { email = "new@example.test", workspaceRole = 7 }),
+            await As(admin).PostAsJsonAsync("/api/invites", new { email = "new@example.test", boards = new object?[] { null } }),
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.False(await NewContext().Invites.AnyAsync());
+        Assert.False(await NewContext().EmailMessages.AnyAsync());
+    }
+
+    [Fact]
+    public async Task The_migration_merges_the_open_invites_of_one_person()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var (mkt, web, hr) = (await AddBoardAsync("MKT"), await AddBoardAsync("WEB"), await AddBoardAsync("HR"));
+        await using var db = NewContext();
+        var migrator = db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+        await migrator.MigrateAsync("McpConnections");
+        async Task Old(string email, Guid? board, string? role, int days, bool accepted = false) =>
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO "Invites" ("Id","Email","NormalizedEmail","BoardId","BoardRole","InvitedByUserId","TokenHash","ExpiresAt","CreatedAt","AcceptedAt")
+                VALUES (gen_random_uuid(), {email}, upper({email}), {board}, {role}, {admin.Id}, {email + days}, now() + {days} * interval '1 day', now(), {(accepted ? DateTimeOffset.UtcNow : (DateTimeOffset?)null)})
+                """);
+        await Old("two@x.test", mkt.Id, "Admin", 3);
+        await Old("two@x.test", web.Id, "Member", 5);
+        await Old("two@x.test", null, null, 1);
+        await Old("two@x.test", hr.Id, "Admin", -2); // over: must not come back
+        await Old("gone@x.test", mkt.Id, "Member", -3);
+        await Old("gone@x.test", web.Id, "Member", -1);
+        await Old("done@x.test", hr.Id, "Member", -9, accepted: true);
+
+        await migrator.MigrateAsync();
+
+        var invites = await NewContext().Invites.Include(i => i.Boards).ToDictionaryAsync(i => i.Email);
+        Assert.Equal(3, invites.Count);
+        var two = invites["two@x.test"];
+        Assert.Equal("two@x.test5", two.TokenHash); // the newest link still works
+        Assert.True(two.ByWorkspaceAdmin);
+        Assert.Equal(WorkspaceRole.Member, two.WorkspaceRole);
+        Assert.Equal(new Dictionary<Guid, BoardRole> { [mkt.Id] = BoardRole.Admin, [web.Id] = BoardRole.Member }, two.Boards.ToDictionary(b => b.BoardId, b => b.Role));
+        Assert.Equal(2, invites["gone@x.test"].Boards.Count);
+        Assert.False(invites["gone@x.test"].ByWorkspaceAdmin);
+        Assert.Equal(hr.Id, Assert.Single(invites["done@x.test"].Boards).BoardId);
     }
 }

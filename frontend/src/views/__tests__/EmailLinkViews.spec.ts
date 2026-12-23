@@ -46,7 +46,7 @@ describe("AcceptInviteView", () => {
   });
 
   it("reads the token from the fragment, shows the boards and creates the account", async () => {
-    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", boards: ["MKT board"] });
+    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", workspaceRole: "Member", boards: ["MKT board"] });
     vi.mocked(inviteService.accept).mockResolvedValue(me);
     const { wrapper } = await mountAt(AcceptInviteView, "/invite#tok123");
 
@@ -64,7 +64,7 @@ describe("AcceptInviteView", () => {
   });
 
   it("checks the form before sending", async () => {
-    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", boards: [] });
+    vi.mocked(inviteService.lookup).mockResolvedValue({ email: "new@example.test", workspaceName: "W", workspaceRole: "Member", boards: [] });
     const { wrapper } = await mountAt(AcceptInviteView, "/invite#tok123");
 
     await wrapper.find("#name").setValue("New");

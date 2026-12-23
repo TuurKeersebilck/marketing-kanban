@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import BoardMark from "@/components/common/BoardMark.vue";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
-import { inviteService } from "@/services/invites";
+import { inviteService, type InviteBoard } from "@/services/invites";
+import type { BoardRole, WorkspaceRole } from "@/services/users";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 const open = defineModel<boolean>("open", { required: true });
@@ -22,18 +25,30 @@ const open = defineModel<boolean>("open", { required: true });
 const workspace = useWorkspaceStore();
 const toast = useAppToast();
 const email = ref("");
+const role = ref<WorkspaceRole>("Member");
+/** The chosen boards with the role on each; a board that isn't in here isn't chosen. */
+const chosen = ref<Record<string, BoardRole>>({});
 const touched = ref(false);
+
+function toggle(boardId: string, on: boolean) {
+  const { [boardId]: _, ...rest } = chosen.value;
+  chosen.value = on ? { ...rest, [boardId]: "Member" } : rest;
+}
 
 // Resets the form each time the dialog opens.
 watch(open, (isOpen) => {
   if (isOpen) {
     email.value = "";
+    role.value = "Member";
+    chosen.value = {};
     touched.value = false;
     error.value = null;
   }
 });
 
-const { execute: invite, loading, error } = useApiCall((e: string) => inviteService.inviteToWorkspace(e));
+const { execute: invite, loading, error } = useApiCall((e: string, r: WorkspaceRole, b: InviteBoard[]) =>
+  inviteService.inviteToWorkspace(e, r, b),
+);
 
 const emailError = computed(() => {
   if (!touched.value) return null;
@@ -42,16 +57,18 @@ const emailError = computed(() => {
   if (!/^[^\s@]+@[^\s@]+$/.test(value)) return "Enter a valid email address.";
   return error.value?.fieldErrors.email?.[0] ?? null;
 });
-/** USER_EXISTS and anything else without field errors. */
-const formError = computed(() =>
-  error.value && Object.keys(error.value.fieldErrors).length === 0 ? error.value.message : null,
-);
+/** USER_EXISTS, ALREADY_INVITED and anything else that isn't about the address field. */
+const formError = computed(() => {
+  if (!error.value || error.value.fieldErrors.email) return null;
+  return Object.values(error.value.fieldErrors)[0]?.[0] ?? error.value.message;
+});
 
 async function submit() {
   touched.value = true;
   error.value = null;
   if (emailError.value || loading.value) return;
-  const result = await invite(email.value.trim());
+  const boards = role.value === "Admin" ? [] : Object.entries(chosen.value).map(([boardId, r]) => ({ boardId, role: r }));
+  const result = await invite(email.value.trim(), role.value, boards);
   if (!result) return;
   toast.success(`Invitation sent to ${result.email}`);
   open.value = false;
@@ -64,12 +81,12 @@ async function submit() {
       <DialogHeader>
         <DialogTitle>Invite someone</DialogTitle>
         <DialogDescription>
-          They get an email to {{ workspace.signInMethod === "Google" ? "sign in with the Google account of this address" : "choose a name and password" }}, and join as a Member without boards until someone adds them
-          to one.
+          They get an email to {{ workspace.signInMethod === "Google" ? "sign in with the Google account of this address" : "choose a name and password" }}. What you set here is
+          ready when they accept.
         </DialogDescription>
       </DialogHeader>
 
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+      <form class="flex min-w-0 flex-col gap-4" novalidate @submit.prevent="submit">
         <p
           v-if="formError"
           role="alert"
@@ -91,6 +108,47 @@ async function submit() {
           />
           <p v-if="emailError" class="text-xs text-destructive">{{ emailError }}</p>
         </div>
+
+        <div class="flex flex-col gap-1.5">
+          <Label for="invite-role">Workspace role</Label>
+          <Select v-model="role">
+            <SelectTrigger id="invite-role" class="w-full" data-testid="invite-role"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Member">Member: only the boards they are on</SelectItem>
+              <SelectItem value="Admin">Admin: every board, users and settings</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <p v-if="role === 'Admin'" class="text-sm text-muted-foreground" data-testid="invite-admin-note">
+          Admins can open and manage every board.
+        </p>
+        <fieldset v-else class="flex min-w-0 flex-col gap-1.5" data-testid="invite-boards">
+          <legend class="mb-1.5 text-sm font-medium">Boards <span class="font-normal text-muted-foreground">(optional)</span></legend>
+          <p v-if="!workspace.boards.length" class="text-sm text-muted-foreground">There are no boards yet.</p>
+          <ul v-else class="max-h-60 divide-y overflow-y-auto rounded-md border">
+            <li v-for="board in workspace.boards" :key="board.id" class="flex h-12 items-center gap-2 pr-2">
+              <label class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 pl-3 text-sm">
+                <input
+                  type="checkbox"
+                  class="size-4 shrink-0 accent-primary"
+                  :checked="board.id in chosen"
+                  :data-testid="`invite-board-${board.prefix}`"
+                  @change="toggle(board.id, ($event.target as HTMLInputElement).checked)"
+                />
+                <BoardMark :prefix="board.prefix" />
+                <span class="truncate">{{ board.name }}</span>
+              </label>
+              <Select v-if="chosen[board.id]" v-model="chosen[board.id]">
+                <SelectTrigger size="sm" class="w-34 shrink-0" :aria-label="`Role on ${board.name}`"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Member">Member</SelectItem>
+                  <SelectItem value="Admin">Board admin</SelectItem>
+                </SelectContent>
+              </Select>
+            </li>
+          </ul>
+        </fieldset>
 
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">Cancel</Button>

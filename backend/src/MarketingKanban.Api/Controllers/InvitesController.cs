@@ -11,7 +11,12 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace MarketingKanban.Api.Controllers;
 
-public sealed record InviteToWorkspaceRequest([Required, EmailAddress, MaxLength(256)] string? Email);
+public sealed record InviteToWorkspaceRequest(
+    [Required, EmailAddress, MaxLength(256)] string? Email,
+    WorkspaceRole WorkspaceRole = WorkspaceRole.Member,
+    [MaxLength(500)] IReadOnlyList<InviteBoardRequest?>? Boards = null);
+
+public sealed record InviteBoardRequest([Required] Guid? BoardId, [Required] BoardRole? Role);
 
 public sealed record InviteToBoardRequest(
     [Required, EmailAddress, MaxLength(256)] string? Email,
@@ -29,7 +34,9 @@ public sealed class InvitesController(InviteService invites, AuthService auth) :
     [HttpPost("api/invites")]
     [RequiresPermission(Permission.WorkspaceManageUsers)]
     public Task<InviteResult> InviteToWorkspace(InviteToWorkspaceRequest request, CancellationToken ct) =>
-        invites.InviteToWorkspaceAsync(request.Email!, ct);
+        invites.InviteToWorkspaceAsync(request.Email!, request.WorkspaceRole,
+            // Validation doesn't look at null entries: they become a board that doesn't exist, which is refused.
+            [.. (request.Boards ?? []).Select(b => new InviteBoardInput(b?.BoardId ?? Guid.Empty, b?.Role ?? BoardRole.Member))], ct);
 
     [HttpPost("api/boards/{boardId:guid}/invites")]
     [RequiresPermission(Permission.BoardInvite)]

@@ -9,6 +9,9 @@ import { useAuthStore } from "@/stores/auth";
 import { authService, type Me } from "@/services/auth";
 import { userService, type WorkspaceUser } from "@/services/users";
 import { inviteService } from "@/services/invites";
+import { useWorkspaceStore } from "@/stores/workspace";
+import InviteUserDialog from "@/components/settings/InviteUserDialog.vue";
+import { Select } from "@/components/ui/select";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 vi.mock("@/services/users", () => ({
@@ -131,8 +134,44 @@ describe("UsersView", () => {
     inBody("[data-testid=invite-submit]")!.click();
     await flushPromises();
 
-    expect(inviteService.inviteToWorkspace).toHaveBeenCalledWith("new@example.test");
+    expect(inviteService.inviteToWorkspace).toHaveBeenCalledWith("new@example.test", "Member", []);
     expect(success).toHaveBeenCalledWith("Invitation sent to new@example.test");
+    wrapper.unmount();
+  });
+
+  it("sends the chosen boards with their roles, and none for an admin (#190)", async () => {
+    vi.mocked(inviteService.inviteToWorkspace).mockResolvedValue({ outcome: "Invited", email: "new@example.test" });
+    const wrapper = await mountAs(["WorkspaceManageUsers"]);
+    const board = (id: string, prefix: string, isArchived = false) => ({ id, name: prefix, prefix, isArchived });
+    useWorkspaceStore().allBoards = [board("m", "MKT"), board("w", "WEB"), board("o", "OLD", true)];
+    const invite = async (before: () => Promise<void> | void) => {
+      await wrapper.get("[data-testid=invite-user]").trigger("click");
+      await flushPromises();
+      const input = inBody("[data-testid=invite-email]") as HTMLInputElement;
+      input.value = "new@example.test";
+      input.dispatchEvent(new Event("input"));
+      await before();
+      await flushPromises();
+      inBody("[data-testid=invite-submit]")!.click();
+      await flushPromises();
+      return vi.mocked(inviteService.inviteToWorkspace).mock.lastCall;
+    };
+
+    expect(await invite(() => {
+      expect(inBody("[data-testid=invite-board-OLD]")).toBeNull();
+      inBody("[data-testid=invite-board-WEB]")!.click();
+      inBody("[data-testid=invite-board-MKT]")!.click();
+      inBody("[data-testid=invite-board-MKT]")!.click(); // changed their mind
+    })).toEqual(["new@example.test", "Member", [{ boardId: "w", role: "Member" }]]);
+
+    expect(await invite(async () => {
+      expect((inBody("[data-testid=invite-board-WEB]") as HTMLInputElement).checked).toBe(false); // starts empty again
+      inBody("[data-testid=invite-board-WEB]")!.click();
+      wrapper.getComponent(InviteUserDialog).findAllComponents(Select)[0]!.vm.$emit("update:modelValue", "Admin");
+      await flushPromises();
+      expect(inBody("[data-testid=invite-boards]")).toBeNull();
+      expect(inBody("[data-testid=invite-admin-note]")!.textContent).toContain("every board");
+    })).toEqual(["new@example.test", "Admin", []]);
     wrapper.unmount();
   });
 });

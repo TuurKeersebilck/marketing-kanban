@@ -7,6 +7,7 @@ using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace MarketingKanban.Application.Invites;
 
@@ -20,7 +21,9 @@ public enum InviteOutcome
 
 public sealed record InviteResult(InviteOutcome Outcome, string Email);
 
-public sealed record InviteDetails(string Email, string WorkspaceName, IReadOnlyList<string> Boards);
+public sealed record InviteDetails(string Email, string WorkspaceName, WorkspaceRole WorkspaceRole, IReadOnlyList<string> Boards);
+
+public sealed record InviteBoardInput(Guid BoardId, BoardRole Role);
 
 public sealed class InviteService(
     IAppDbContext db,
@@ -35,56 +38,143 @@ public sealed class InviteService(
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
-    /// <summary>Workspace Admins: invite someone to the workspace without a board.</summary>
-    public async Task<InviteResult> InviteToWorkspaceAsync(string email, CancellationToken ct)
+    /// <summary>
+    /// Workspace Admins: invite someone with their role and boards (#190). An open invite is never replaced silently.
+    /// </summary>
+    public async Task<InviteResult> InviteToWorkspaceAsync(string email, WorkspaceRole role, IReadOnlyList<InviteBoardInput> boards, CancellationToken ct)
     {
         await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
-        return await InviteAsync(email, null, null, ct);
+        email = email.Trim();
+        var normalized = PasswordRules.Normalize(email);
+
+        await using var tx = await LockAsync(normalized, ct);
+        if (await db.Users.AnyAsync(u => u.NormalizedEmail == normalized, ct))
+            throw new ConflictException("USER_EXISTS", "This person already has an account.");
+        var invite = await OpenInviteAsync(normalized, ct);
+        if (invite is not null && invite.ExpiresAt > time.GetUtcNow())
+            throw new ConflictException("ALREADY_INVITED", "This person is already invited.");
+
+        invite ??= Add(normalized);
+        invite.ByWorkspaceAdmin = true;
+        await SetAccessAsync(invite, role, boards, ct);
+        await SendAsync(invite, email, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new InviteResult(InviteOutcome.Invited, email);
     }
 
-    /// <summary>Board Admins (and Workspace Admins): invite someone to this board with a role.</summary>
+    /// <summary>
+    /// Board Admins (and Workspace Admins): invite someone to this board with a role. On an open invite the board is
+    /// added to what is there, which the caller isn't told.
+    /// </summary>
     public async Task<InviteResult> InviteToBoardAsync(Guid boardId, string email, BoardRole role, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardInvite, boardId, ct);
         Boards.BoardMemberService.EnsureDefined(role);
-        return await InviteAsync(email, boardId, role, ct);
-    }
-
-    private async Task<InviteResult> InviteAsync(string email, Guid? boardId, BoardRole? role, CancellationToken ct)
-    {
         email = email.Trim();
         var normalized = PasswordRules.Normalize(email);
-        var now = time.GetUtcNow();
-        var inviter = await db.Users.AsNoTracking().Where(u => u.Id == currentUser.UserId)
-            .Select(u => u.DisplayName).SingleAsync(ct);
-        var boardName = boardId is null ? null
-            : await db.Boards.Where(b => b.Id == boardId).Select(b => b.Name).SingleAsync(ct);
 
-        var existing = await db.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalized, ct);
-        if (existing is not null)
-            return await AddExistingUserAsync(existing, boardId, boardName, role, inviter, ct);
+        await using var tx = await LockAsync(normalized, ct);
+        var result = await db.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalized, ct) is { } existing
+            ? await AddExistingUserAsync(existing, boardId, role, ct)
+            : await InviteNewToBoardAsync(boardId, email, normalized, role, ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
 
-        var token = SecureTokens.Create();
-        var invite = await db.Invites.SingleOrDefaultAsync(
-            i => i.NormalizedEmail == normalized && i.BoardId == boardId && i.AcceptedAt == null, ct);
-        if (invite is null)
+    private async Task<InviteResult> InviteNewToBoardAsync(Guid boardId, string email, string normalized, BoardRole role, CancellationToken ct)
+    {
+        var invite = await OpenInviteAsync(normalized, ct) ?? Add(normalized);
+        if (invite.ExpiresAt <= time.GetUtcNow())
         {
-            invite = new Invite { Id = Guid.NewGuid(), NormalizedEmail = normalized, BoardId = boardId };
-            db.Invites.Add(invite);
+            // What an expired invite gave is over. A Board Admin must not bring it back to life, least of all an
+            // admin role: it starts again with only this board.
+            invite.ByWorkspaceAdmin = false;
+            invite.WorkspaceRole = WorkspaceRole.Member;
+            invite.Boards.RemoveAll(b => b.BoardId != boardId);
         }
-        // New or resent: a fresh token replaces the old one, so an older link stops working.
+        if (invite.Boards.Find(b => b.BoardId == boardId) is { } listed)
+            listed.Role = role;
+        else
+            invite.Boards.Add(new InviteBoard { InviteId = invite.Id, BoardId = boardId, Role = role });
+
+        await SendAsync(invite, email, ct);
+        await db.SaveChangesAsync(ct);
+        return new InviteResult(InviteOutcome.Invited, email);
+    }
+
+    /// <summary>
+    /// One at a time per email address, until the transaction ends: two boards inviting the same person, or an invite
+    /// changing while it is accepted, wait for each other instead of overwriting.
+    /// </summary>
+    private async Task<IDbContextTransaction> LockAsync(string normalizedEmail, CancellationToken ct)
+    {
+        var tx = await db.Database.BeginTransactionAsync(ct);
+        var key = "invite:" + normalizedEmail;
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        return tx;
+    }
+
+    /// <summary>The one not yet accepted invite of this address, expired or not.</summary>
+    private Task<Invite?> OpenInviteAsync(string normalizedEmail, CancellationToken ct) =>
+        db.Invites.Include(i => i.Boards).SingleOrDefaultAsync(i => i.NormalizedEmail == normalizedEmail && i.AcceptedAt == null, ct);
+
+    private Invite Add(string normalizedEmail)
+    {
+        var invite = new Invite { Id = Guid.NewGuid(), NormalizedEmail = normalizedEmail };
+        db.Invites.Add(invite);
+        return invite;
+    }
+
+    private async Task SetAccessAsync(Invite invite, WorkspaceRole role, IReadOnlyList<InviteBoardInput> boards, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(role))
+            throw Invalid("workspaceRole", "Choose Admin or Member.");
+        foreach (var b in boards)
+            Boards.BoardMemberService.EnsureDefined(b.Role);
+        var wanted = SeesEveryBoard(role) ? [] : boards;
+        var ids = wanted.Select(b => b.BoardId).Distinct().ToList();
+        if (ids.Count != wanted.Count || await db.Boards.CountAsync(b => ids.Contains(b.Id), ct) != ids.Count)
+            throw Invalid("boards", "One of these boards doesn't exist anymore. Reload the page.");
+
+        invite.WorkspaceRole = role;
+        invite.Boards.RemoveAll(b => !ids.Contains(b.BoardId));
+        foreach (var b in wanted)
+        {
+            if (invite.Boards.Find(x => x.BoardId == b.BoardId) is { } listed)
+                listed.Role = b.Role;
+            else
+                invite.Boards.Add(new InviteBoard { InviteId = invite.Id, BoardId = b.BoardId, Role = b.Role });
+        }
+    }
+
+    /// <summary>Such a role (Workspace Admin) needs no place on a board.</summary>
+    private static bool SeesEveryBoard(WorkspaceRole role) => RolePermissions.Grants(role, null, Permission.BoardView);
+
+    private static ValidationException Invalid(string field, string message) =>
+        new("VALIDATION_FAILED", "Some fields are invalid.", new Dictionary<string, string[]> { [field] = [message] });
+
+    /// <summary>A new link by mail, and 7 days again. The older link stops working.</summary>
+    private async Task SendAsync(Invite invite, string email, CancellationToken ct)
+    {
+        var token = SecureTokens.Create();
+        var now = time.GetUtcNow();
         invite.Email = email;
-        invite.BoardRole = role;
         invite.InvitedByUserId = currentUser.UserId!.Value;
         invite.TokenHash = SecureTokens.Hash(token);
         invite.CreatedAt = now;
         invite.ExpiresAt = now + Lifetime;
 
         var brand = await branding.GetAsync(ct);
-        var where = boardName is null ? brand.Name : $"the {boardName} board in {brand.Name}";
+        var inviter = await InviterNameAsync(ct);
+        var ids = invite.Boards.Select(b => b.BoardId).ToList();
+        var boards = await db.Boards.Where(b => ids.Contains(b.Id)).OrderBy(b => b.Name).Select(b => b.Name).ToListAsync(ct);
+        string[] gives = SeesEveryBoard(invite.WorkspaceRole) ? ["You will be a Workspace Admin: you can open and manage every board."]
+            : boards.Count > 0 ? [$"You get access to {AndList(boards)}."] : [];
         var content = EmailTemplate.Render(brand, $"{inviter} invited you to {brand.Name}",
         [
-            $"{inviter} invited you to join {where}.",
+            $"{inviter} invited you to join {brand.Name}.",
+            .. gives,
             signIn.IsGoogle
                 ? $"Continue with the Google account of {email} to get started. This invitation is valid for 7 days."
                 : "Choose your name and a password to get started. This invitation is valid for 7 days.",
@@ -92,24 +182,26 @@ public sealed class InviteService(
         new EmailAction("Accept invitation", links.Invite(token)),
         "If you weren't expecting this, you can ignore this email.");
         await outbox.EnqueueAsync($"invite:{invite.Id}:{invite.TokenHash[..16]}", email, content, ct);
-
-        await db.SaveChangesAsync(ct);
-        return new InviteResult(InviteOutcome.Invited, email);
     }
 
+    private static string AndList(List<string> names) =>
+        names.Count == 1 ? names[0] : string.Join(", ", names[..^1]) + " and " + names[^1];
+
+    private Task<string> InviterNameAsync(CancellationToken ct) =>
+        db.Users.Where(u => u.Id == currentUser.UserId).Select(u => u.DisplayName).SingleAsync(ct);
+
     /// <summary>No second account: add the existing user to the board and tell them.</summary>
-    private async Task<InviteResult> AddExistingUserAsync(User user, Guid? boardId, string? boardName, BoardRole? role,
-        string inviter, CancellationToken ct)
+    private async Task<InviteResult> AddExistingUserAsync(User user, Guid boardId, BoardRole role, CancellationToken ct)
     {
-        if (boardId is null || role is null)
-            throw new ConflictException("USER_EXISTS", "This person already has an account.");
         if (await db.BoardMembers.AnyAsync(m => m.BoardId == boardId && m.UserId == user.Id, ct))
             throw new ConflictException("ALREADY_MEMBER", "This person is already on this board.");
 
-        db.BoardMembers.Add(new BoardMember { BoardId = boardId.Value, UserId = user.Id, Role = role.Value, AddedAt = time.GetUtcNow() });
+        db.BoardMembers.Add(new BoardMember { BoardId = boardId, UserId = user.Id, Role = role, AddedAt = time.GetUtcNow() });
 
         if (!user.IsDisabled)
         {
+            var boardName = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Name).SingleAsync(ct);
+            var inviter = await InviterNameAsync(ct);
             var content = EmailTemplate.Render(await branding.GetAsync(ct), $"You were added to {boardName}",
                 [$"{inviter} added you to the {boardName} board."],
                 new EmailAction("Open the board", links.Home()));
@@ -124,13 +216,11 @@ public sealed class InviteService(
     public async Task<InviteDetails> LookupAsync(string token, CancellationToken ct)
     {
         var invite = await FindOpenAsync(token, ct);
-        var boards = await db.Invites
-            .Where(i => i.NormalizedEmail == invite.NormalizedEmail && i.AcceptedAt == null && i.ExpiresAt > time.GetUtcNow() && i.Board != null)
-            .Select(i => i.Board!.Name).OrderBy(n => n).ToListAsync(ct);
-        return new InviteDetails(invite.Email, (await branding.GetAsync(ct)).Name, boards);
+        var boards = await db.InviteBoards.Where(b => b.InviteId == invite.Id).Select(b => b.Board.Name).OrderBy(n => n).ToListAsync(ct);
+        return new InviteDetails(invite.Email, (await branding.GetAsync(ct)).Name, invite.WorkspaceRole, boards);
     }
 
-    /// <summary>Creates the account, applies every open invite for this email, returns the new user id.</summary>
+    /// <summary>Creates the account with the invite's role and boards, returns the new user id.</summary>
     public async Task<Guid> AcceptAsync(string token, string displayName, string password, CancellationToken ct)
     {
         var invite = await FindOpenAsync(token, ct);
@@ -176,19 +266,15 @@ public sealed class InviteService(
             throw userExists;
 
         var now = time.GetUtcNow();
-        // Every open invite of this email (other boards too) is accepted together.
-        var ids = await db.Invites
-            .Where(i => i.NormalizedEmail == invite.NormalizedEmail && i.AcceptedAt == null && i.ExpiresAt > now)
-            .Select(i => i.Id).ToListAsync(ct);
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Atomic claim of all of them in one statement: of two concurrent accepts (a double click, or
-        // two invite mails opened at once) one gets every row, the other waits and then gets none.
-        // Claiming one invite at a time would let two requests lock each other's rows (deadlock).
-        var claimed = await db.Invites.Where(i => ids.Contains(i.Id) && i.AcceptedAt == null && i.ExpiresAt > now)
+        await using var tx = await LockAsync(invite.NormalizedEmail, ct);
+        // Claimed by its token, so of two accepts at once (a double click) one wins, and a link that was replaced or
+        // used while the person filled in the page doesn't count anymore.
+        var claimed = await db.Invites.Where(i => i.Id == invite.Id && i.TokenHash == invite.TokenHash && i.AcceptedAt == null && i.ExpiresAt > now)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, now), ct);
-        if (claimed != ids.Count || !ids.Contains(invite.Id))
+        if (claimed != 1)
             throw InviteInvalid();
+        // Read again under the lock: it may have changed since the page asked for it.
+        var workspaceRole = await db.Invites.Where(i => i.Id == invite.Id).Select(i => i.WorkspaceRole).SingleAsync(ct);
 
         var user = new User
         {
@@ -200,6 +286,7 @@ public sealed class InviteService(
             EmailConfirmed = true, // they proved it by opening the link
             SecurityStamp = Guid.NewGuid().ToString("N"),
             DisplayName = displayName,
+            WorkspaceRole = workspaceRole,
             CreatedAt = now,
         };
         if (password is not null)
@@ -208,10 +295,15 @@ public sealed class InviteService(
         if (google is not null)
             db.UserLogins.Add(GoogleSignInService.LoginOf(user.Id, google));
 
-        var boards = await db.Invites.AsNoTracking().Where(i => ids.Contains(i.Id) && i.BoardId != null)
-            .Select(i => new { BoardId = i.BoardId!.Value, i.BoardRole }).ToListAsync(ct);
+        // Hold on to the boards until the end: one deleted at this moment would otherwise fail the whole accept. The same
+        // lock adding a member takes, so accepts don't wait for each other.
+        var boardIds = await db.Database.SqlQuery<Guid>($"""
+            SELECT b."Id" AS "Value" FROM "Boards" b JOIN "InviteBoards" i ON i."BoardId" = b."Id"
+            WHERE i."InviteId" = {invite.Id} FOR KEY SHARE OF b
+            """).ToListAsync(ct);
+        var boards = await db.InviteBoards.AsNoTracking().Where(b => b.InviteId == invite.Id && boardIds.Contains(b.BoardId)).ToListAsync(ct);
         foreach (var b in boards)
-            db.BoardMembers.Add(new BoardMember { BoardId = b.BoardId, UserId = user.Id, Role = b.BoardRole!.Value, AddedAt = now });
+            db.BoardMembers.Add(new BoardMember { BoardId = b.BoardId, UserId = user.Id, Role = b.Role, AddedAt = now });
 
         try
         {
@@ -219,7 +311,7 @@ public sealed class InviteService(
         }
         catch (DbUpdateException)
         {
-            // Two invites for one email accepted at the same moment: the unique email index let one win.
+            // An account made some other way at the same moment: the unique email index let one win.
             if (await EmailTakenAsync(invite.NormalizedEmail))
                 throw userExists;
             if (google is not null && await GoogleInUseAsync(google, CancellationToken.None))

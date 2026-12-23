@@ -62,7 +62,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(browser, "assign").mockImplementation(() => {});
   vi.mocked(authService.startGoogle).mockResolvedValue(GOOGLE);
-  vi.mocked(inviteService.lookup).mockResolvedValue({ email: "ann@example.test", workspaceName: "W", boards: ["Marketing"] });
+  vi.mocked(inviteService.lookup).mockResolvedValue({ email: "ann@example.test", workspaceName: "W", workspaceRole: "Member", boards: ["Marketing"] });
 });
 
 describe("signing in with Google (#200)", () => {

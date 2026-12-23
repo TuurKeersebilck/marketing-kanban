@@ -324,12 +324,8 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("AcceptedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid?>("BoardId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("BoardRole")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
+                    b.Property<bool>("ByWorkspaceAdmin")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -355,22 +351,43 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("WorkspaceRole")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("BoardId");
-
                     b.HasIndex("InvitedByUserId");
+
+                    b.HasIndex("NormalizedEmail")
+                        .IsUnique()
+                        .HasFilter("\"AcceptedAt\" IS NULL");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
 
-                    b.HasIndex("NormalizedEmail", "BoardId")
-                        .IsUnique()
-                        .HasFilter("\"AcceptedAt\" IS NULL");
-
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("NormalizedEmail", "BoardId"), false);
-
                     b.ToTable("Invites");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.InviteBoard", b =>
+                {
+                    b.Property<Guid>("InviteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("InviteId", "BoardId");
+
+                    b.HasIndex("BoardId");
+
+                    b.ToTable("InviteBoards");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Label", b =>
@@ -1334,15 +1351,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Invite", b =>
                 {
-                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
-                        .WithMany()
-                        .HasForeignKey("BoardId")
-                        .OnDelete(DeleteBehavior.Cascade);
-
                     b.HasOne("MarketingKanban.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("InvitedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.InviteBoard", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Invite", null)
+                        .WithMany("Boards")
+                        .HasForeignKey("InviteId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("Board");
@@ -1664,6 +1691,11 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Columns");
 
                     b.Navigation("Members");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.Invite", b =>
+                {
+                    b.Navigation("Boards");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.RecurringTask", b =>
