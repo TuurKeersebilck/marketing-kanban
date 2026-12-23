@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
@@ -8,6 +8,7 @@ import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
 import type { Editor } from "@tiptap/core";
 import { INLINE_IMAGE_TYPES } from "@/services/attachments";
+import type { DescriptionTemplate } from "@/services/descriptionTemplates";
 import {
   Bold,
   Code,
@@ -36,6 +37,11 @@ const props = defineProps<{
    * toolbar shown): an empty description must look like a field to click into. Read only, it is plain text.
    */
   framed?: boolean;
+  placeholder?: string;
+  /** What it is, for screen readers. */
+  label?: string;
+  /** Texts to start from (#192), offered while there is nothing in it. */
+  templates?: DescriptionTemplate[];
 }>();
 const emit = defineEmits<{
   /** On every change: the editor's HTML, or null when it is empty. */
@@ -63,7 +69,7 @@ const editor = useEditor({
     }),
     TaskList,
     TaskItem.configure({ nested: true }),
-    Placeholder.configure({ placeholder: "Add a description…" }),
+    Placeholder.configure({ placeholder: props.placeholder ?? "Add a description…" }),
     // Only our own attachment URLs survive the server's sanitizer; anything else pasted disappears on save.
     Image.configure({ allowBase64: false }),
     FileHandler.configure({
@@ -71,7 +77,7 @@ const editor = useEditor({
       onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
     }),
   ],
-  editorProps: { attributes: { class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor" } },
+  editorProps: { attributes: { class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description" } },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: () => emit("blur"),
 });
@@ -103,6 +109,14 @@ watch(
   (editable) => editor.value?.setEditable(editable, false),
 );
 onBeforeUnmount(() => editor.value?.destroy());
+
+/** Only while empty, so a template never replaces what someone wrote. */
+const offered = computed(() => (props.editable && editor.value?.isEmpty ? (props.templates ?? []) : []));
+/** A copy in the editor, as if typed: it saves like any text, and undo brings the empty description back. */
+function startFrom(template: DescriptionTemplate) {
+  if (!editor.value?.isEmpty) return;
+  editor.value.chain().setContent(template.body).focus("start").run();
+}
 
 const linkOpen = ref(false);
 const linkHref = ref("");
@@ -153,10 +167,28 @@ const actions: Action[] = [
         ? 'border-input bg-card shadow-card focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/20'
         : '-mx-3 border-transparent',
       // Room to write in the ticket (#191); a dialog and plain text stay compact.
-      editable && !framed && '[&_.ProseMirror]:min-h-40',
+      // The templates take part of that room, so nothing moves when they go.
+      editable && !framed && 'flex flex-col [&>:first-child]:flex [&>:first-child]:min-h-40 [&>:first-child]:flex-col [&_.ProseMirror]:flex-1',
     ]"
   >
-    <EditorContent :editor="editor" />
+    <div>
+      <EditorContent :editor="editor" class="flex flex-1 flex-col" />
+      <div v-if="offered.length" class="flex flex-wrap items-center gap-1.5 px-3 pt-1 pb-2" role="group" aria-label="Start from a template" data-testid="description-templates">
+        <span class="mr-0.5 text-xs text-muted-foreground" aria-hidden="true">Start from:</span>
+        <Button
+          v-for="template in offered"
+          :key="template.id"
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-7 max-w-full rounded-full px-3 text-xs"
+          @mousedown.prevent
+          @click="startFrom(template)"
+        >
+          <span class="truncate">{{ template.name }}</span>
+        </Button>
+      </div>
+    </div>
     <form
       v-if="linkOpen && editable"
       class="flex items-center gap-2 border-t p-2"
