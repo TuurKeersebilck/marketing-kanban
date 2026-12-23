@@ -12,5 +12,5 @@ import HelpLink from "../HelpLink.vue";
   <p>Dragging a single-assignee ticket to another lane reassigns it. To create tickets, switch back to Group by: Status.</p>
 
   <h3>Watchers</h3>
-  <p>Watchers get emails about a ticket's changes (see <HelpLink to="notifications">Notifications and reminders</HelpLink>). The person who created a ticket watches it, and so does everyone assigned to it. In the side panel, <strong>Watch</strong> or <strong>Unwatch</strong> for yourself, or use the watchers button to add or remove someone else.</p>
+  <p>Watchers get emails about a ticket's changes (see <HelpLink to="notifications">Notifications and reminders</HelpLink>). The person who created a ticket watches it, and so does everyone assigned to it. At the top of the side panel, the <strong>eye</strong> starts or stops watching for yourself (it is coloured while you watch). Next to it you see who else watches; click there to add or remove someone.</p>
 </template>

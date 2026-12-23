@@ -71,7 +71,7 @@ const editor = useEditor({
       onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
     }),
   ],
-  editorProps: { attributes: { class: "rich-text min-h-40 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor" } },
+  editorProps: { attributes: { class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor" } },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: () => emit("blur"),
 });
@@ -148,9 +148,13 @@ const actions: Action[] = [
   -->
   <div
     class="group/editor relative rounded-xl border transition-[border-color,box-shadow]"
-    :class="editable || framed
-      ? 'border-input bg-card shadow-card focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/20'
-      : '-mx-3 border-transparent'"
+    :class="[
+      editable || framed
+        ? 'border-input bg-card shadow-card focus-within:border-ring/70 focus-within:ring-3 focus-within:ring-ring/20'
+        : '-mx-3 border-transparent',
+      // Room to write in the ticket (#191); a dialog and plain text stay compact.
+      editable && !framed && '[&_.ProseMirror]:min-h-40',
+    ]"
   >
     <EditorContent :editor="editor" />
     <form
@@ -178,7 +182,7 @@ const actions: Action[] = [
         variant="ghost"
         size="icon"
         class="size-8 text-muted-foreground hover:text-foreground"
-        :class="{ 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight': a.active() }"
+        :class="{ 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight dark:hover:bg-highlight/25 dark:hover:text-highlight': a.active() }"
         :aria-label="a.label"
         :aria-pressed="a.active()"
         :title="a.label"
@@ -193,7 +197,7 @@ const actions: Action[] = [
         variant="ghost"
         size="icon"
         class="size-8 text-muted-foreground hover:text-foreground"
-        :class="{ 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight': editor.isActive('link') }"
+        :class="{ 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight dark:hover:bg-highlight/25 dark:hover:text-highlight': editor.isActive('link') }"
         aria-label="Link"
         title="Link"
         data-testid="description-link"

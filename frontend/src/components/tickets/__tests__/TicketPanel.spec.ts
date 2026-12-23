@@ -756,21 +756,23 @@ describe("TicketPanel", () => {
       vi.mocked(ticketService.removeWatcher).mockResolvedValue(ticket({ watchers: [ann], version: 3 }));
       const wrapper = await mountPanel(withWatch());
       const toggle = () => inBody<HTMLButtonElement>("[data-testid=ticket-watch-toggle]")!;
-      expect(toggle().textContent).toContain("Watch");
-      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("1 watching");
+      const people = () => inBody("[data-testid=ticket-watchers-button]")!.getAttribute("aria-label");
+      expect(toggle().getAttribute("aria-label")).toBe("Watch this ticket");
+      expect(toggle().getAttribute("aria-pressed")).toBe("false");
+      expect(people()).toBe("Watchers: Ann");
 
       toggle().click();
       await flushPromises();
       expect(ticketService.addWatcher).toHaveBeenCalledWith("b1", "t1", "me");
-      expect(toggle().textContent).toContain("Unwatch");
-      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("2 watching");
+      expect(toggle().getAttribute("aria-pressed")).toBe("true");
+      expect(people()).toBe("Watchers: Ann, Me");
       expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Launch post");
       expect(wrapper.emitted("changed")).toBeUndefined();
 
       toggle().click();
       await flushPromises();
       expect(ticketService.removeWatcher).toHaveBeenCalledWith("b1", "t1", "me");
-      expect(toggle().textContent).toContain("Watch");
+      expect(toggle().getAttribute("aria-pressed")).toBe("false");
       wrapper.unmount();
     });
 
@@ -790,7 +792,7 @@ describe("TicketPanel", () => {
       finishSave(ticket({ title: "Renamed", version: 8, watchers: [] })); // read before the watch
       await flushPromises();
       expect(ticketService.addWatcher).toHaveBeenCalledTimes(1);
-      expect(inBody("[data-testid=ticket-watch-toggle]")!.textContent).toContain("Unwatch");
+      expect(inBody("[data-testid=ticket-watch-toggle]")!.getAttribute("aria-pressed")).toBe("true");
       wrapper.unmount();
     });
 
@@ -806,7 +808,7 @@ describe("TicketPanel", () => {
       await flushPromises();
 
       expect(error).toHaveBeenCalledWith("Only members can watch.");
-      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("1 watching");
+      expect(inBody("[data-testid=ticket-watchers-button]")!.getAttribute("aria-label")).toBe("Watchers: Ann");
       wrapper.unmount();
     });
 
@@ -818,12 +820,42 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
 
+    it("adds and removes someone else from the list behind the faces", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ watchers: [] }));
+      vi.mocked(ticketService.addWatcher).mockResolvedValue(ticket({ watchers: [ann] }));
+      vi.mocked(ticketService.removeWatcher).mockResolvedValue(ticket({ watchers: [] }));
+      const wrapper = mount(TicketPanel, { props: { board: withWatch(), number: 12, assignable: [ann] }, attachTo: document.body });
+      await flushPromises();
+      const button = inBody("[data-testid=ticket-watchers-button]")!;
+      expect(button.getAttribute("aria-label")).toBe("Add watchers");
+
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await flushPromises();
+      inBody("[data-testid=watcher-option-u1]")!.click();
+      await flushPromises();
+      expect(ticketService.addWatcher).toHaveBeenCalledWith("b1", "t1", "u1");
+
+      inBody("[data-testid=watcher-option-u1]")!.click();
+      await flushPromises();
+      expect(ticketService.removeWatcher).toHaveBeenCalledWith("b1", "t1", "u1");
+      wrapper.unmount();
+    });
+
     it("only lists the watchers without TicketWatch", async () => {
+      vi.mocked(ticketService.removeWatcher).mockClear();
       vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ watchers: [ann] }));
       const wrapper = await mountPanel(board(["BoardView"]));
 
       expect(inBody("[data-testid=ticket-watch-toggle]")).toBeNull();
-      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("Ann");
+      // The names open for everyone (a phone shows only a count), but nothing can be ticked.
+      inBody("[data-testid=ticket-watchers-button]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await flushPromises();
+      const row = inBody("[data-testid=watcher-option-u1]")!;
+      expect(row.textContent).toContain("Ann");
+      expect(row.getAttribute("role")).toBe("menuitem");
+      row.click();
+      await flushPromises();
+      expect(ticketService.removeWatcher).not.toHaveBeenCalled();
       wrapper.unmount();
     });
   });

@@ -36,7 +36,7 @@ function download() {
         title="Add to calendar"
         data-testid="add-to-calendar"
       >
-        <CalendarPlus class="size-4" aria-hidden="true" /><span class="max-sm:hidden" aria-hidden="true">Add to calendar</span>
+        <CalendarPlus class="size-4" aria-hidden="true" /><span class="max-sm:hidden @5xl:hidden" aria-hidden="true">Add to calendar</span>
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="w-60">

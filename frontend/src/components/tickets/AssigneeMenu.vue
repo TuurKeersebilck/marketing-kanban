@@ -4,6 +4,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -20,11 +21,14 @@ const props = withDefaults(defineProps<{
   label?: string;
   testid?: string;
   emptyText?: string;
+  /** Only shows who is on the list. */
+  readonly?: boolean;
 }>(), { label: "Assignees", testid: "assignee", emptyText: "Nobody to assign" });
 const emit = defineEmits<{ toggle: [userId: string, assign: boolean] }>();
 
 /** Current assignees who can't be picked any more (disabled, left the board) stay listed so they can be removed. */
 const items = computed(() => {
+  if (props.readonly) return props.assignees;
   const extra = props.assignees.filter((a) => !props.options.some((o) => o.id === a.id));
   return [...props.options.map((o) => ({ ...o, isDisabled: false })), ...extra];
 });
@@ -40,18 +44,18 @@ const assigned = (id: string) => props.assignees.some((a) => a.id === id);
       <DropdownMenuLabel>{{ label }}</DropdownMenuLabel>
       <DropdownMenuSeparator />
       <p v-if="!items.length" class="px-2 py-1.5 text-sm text-muted-foreground">{{ emptyText }}</p>
-      <DropdownMenuCheckboxItem
+      <component
+        :is="readonly ? DropdownMenuItem : DropdownMenuCheckboxItem"
         v-for="user in items"
         :key="user.id"
-        :model-value="assigned(user.id)"
+        v-bind="readonly ? {} : { modelValue: assigned(user.id), 'onUpdate:modelValue': (on: boolean) => emit('toggle', user.id, on) }"
         :data-testid="`${testid}-option-${user.id}`"
         @select.prevent
-        @update:model-value="(on: boolean) => emit('toggle', user.id, on)"
       >
         <UserAvatar :name="user.displayName" :url="user.avatarUrl" :class="['size-5 text-[9px]', user.isDisabled && 'opacity-50']" aria-hidden="true" />
         <span class="truncate">{{ user.displayName }}</span>
         <span v-if="user.isDisabled" class="ml-auto text-xs text-muted-foreground">disabled</span>
-      </DropdownMenuCheckboxItem>
+      </component>
     </DropdownMenuContent>
   </DropdownMenu>
 </template>
