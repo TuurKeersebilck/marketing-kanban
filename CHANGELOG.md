@@ -10,6 +10,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Open invitations** are listed in Settings → Users, with the time left: change what they give, send again, or withdraw. Board Admins see those for their own board in Board settings → Members (#199)
 - **Reporter** on a ticket: who asked for the work, next to who does it. It is the creator until someone changes it, also for existing tickets. AI assistants see it too (#194)
 - **Fields** in Board settings: put a ticket's properties in your own order and hide the ones the team doesn't use. A ticket with something in a hidden field says so (#196)
+- **Fields of your own**: add text, number, date, dropdown and checkbox fields to a board's tickets, like a budget or a channel. AI assistants can read them (#197)
 
 ### Changed
 - A ticket opens at two thirds of the window, with a button for full screen that is remembered. When there is room, its properties sit on the right of the description, and the description box starts taller (#191)

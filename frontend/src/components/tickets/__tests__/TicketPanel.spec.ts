@@ -13,7 +13,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), setReporter: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), setReporter: vi.fn(), setField: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
   },
 }));
 vi.mock("@/services/labels", async (orig) => ({
@@ -187,6 +187,17 @@ describe("TicketPanel", () => {
 
     expect(ticketService.get).toHaveBeenCalledWith("b1", "t1");
     expect(inBody("[data-testid=ticket-status-select]")).toBeNull(); // read-only now
+    wrapper.unmount();
+  });
+
+  it("takes a field someone else changed just before a label change, instead of putting the old one back", async () => {
+    vi.mocked(ticketService.addLabel).mockResolvedValue(ticket({ dueDate: "2026-12-31", version: 9 }));
+    const wrapper = await mountPanel();
+    await (wrapper.vm as unknown as { onToggleLabel: (id: string, on: boolean) => Promise<void> }).onToggleLabel("l1", true);
+    await flushPromises();
+
+    expect(inBody<HTMLInputElement>("[data-testid=ticket-due]")!.value).toBe("2026-12-31");
+    expect(ticketService.update).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -812,6 +823,185 @@ describe("TicketPanel", () => {
       const wrapper = await mountPanel(arranged("-reporter"));
       expect(link()!.textContent).toContain("1 hidden field");
       expect(shown()).toEqual([]);
+      wrapper.unmount();
+    });
+  });
+
+  describe("the board's own fields (#197)", () => {
+    const withFields = (...hidden: string[]): Board => ({
+      ...board(),
+      fields: [
+        { key: "dueDate", isHidden: false },
+        { key: "f1", isHidden: hidden.includes("f1"), name: "Campaign", type: "Text" },
+        { key: "f2", isHidden: hidden.includes("f2"), name: "Budget", type: "Number" },
+      ],
+    });
+    const filled = (values: Record<string, string>, over: Partial<Ticket> = {}) =>
+      ticket({ fields: Object.entries(values).map(([fieldId, value]) => ({ fieldId, value })), ...over });
+    const campaign = () => inBody<HTMLTextAreaElement>("#field-f1")!;
+    async function fill(value: string, leave = true) {
+      campaign().focus();
+      campaign().value = value;
+      campaign().dispatchEvent(new Event("input"));
+      if (leave) campaign().blur();
+      await flushPromises();
+    }
+    const offline = { isAxiosError: true };
+    const status = () => inBody("[data-testid=save-status]")?.textContent ?? "";
+
+    it("saves one by itself, and shows what the server has", async () => {
+      vi.mocked(ticketService.setField).mockResolvedValue(filled({ f1: "Winter sale", f2: "1000" }, { version: 8 }));
+      const wrapper = await mountPanel(withFields());
+      await fill("Winter sale");
+      expect(ticketService.setField).toHaveBeenCalledExactlyOnceWith("b1", "t1", "f1", "Winter sale");
+      expect(ticketService.update).not.toHaveBeenCalled();
+      expect(inBody<HTMLInputElement>("#field-f2")!.value).toBe("1,000"); // a colleague's, came along
+      expect(wrapper.emitted("changed")).toHaveLength(1);
+      expect(status()).toContain("Saved");
+      wrapper.unmount();
+    });
+
+    it("goes after a running save, and the next title save has the new version", async () => {
+      let finish!: (t: Ticket) => void;
+      vi.mocked(ticketService.update).mockImplementationOnce(() => new Promise((r) => (finish = r)));
+      vi.mocked(ticketService.setField).mockResolvedValue(filled({ f1: "Winter" }, { title: "Renamed", version: 9 }));
+      const wrapper = await mountPanel(withFields());
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await fill("Winter");
+      expect(ticketService.setField).not.toHaveBeenCalled();
+
+      finish(ticket({ title: "Renamed", version: 8 }));
+      await flushPromises();
+      expect(ticketService.setField).toHaveBeenCalledExactlyOnceWith("b1", "t1", "f1", "Winter");
+      vi.mocked(ticketService.update).mockResolvedValue(ticket({ title: "Again", version: 10 }));
+      (await typeTitle("Again")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      expect(vi.mocked(ticketService.update).mock.lastCall![3]).toBe(9);
+      wrapper.unmount();
+    });
+
+    it("keeps a value that didn't arrive, for Retry", async () => {
+      vi.mocked(ticketService.setField).mockRejectedValueOnce(offline).mockResolvedValue(filled({ f1: "Winter" }, { version: 8 }));
+      const wrapper = await mountPanel(withFields());
+      await fill("Winter");
+      expect(campaign().value).toBe("Winter");
+      expect(status()).toContain("Not saved");
+      inBody("[data-testid=save-retry]")!.click();
+      await flushPromises();
+      expect(ticketService.setField).toHaveBeenCalledTimes(2);
+      expect(status()).toContain("Saved");
+      wrapper.unmount();
+    });
+
+    it("puts the old value back when the server refuses it", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(filled({ f1: "Old" }));
+      vi.mocked(ticketService.get).mockResolvedValue(filled({ f1: "Old" }));
+      vi.mocked(ticketService.setField).mockRejectedValue({
+        isAxiosError: true, response: { status: 404, data: { code: "FIELD_NOT_FOUND", message: "This field doesn't exist anymore." } },
+      });
+      const wrapper = await mountPanel(withFields());
+      await fill("New");
+      expect(error).toHaveBeenCalledWith("This field doesn't exist anymore.");
+      expect(campaign().value).toBe("Old");
+      expect(inBody("[data-testid=save-retry]")).toBeNull();
+      wrapper.unmount();
+    });
+
+    it("still saves what was being typed when the panel closes, once", async () => {
+      vi.mocked(ticketService.setField).mockResolvedValue(filled({ f1: "Winter" }, { version: 8 }));
+      const wrapper = await mountPanel(withFields());
+      await fill("Winter", false);
+      await wrapper.setProps({ number: null });
+      await flushPromises();
+      expect(ticketService.setField).toHaveBeenCalledExactlyOnceWith("b1", "t1", "f1", "Winter");
+      wrapper.unmount();
+    });
+
+    it("on the way to another ticket sends it to the one it was typed on", async () => {
+      vi.mocked(ticketService.setField).mockRejectedValueOnce(offline).mockResolvedValue(filled({ f1: "Winter" }, { version: 8 }));
+      const wrapper = await mountPanel(withFields());
+      await fill("Winter"); // offline
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(filled({}, { id: "t2", number: 13, key: "SOC-013" }));
+      await wrapper.setProps({ number: 13 });
+      await flushPromises();
+      expect(vi.mocked(ticketService.setField).mock.calls).toEqual([["b1", "t1", "f1", "Winter"], ["b1", "t1", "f1", "Winter"]]);
+      expect(campaign().value).toBe("");
+      wrapper.unmount();
+    });
+
+    it("on leaving sends every change, also after one that is refused", async () => {
+      vi.mocked(ticketService.update).mockRejectedValue(offline);
+      vi.mocked(ticketService.get).mockResolvedValue(ticket());
+      vi.mocked(ticketService.setField).mockImplementation(async (_b, _t, id) => (id === "f1" ? Promise.reject(offline) : filled({ f2: "5" })));
+      const wrapper = await mountPanel(withFields());
+      const vm = wrapper.vm as unknown as { onDueDate: (v: string) => void; onField: (id: string, v: string | null) => void };
+      vm.onDueDate("2026-12-24");
+      vm.onField("f1", "Winter");
+      vm.onField("f2", "5");
+      await flushPromises(); // offline: all three wait for Retry
+      vi.mocked(ticketService.setField).mockClear();
+      await wrapper.setProps({ number: null });
+      await flushPromises();
+      expect(vi.mocked(ticketService.setField).mock.calls.map((c) => c[2])).toEqual(["f1", "f2"]);
+      expect(error).toHaveBeenLastCalledWith("Your last 2 changes to SOC-012 weren't saved.");
+      wrapper.unmount();
+    });
+
+    it("doesn't say Saved when one of the changes sent together was refused", async () => {
+      vi.mocked(ticketService.get).mockResolvedValue(ticket());
+      vi.mocked(ticketService.setField).mockImplementation(async (_b, _t, id) =>
+        id === "f1"
+          ? Promise.reject({ isAxiosError: true, response: { status: 400, data: { code: "FIELD_VALUE_INVALID", message: "This value doesn't fit the field." } } })
+          : filled({ f2: "5" }));
+      const wrapper = await mountPanel(withFields());
+      const vm = wrapper.vm as unknown as { onField: (id: string, v: string | null) => void };
+      vm.onField("f1", "x");
+      vm.onField("f2", "5");
+      await flushPromises();
+      expect(ticketService.setField).toHaveBeenCalledTimes(2);
+      expect(status()).toContain("Not saved");
+      wrapper.unmount();
+    });
+
+    it("saves what didn't arrive before archiving, and doesn't archive while it can't", async () => {
+      vi.mocked(ticketService.setField).mockRejectedValueOnce(offline).mockRejectedValueOnce(offline).mockResolvedValue(filled({ f1: "Winter" }, { version: 8 }));
+      vi.mocked(ticketService.archive).mockResolvedValue(filled({ f1: "Winter" }, { isArchived: true, version: 9 }));
+      const wrapper = await mountPanel(withFields());
+      await fill("Winter");
+      const archive = async () => {
+        inBody("[data-testid=ticket-archive]")!.click();
+        await flushPromises();
+      };
+      await archive();
+      expect(ticketService.archive).not.toHaveBeenCalled();
+      expect(status()).toContain("Not saved");
+      await archive();
+      expect(ticketService.archive).toHaveBeenCalledTimes(1);
+      expect(inBody("[data-custom-field=f1]")!.textContent).toContain("Winter");
+      wrapper.unmount();
+    });
+
+    it("counts a hidden one that is filled in", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(filled({ f2: "0" }));
+      const wrapper = await mountPanel(withFields("f1", "f2"));
+      expect(inBody("[data-testid=hidden-fields]")!.textContent).toContain("1 hidden field");
+      wrapper.unmount();
+    });
+
+    it("lets both changes to the due date meet when a field save brings someone else's", async () => {
+      // Ours is still on its way out when the field's answer already carries theirs: nobody's is dropped in silence.
+      vi.mocked(ticketService.update).mockRejectedValueOnce(offline).mockRejectedValue(conflict);
+      vi.mocked(ticketService.addLabel).mockResolvedValue(ticket({ dueDate: "2026-12-31", version: 9 }));
+      vi.mocked(ticketService.get).mockResolvedValue(ticket({ dueDate: "2026-12-31", version: 9 }));
+      const wrapper = await mountPanel(withFields());
+      const vm = wrapper.vm as unknown as { onDueDate: (v: string) => void; onToggleLabel: (id: string, on: boolean) => Promise<void> };
+      vm.onDueDate("2026-12-01");
+      await flushPromises();
+      await vm.onToggleLabel("l1", true);
+      await flushPromises();
+      expect(vi.mocked(ticketService.update).mock.lastCall![3]).toBe(7); // with the old version, so the server says no
+      expect(error).toHaveBeenLastCalledWith(expect.stringContaining("Someone else changed this ticket"));
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-due]")!.value).toBe("2026-12-31");
       wrapper.unmount();
     });
   });

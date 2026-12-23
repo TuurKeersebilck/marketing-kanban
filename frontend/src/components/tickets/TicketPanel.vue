@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { until, useResizeObserver } from "@vueuse/core";
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { until } from "@vueuse/core";
 import {
   Archive,
   ArchiveRestore,
@@ -43,9 +43,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
+import { oneLine, useGrowingText } from "@/composables/useGrowingText";
 import { useTicketPanelSize } from "@/composables/useTicketPanelSize";
 import { useAuthStore } from "@/stores/auth";
 import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
+import { dateValueClass, inputValueClass, selectValueClass, valueClass } from "@/lib/propertyClasses";
+import { fieldIcon } from "@/lib/ticketFields";
 import { copyText, ticketUrl } from "@/lib/ticketLink";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
@@ -65,6 +68,7 @@ import { dueState } from "@/lib/dueDates";
 import AddToCalendarMenu from "@/components/tickets/AddToCalendarMenu.vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
+import CustomFieldValue from "@/components/tickets/CustomFieldValue.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
 import ReporterMenu from "@/components/tickets/ReporterMenu.vue";
@@ -156,7 +160,7 @@ function hasValue(key: string) {
     case "labels": return t.labels.length > 0;
     case "dueDate": return !!draft.dueDate;
     case "priority": return !!draft.priority;
-    default: return false;
+    default: return valueOf(key) !== null;
   }
 }
 
@@ -178,36 +182,20 @@ const PRIORITY_ICON: Record<TicketPriority, { icon: typeof Flag; class: string }
   Low: { icon: ChevronDown, class: "text-sky-600 dark:text-sky-400" },
 };
 
-/** A property's value: reads as plain text, shows it is a control on hover and focus (ghost button underneath). */
-const valueClass = "-ml-2 h-auto min-h-8 max-w-full justify-start gap-2 px-2 py-1 font-normal";
-/** The same for a Select: no border or shadow at rest, the chevron only when it is being used. */
-const selectValueClass = [
-  "-ml-2 h-8 w-auto gap-2 border-transparent bg-transparent px-2 shadow-none hover:bg-accent dark:bg-transparent dark:hover:bg-accent/60",
-  "data-[state=open]:bg-accent disabled:cursor-default disabled:opacity-100",
-  "[&>svg:last-child]:opacity-0 hover:[&>svg:last-child]:opacity-50 focus-visible:[&>svg:last-child]:opacity-50 data-[state=open]:[&>svg:last-child]:opacity-50 disabled:[&>svg:last-child]:hidden",
-];
-
 /**
  * The title is a textarea that grows with its text, so a long title wraps like a heading instead of
  * scrolling sideways. It stays one line of text: Enter commits (as before) and pasted line breaks become spaces.
  */
 const titleField = ref<HTMLTextAreaElement | null>(null);
-function fitTitle() {
-  const el = titleField.value;
-  if (!el) return;
-  el.style.height = "auto";
-  if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`;
-}
+useGrowingText(titleField, () => draft.title);
 function onTitleInput(event: Event) {
-  draft.title = (event.target as HTMLTextAreaElement).value.replace(/\s*[\r\n]+\s*/g, " ");
+  draft.title = oneLine((event.target as HTMLTextAreaElement).value);
 }
-watch(() => draft.title, () => void nextTick(fitTitle));
-watch(titleField, () => void nextTick(fitTitle));
-useResizeObserver(titleField, () => fitTitle());
 
 /** `keepDescription`: leave the editor alone (a failed save mustn't throw away what was typed). */
 function fill(from: Ticket, keepDescription = false) {
   ticket.value = from;
+  if (from.isArchived) pending.value = {}; // read-only now: show what the server has
   loadedWithEdit = props.board.permissions.includes("TicketEdit");
   draft.title = committedTitle.value = from.title;
   draft.dueDate = from.dueDate;
@@ -220,6 +208,18 @@ function fill(from: Ticket, keepDescription = false) {
 
 const saving = ref(false);
 let saveAgain = false;
+
+/**
+ * Values of the board's own fields (#197) the server doesn't have yet, by field id. They go through the same save queue as
+ * the title and due date, one request each: the server keeps them apart, so nobody else's change is in the way.
+ */
+const pending = ref<Record<string, string | null>>({});
+const valueOf = (fieldId: string) =>
+  fieldId in pending.value ? pending.value[fieldId]! : (ticket.value?.fields?.find((f) => f.fieldId === fieldId)?.value ?? null);
+function onField(fieldId: string, value: string | null) {
+  pending.value[fieldId] = value;
+  void save();
+}
 
 // Up here: the save status below reads it while the panel sets up.
 const descriptionTooLong = computed(() => (draft.description?.length ?? 0) > TICKET_MAX_DESCRIPTION);
@@ -240,7 +240,7 @@ const fieldAction = ref(false);
 /** Fields with a committed change the server doesn't have yet (a title still being typed doesn't count). */
 const unsaved = computed(() => {
   const current = ticket.value;
-  return !!current && Object.values(changes(current, descriptionBase.value, fieldsToSave())).some(Boolean);
+  return !!current && (Object.keys(pending.value).length > 0 || Object.values(changes(current, descriptionBase.value, fieldsToSave())).some(Boolean));
 });
 const retryable = computed(() => fieldRetry.value && unsaved.value);
 const saveStatus = computed(() => {
@@ -257,8 +257,12 @@ watch(unsaved, (now) => {
 });
 /** Only for the ticket still shown: an answer for the one left behind doesn't speak for this one. */
 function settle(current: Ticket, ok: boolean) {
-  if (ticket.value?.id === current.id) outcome.value = ok ? "saved" : "failed";
+  if (ticket.value?.id !== current.id) return;
+  if (!ok) runFailed = true;
+  outcome.value = ok && !runFailed ? "saved" : "failed";
 }
+/** One of the changes sent together was refused: the ones after it don't make that "Saved". */
+let runFailed = false;
 /** A field save's outcome: like settle, and it decides whether Retry is offered. */
 function settleFields(current: Ticket, ok: boolean, canRetry = false) {
   if (ticket.value?.id !== current.id) return;
@@ -299,6 +303,7 @@ watch(
   () => [props.board.id, props.number] as const,
   ([boardId, number]) => {
     saveLeft();
+    pending.value = {};
     saveAgain = false;
     outcome.value = "idle";
     fieldRetry.value = false;
@@ -327,15 +332,17 @@ async function save() {
     return;
   }
   saving.value = true;
+  runFailed = false;
   let finished!: () => void;
   saveDone = new Promise((resolve) => (finished = resolve));
   try {
     do {
       saveAgain = false;
-      await saveOnce();
+      if (await saveOnce()) await saveCustomFields();
     } while (saveAgain && editable.value && !busy.value);
   } finally {
     saving.value = false;
+    runFailed = false;
     finished();
   }
 }
@@ -351,6 +358,45 @@ function fieldsToSave(): TicketFields {
   };
 }
 
+type Changed = ReturnType<typeof changes>;
+/** Which fields differ between two answers of the server. */
+const between = (a: Ticket, b: Ticket): Changed => ({
+  title: a.title !== b.title,
+  description: a.description !== b.description,
+  dueDate: a.dueDate !== b.dueDate,
+  priority: a.priority !== b.priority,
+});
+/** Shows `fresh`, with the fields someone else changed. False, and nothing taken, when `mine` has one of those too. */
+function takeTheirs(current: Ticket, fresh: Ticket, mine: Changed): boolean {
+  const theirs = between(current, fresh);
+  if ((Object.keys(theirs) as (keyof Changed)[]).some((k) => theirs[k] && mine[k])) return false;
+  ticket.value = fresh;
+  if (theirs.title) draft.title = committedTitle.value = fresh.title;
+  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
+  if (theirs.priority) draft.priority = fresh.priority;
+  if (theirs.description) {
+    draft.description = descriptionBase.value = fresh.description;
+    editorRevision.value++;
+  }
+  return true;
+}
+/** What the user changed and the server doesn't have, a half-typed title included. */
+function unsavedFields(current: Ticket): Changed {
+  const local = fieldsToSave();
+  return { ...changes(current, descriptionBase.value, local), title: local.title !== current.title || draft.title !== current.title };
+}
+/**
+ * The ticket as an action that isn't a field edit (a status, a label, a custom field) returned it. It can carry a field
+ * someone else changed just before: that shows too, or our next save would put the old one back. When we changed that
+ * field as well, the old version stays, so our save meets theirs and the usual conflict handling decides.
+ */
+function take(updated: Ticket) {
+  const current = ticket.value;
+  if (current?.id !== updated.id || takeTheirs(current, updated, unsavedFields(current))) return;
+  const { title, description, dueDate, priority, version } = current;
+  ticket.value = { ...updated, title, description, dueDate, priority, version };
+}
+
 /** Which fields `sent` changes compared with `base` (its description compared with `baseDescription`). */
 function changes(base: Ticket, baseDescription: string | null, sent: TicketFields) {
   return {
@@ -361,12 +407,13 @@ function changes(base: Ticket, baseDescription: string | null, sent: TicketField
   };
 }
 
-async function saveOnce() {
+/** False: no use sending the custom fields after it now (offline, or the ticket is gone). */
+async function saveOnce(): Promise<boolean> {
   const current = ticket.value;
-  if (!current) return;
+  if (!current) return false;
   const baseDescription = descriptionBase.value;
   const sent = fieldsToSave();
-  if (!Object.values(changes(current, baseDescription, sent)).some(Boolean)) return;
+  if (!Object.values(changes(current, baseDescription, sent)).some(Boolean)) return true;
 
   try {
     const updated = await ticketService.update(current.boardId, current.id, sent, current.version);
@@ -387,7 +434,7 @@ async function saveOnce() {
     if (error.code === "TICKET_CHANGED" && mergeRetries < 3 && (await merge(current, baseDescription, sent))) {
       mergeRetries++;
       saveAgain = true; // our changes again, on top of theirs
-      return;
+      return true;
     }
     mergeRetries = 0;
     saveAgain = false;
@@ -400,16 +447,57 @@ async function saveOnce() {
       settleFields(current, false);
       emit("removed", current.id);
       if (ticket.value?.id === current.id) emit("close");
+      return false;
     } else if (transient(error)) {
       // Offline or a server hiccup: the change stays in the fields for Retry (or the next save, or closing).
       toast.error(error.message);
       settleFields(current, false, true);
+      return false;
     } else {
       // Refused (an invalid value): sending it again won't help, so show what is saved.
       toast.error(error.message);
       if (ticket.value?.id === current.id) fill(ticket.value, true);
       settleFields(current, false);
     }
+  }
+  return true;
+}
+
+async function saveCustomFields() {
+  const current = ticket.value;
+  if (!current) return;
+  const mine = pending.value; // another ticket gets its own; what is left in here then goes with saveLeft
+  for (const fieldId of Object.keys(mine)) {
+    const value = mine[fieldId]!;
+    const drop = () => {
+      if (mine[fieldId] === value) delete mine[fieldId]; // unless it changed again meanwhile
+    };
+    try {
+      const updated = await ticketService.setField(current.boardId, current.id, fieldId, value);
+      drop();
+      take(updated);
+      if (ticket.value?.id === current.id && !unsaved.value) fieldRetry.value = false; // a Retry that worked
+      settle(current, true);
+      emit("changed", updated);
+    } catch (err) {
+      const error = toApiError(err);
+      toast.error(error.message);
+      if (transient(error)) {
+        saveAgain = false;
+        settleFields(current, false, true); // stays for Retry
+        return;
+      }
+      drop();
+      settle(current, false);
+      if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+        emit("removed", current.id);
+        if (ticket.value?.id === current.id) emit("close");
+        return;
+      }
+      if (error.status === 409) await reload(current); // archived meanwhile: read-only now
+      else await refresh(current); // the field or option was deleted
+    }
+    if (ticket.value?.id !== current.id) return;
   }
 }
 
@@ -431,25 +519,10 @@ async function merge(current: Ticket, baseDescription: string | null, sent: Tick
   }
   if (ticket.value?.id !== current.id) return false;
   const ours = changes(current, baseDescription, sent);
-  const theirs = {
-    title: fresh.title !== current.title,
-    description: fresh.description !== current.description,
-    dueDate: fresh.dueDate !== current.dueDate,
-    priority: fresh.priority !== current.priority,
-  };
   // Theirs also clashes with what we changed after sending (the draft moved on since).
   const since = changes(current, baseDescription, fieldsToSave());
-  const keys = Object.keys(theirs) as (keyof typeof theirs)[];
-  if (keys.some((k) => theirs[k] && (ours[k] || since[k]))) return false;
-
-  ticket.value = fresh;
-  if (theirs.title) draft.title = committedTitle.value = fresh.title;
-  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
-  if (theirs.priority) draft.priority = fresh.priority;
-  if (theirs.description) {
-    draft.description = descriptionBase.value = fresh.description;
-    editorRevision.value++;
-  }
+  const mine = { title: ours.title || since.title, description: ours.description || since.description, dueDate: ours.dueDate || since.dueDate, priority: ours.priority || since.priority };
+  if (!takeTheirs(current, fresh, mine)) return false;
   emit("changed", fresh);
   return true;
 }
@@ -492,6 +565,9 @@ function flushDescription() {
  * save, on top of whatever that ticket now is.
  */
 function saveLeft() {
+  // One of the board's own fields still being typed in: leaving it hands over what is there.
+  const typingIn = document.activeElement;
+  if (typingIn instanceof HTMLElement && typingIn.closest("[data-custom-field]")) typingIn.blur();
   clearTimeout(descriptionTimer);
   descriptionTimer = undefined;
   typing.value = false;
@@ -499,22 +575,37 @@ function saveLeft() {
   if (!left || left.isArchived || !loadedWithEdit) return;
   const snapshot = fieldsToSave();
   const changed = changes(left, descriptionBase.value, snapshot);
-  if (!Object.values(changed).some(Boolean)) return;
+  const fieldsChanged = Object.values(changed).some(Boolean);
+  const custom = pending.value;
+  if (!fieldsChanged && !Object.keys(custom).length) return;
   const running = saveDone;
   void (async () => {
     await running;
-    try {
-      const fresh = await ticketService.get(left.boardId, left.id);
-      const fields: TicketFields = {
-        title: changed.title ? snapshot.title : fresh.title,
-        description: changed.description ? snapshot.description : fresh.description,
-        dueDate: changed.dueDate ? snapshot.dueDate : fresh.dueDate,
-        priority: changed.priority ? snapshot.priority : fresh.priority,
-      };
-      emit("changed", await ticketService.update(left.boardId, left.id, fields, fresh.version));
-    } catch {
-      toast.error(`Your last change to ${left.key} wasn't saved.`);
+    // Each on its own: one the server refuses doesn't take the others with it.
+    const sends: (() => Promise<Ticket>)[] = [];
+    if (fieldsChanged)
+      sends.push(async () => {
+        const fresh = await ticketService.get(left.boardId, left.id);
+        const fields: TicketFields = {
+          title: changed.title ? snapshot.title : fresh.title,
+          description: changed.description ? snapshot.description : fresh.description,
+          dueDate: changed.dueDate ? snapshot.dueDate : fresh.dueDate,
+          priority: changed.priority ? snapshot.priority : fresh.priority,
+        };
+        return ticketService.update(left.boardId, left.id, fields, fresh.version);
+      });
+    // What the running save got through is gone from here already.
+    for (const [fieldId, value] of Object.entries(custom))
+      sends.push(() => ticketService.setField(left.boardId, left.id, fieldId, value));
+    let failed = 0;
+    for (const send of sends) {
+      try {
+        emit("changed", await send());
+      } catch {
+        failed++;
+      }
     }
+    if (failed) toast.error(failed === 1 ? `Your last change to ${left.key} wasn't saved.` : `Your last ${failed} changes to ${left.key} weren't saved.`);
   })();
 }
 onBeforeUnmount(saveLeft);
@@ -534,24 +625,7 @@ async function remoteChanged(card: Ticket) {
     return; // gone or not allowed: the board's own update says so
   }
   if (ticket.value !== current || saving.value || busy.value) return; // moved on meanwhile
-  const local = fieldsToSave();
-  const mine = { ...changes(current, descriptionBase.value, local), title: local.title !== current.title || draft.title !== current.title };
-  const theirs = {
-    title: fresh.title !== current.title,
-    description: fresh.description !== current.description,
-    dueDate: fresh.dueDate !== current.dueDate,
-    priority: fresh.priority !== current.priority,
-  };
-  const keys = Object.keys(theirs) as (keyof typeof theirs)[];
-  if (keys.some((k) => theirs[k] && mine[k])) return;
-  ticket.value = fresh;
-  if (theirs.title) draft.title = committedTitle.value = fresh.title;
-  if (theirs.dueDate) draft.dueDate = fresh.dueDate;
-  if (theirs.priority) draft.priority = fresh.priority;
-  if (theirs.description) {
-    draft.description = descriptionBase.value = fresh.description;
-    editorRevision.value++;
-  }
+  takeTheirs(current, fresh, unsavedFields(current));
 }
 
 defineExpose({ remoteChanged });
@@ -571,7 +645,7 @@ async function refresh(stale: Ticket) {
   try {
     const fresh = await ticketService.get(stale.boardId, stale.id);
     emit("changed", fresh);
-    if (ticket.value?.id === stale.id) ticket.value = fresh;
+    take(fresh);
   } catch {
     // The next action reports what is wrong.
   }
@@ -620,7 +694,7 @@ async function onStatus(value: unknown) {
   fieldAction.value = true;
   try {
     const moved = await ticketService.move(current.boardId, current.id, columnId, null, null);
-    if (ticket.value?.id === current.id) ticket.value = moved; // the fields haven't changed: keep the draft
+    take(moved);
     emit("changed", moved);
     settle(current, true);
   } catch (err) {
@@ -668,7 +742,7 @@ async function changePeople(send: (current: Ticket) => Promise<Ticket>) {
   fieldAction.value = true;
   try {
     const updated = await send(current);
-    if (ticket.value?.id === current.id) ticket.value = updated; // the fields haven't changed: keep the draft
+    take(updated);
     emit("changed", updated);
     settle(current, true);
   } catch (err) {
@@ -698,7 +772,7 @@ async function onToggleLabel(labelId: string, add: boolean) {
     const updated = add
       ? await ticketService.addLabel(current.boardId, current.id, labelId)
       : await ticketService.removeLabel(current.boardId, current.id, labelId);
-    if (ticket.value?.id === current.id) ticket.value = updated;
+    take(updated);
     emit("changed", updated);
     settle(current, true);
   } catch (err) {
@@ -738,7 +812,7 @@ async function onCreateLabel(name: string) {
     created = true;
     emit("labelsStale");
     const updated = await ticketService.addLabel(current.boardId, current.id, label.id);
-    if (ticket.value?.id === current.id) ticket.value = updated;
+    take(updated);
     emit("changed", updated);
     settle(current, true);
   } catch (err) {
@@ -810,6 +884,11 @@ async function setArchived(archived: boolean, undo = false) {
   // After a running save: its answer, arriving last, would undo the archive on screen.
   if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
+  if (archived && unsaved.value) {
+    // Something that didn't arrive before (Retry): archived it can't be saved any more. When it fails again, that says why.
+    await save();
+    if (ticket.value?.id !== current.id || unsaved.value || busy.value) return;
+  }
   busy.value = true;
   try {
     const updated = await sendArchived(current, archived, undo);
@@ -1132,8 +1211,8 @@ async function copyLink() {
                         id="ticket-due"
                         type="date"
                         :class="[
-                          '-ml-2 h-8 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none hover:bg-accent focus-visible:bg-card disabled:cursor-default disabled:opacity-100 dark:bg-transparent dark:hover:bg-accent/60',
-                          '[&::-webkit-calendar-picker-indicator]:opacity-40 hover:[&::-webkit-calendar-picker-indicator]:opacity-70 dark:[&::-webkit-calendar-picker-indicator]:invert',
+                          inputValueClass,
+                          dateValueClass,
                           !draft.dueDate && 'text-muted-foreground',
                           due === 'overdue' && 'text-red-700 dark:text-red-300',
                           due === 'soon' && 'text-amber-800 dark:text-amber-300',
@@ -1193,6 +1272,26 @@ async function copyLink() {
                           </SelectItem>
                         </SelectContent>
                       </Select>
+                    </dd>
+                  </template>
+                  <template v-else-if="field.type">
+                    <!-- From the top: a long name takes more lines, and its value starts beside the first. -->
+                    <dt class="flex min-h-9 items-start py-2">
+                      <Label :for="`field-${field.key}`" class="min-w-0 items-start gap-2 leading-5 font-normal text-muted-foreground">
+                        <component :is="fieldIcon(field)" class="mt-0.5 size-4 shrink-0 opacity-70" aria-hidden="true" />
+                        <span class="min-w-0 wrap-anywhere">{{ field.name }}</span>
+                      </Label>
+                    </dt>
+                    <dd class="min-w-0">
+                      <!-- Keyed by ticket: something wrong typed on one doesn't stay on screen for the next. -->
+                      <CustomFieldValue
+                        :id="`field-${field.key}`"
+                        :key="ticket.id"
+                        :field="field"
+                        :value="valueOf(field.key)"
+                        :editable="editable"
+                        @save="(value) => onField(field.key, value)"
+                      />
                     </dd>
                   </template>
                 </template>

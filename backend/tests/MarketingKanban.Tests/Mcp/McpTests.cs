@@ -669,7 +669,22 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Empty((await OkAsync(client, "list_tickets", new { board = "SOC", dueBefore = "2026-12-30" })).GetProperty("tickets").EnumerateArray());
         await OkAsync(client, "move_ticket", new { ticket = "SOC-001", column = "done" });
 
+        // The board's own fields that are filled in, as people read them, hidden or not (#197).
+        var db = NewContext();
+        var option = new CustomFieldOption { Id = Guid.NewGuid(), Name = "Web shop", NormalizedName = "WEB SHOP" };
+        CustomField Own(string name, CustomFieldType type) => new() { Id = Guid.NewGuid(), BoardId = _soc.Id, Name = name, NormalizedName = name.ToUpperInvariant(), Type = type, CreatedAt = DateTimeOffset.UtcNow };
+        var (channel, approved, budget) = (Own("Channel", CustomFieldType.Dropdown), Own("Approved", CustomFieldType.Checkbox), Own("Budget", CustomFieldType.Number));
+        channel.Options.Add(option);
+        db.CustomFields.AddRange(channel, approved, budget);
+        var ticketId = await db.Tickets.Where(t => t.BoardId == _soc.Id).Select(t => t.Id).SingleAsync();
+        db.TicketFieldValues.AddRange(new TicketFieldValue { TicketId = ticketId, Field = channel, OptionId = option.Id }, new TicketFieldValue { TicketId = ticketId, Field = approved, Value = "true" });
+        await db.SaveChangesAsync();
+        await NewContext().Boards.Where(b => b.Id == _soc.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(b => b.FieldOrder, new[] { approved.Key, channel.Key }).SetProperty(b => b.HiddenFields, new[] { channel.Key }));
+
         var final = await OkAsync(client, "get_ticket", new { ticket = "SOC-001" });
+        Assert.Equal(["Approved: Yes", "Channel: Web shop"], final.GetProperty("customFields").EnumerateArray()
+            .Select(f => $"{f.GetProperty("name").GetString()}: {f.GetProperty("value").GetString()}"));
         Assert.True(final.GetProperty("isDone").GetBoolean());
         Assert.Contains("draft", final.GetProperty("descriptionHtml").GetString()); // an edit of the title kept the rest
         Assert.Equal("2026-12-31", final.GetProperty("ticket").GetProperty("dueDate").GetString());
