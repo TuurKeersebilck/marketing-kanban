@@ -20,7 +20,7 @@ const summaries = [
   { id: "b", name: "Beta", prefix: "BB", isArchived: false },
 ];
 const full = (id: string, prefix: string): Board => ({
-  id, name: id, prefix, isArchived: false, prefixLocked: false, columns: [], permissions: ["BoardView"],
+  id, name: id, prefix, isArchived: false, prefixLocked: false, fields: [], columns: [], permissions: ["BoardView"],
 });
 
 function run(prefix: string, onOpen?: (id: string) => void) {

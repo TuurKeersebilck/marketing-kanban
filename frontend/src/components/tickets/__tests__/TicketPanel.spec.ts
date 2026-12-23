@@ -38,6 +38,7 @@ vi.mock("@/lib/ticketLink", async (orig) => ({ ...(await orig<typeof import("@/l
 
 const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"]): Board => ({
   id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
+  fields: ["assignees", "reporter", "labels", "dueDate", "priority"].map((key) => ({ key, isHidden: false })),
   columns: [
     { id: "bl", name: "Backlog", category: "Backlog", position: "a0" },
     { id: "todo", name: "To Do", category: "Unstarted", position: "a1" },
@@ -742,6 +743,47 @@ describe("TicketPanel", () => {
     expect(wrapper.emitted("changed")).toHaveLength(changes);
     expect(success).toHaveBeenCalledWith("Archive undone: SOC-012 is back where it was");
     wrapper.unmount();
+  });
+
+  describe("the board's fields (#196)", () => {
+    const ann = { id: "u1", displayName: "Ann", isDisabled: false };
+    const arranged = (...keys: string[]) => ({ ...board(), fields: keys.map((k) => ({ key: k.replace("-", ""), isHidden: k.startsWith("-") })) });
+    const shown = () => [...document.querySelectorAll("[data-testid=ticket-properties] dt")].map((dt) => dt.textContent!.trim());
+    const link = () => inBody("[data-testid=hidden-fields]");
+
+    it("shows them in the board's order, empty ones too, and leaves hidden ones out", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ reporter: ann }));
+      const wrapper = await mountPanel(arranged("priority", "-dueDate", "assignees", "-labels", "reporter"));
+      expect(shown()).toEqual(["Priority", "Assignees", "Reporter"]);
+      expect(link()).toBeNull(); // nothing filled in that you can't see
+      wrapper.unmount();
+    });
+
+    it("tells about hidden fields that are filled in, and shows them on a click", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ dueDate: "2026-12-24", priority: "High", reporter: ann }));
+      const wrapper = await mountPanel(arranged("assignees", "-reporter", "-labels", "-dueDate", "-priority"));
+      // The reporter is who created it: "Created by" already says so.
+      expect(link()!.textContent).toContain("2 hidden fields");
+
+      link()!.click();
+      await flushPromises();
+      expect(shown()).toEqual(["Assignees", "Due date", "Priority"]);
+      expect(inBody<HTMLInputElement>("[data-testid=ticket-due]")!.value).toBe("2026-12-24");
+      expect(link()!.getAttribute("aria-expanded")).toBe("true");
+
+      link()!.click();
+      await flushPromises();
+      expect(shown()).toEqual(["Assignees"]);
+      wrapper.unmount();
+    });
+
+    it("counts a hidden reporter who isn't the creator", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ reporter: { id: "u2", displayName: "Bram", isDisabled: false } }));
+      const wrapper = await mountPanel(arranged("-reporter"));
+      expect(link()!.textContent).toContain("1 hidden field");
+      expect(shown()).toEqual([]);
+      wrapper.unmount();
+    });
   });
 
   describe("reporter (#194)", () => {

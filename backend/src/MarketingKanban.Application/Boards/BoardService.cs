@@ -28,7 +28,9 @@ public sealed record BoardDto(
     bool IsArchived,
     bool PrefixLocked,
     IReadOnlyList<ColumnDto> Columns,
-    IReadOnlyList<Permission> Permissions);
+    IReadOnlyList<Permission> Permissions,
+    /// <summary>The ticket panel's properties in this board's order, hidden ones included (#196).</summary>
+    IReadOnlyList<BoardFieldDto> Fields);
 
 public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
     Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock, IAttachmentStorage storage, ILogger<BoardService> logger)
@@ -180,14 +182,16 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         var board = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
             .Select(b => new
             {
-                b.Id, b.Name, b.Prefix, b.IsArchived, b.TicketCounter,
+                b.Id, b.Name, b.Prefix, b.IsArchived, b.TicketCounter, b.FieldOrder, b.HiddenFields,
                 Columns = b.Columns.OrderBy(c => c.Position)
                     .Select(c => new ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
             })
             .SingleAsync(ct);
 
         var permissions = await access.BoardPermissionsAsync(boardId, ct);
-        return new BoardDto(board.Id, board.Name, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions);
+        var fields = TicketFields.Arrange(board.FieldOrder, board.HiddenFields, TicketFields.BuiltIn)
+            .Select(f => new BoardFieldDto(f.Key, f.IsHidden)).ToList();
+        return new BoardDto(board.Id, board.Name, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions, fields);
     }
 
     private static (string Name, string Prefix) Validate(string name, string prefix)

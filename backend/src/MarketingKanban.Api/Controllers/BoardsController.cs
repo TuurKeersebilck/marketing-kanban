@@ -16,8 +16,13 @@ public sealed record BoardRequest(
 /// <param name="Days">1 to 365, or null to switch it off.</param>
 public sealed record AutoArchiveRequest(int? Days);
 
+/// <param name="Fields">Every field in the new order; empty for the default.</param>
+public sealed record ArrangeFieldsRequest([Required, MaxLength(100)] IReadOnlyList<ArrangedField?>? Fields);
+
+public sealed record ArrangedField([Required, MaxLength(50)] string? Key, bool IsHidden);
+
 [Route("api/boards")]
-public sealed class BoardsController(BoardService boards, AutoArchiveService autoArchive) : ApiControllerBase
+public sealed class BoardsController(BoardService boards, AutoArchiveService autoArchive, BoardFieldService fields) : ApiControllerBase
 {
     /// <summary>The boards the caller can see (any signed-in user: the list itself is scoped).</summary>
     [HttpGet]
@@ -56,6 +61,12 @@ public sealed class BoardsController(BoardService boards, AutoArchiveService aut
     [RequiresPermission(Permission.BoardManage)]
     public Task<AutoArchiveDto> SetAutoArchive(Guid boardId, AutoArchiveRequest request, CancellationToken ct) =>
         autoArchive.SetAsync(boardId, request.Days, ct);
+
+    /// <summary>The order of the ticket panel's properties and which ones show, for everyone on the board (#196).</summary>
+    [HttpPut("{boardId:guid}/fields")]
+    [RequiresPermission(Permission.BoardManage)]
+    public Task<BoardDto> ArrangeFields(Guid boardId, ArrangeFieldsRequest request, CancellationToken ct) =>
+        fields.ArrangeAsync(boardId, [.. request.Fields!.Select(f => new BoardFieldDto(f?.Key ?? "", f?.IsHidden ?? false))], ct);
 
     [HttpPost("{boardId:guid}/archive")]
     [RequiresPermission(Permission.BoardArchive)]

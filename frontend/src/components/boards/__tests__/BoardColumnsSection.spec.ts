@@ -13,7 +13,7 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, err
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const board: Board = {
-  id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: false, permissions: ["BoardManage"],
+  id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: false, fields: [], permissions: ["BoardManage"],
   columns: [
     col("bl", "Backlog", "Backlog", "a0"),
     col("todo", "To Do", "Unstarted", "a1"),
