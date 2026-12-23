@@ -16,7 +16,10 @@ public sealed record InviteToWorkspaceRequest(
     WorkspaceRole WorkspaceRole = WorkspaceRole.Member,
     [MaxLength(500)] IReadOnlyList<InviteBoardRequest?>? Boards = null);
 
-public sealed record ChangeInviteRequest([Required] WorkspaceRole? WorkspaceRole, [Required, MaxLength(500)] IReadOnlyList<InviteBoardRequest?>? Boards);
+public sealed record ChangeInviteRequest(
+    [Required, MaxLength(100)] string? Version,
+    [Required] WorkspaceRole? WorkspaceRole,
+    [Required, MaxLength(500)] IReadOnlyList<InviteBoardRequest?>? Boards);
 
 public sealed record InviteBoardRequest([Required] Guid? BoardId, [Required] BoardRole? Role);
 
@@ -51,7 +54,7 @@ public sealed class InvitesController(InviteService invites, AuthService auth) :
     [HttpPut("api/invites/{id:guid}")]
     [RequiresPermission(Permission.WorkspaceManageUsers)]
     public Task<OpenInviteDto> Change(Guid id, ChangeInviteRequest request, CancellationToken ct) =>
-        invites.ChangeAsync(id, request.WorkspaceRole!.Value, BoardsOf(request.Boards), ct);
+        invites.ChangeAsync(id, request.Version!, request.WorkspaceRole!.Value, BoardsOf(request.Boards), ct);
 
     [HttpPost("api/invites/{id:guid}/resend")]
     [RequiresPermission(Permission.WorkspaceManageUsers)]

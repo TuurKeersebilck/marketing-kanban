@@ -301,7 +301,7 @@ function boardsLabel(user: WorkspaceUser) {
       </section>
     </div>
 
-    <InviteUserDialog v-model:open="inviteOpen" :invite="changing" :invites="invites" @saved="loadInvites" @change="openInvite" />
+    <InviteUserDialog v-model:open="inviteOpen" :invite="changing" :invites="invites" @saved="reload" @change="openInvite" />
 
     <AlertDialog v-model:open="confirmDisableOpen">
       <AlertDialogContent>

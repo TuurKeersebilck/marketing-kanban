@@ -67,7 +67,7 @@ public class OpenInviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixtur
         var token = await TokenFromMailAsync("new@example.test", "invite");
         var before = await NewContext().Invites.SingleAsync();
 
-        var changed = await As(_admin).PutAsJsonAsync($"/api/invites/{id}", Access("Member", (_hr, "Admin")));
+        var changed = await As(_admin).PutAsJsonAsync($"/api/invites/{id}", await ChangeAsync(id, "Member", (_hr, "Admin")));
 
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
         var after = await NewContext().Invites.SingleAsync();
@@ -76,6 +76,33 @@ public class OpenInviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixtur
         Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(token)).StatusCode);
         var member = await NewContext().BoardMembers.SingleAsync(m => m.User.Email == "new@example.test");
         Assert.Equal((_hr.Id, BoardRole.Admin), (member.BoardId, member.Role));
+    }
+
+    [Fact]
+    public async Task A_change_based_on_an_old_list_is_refused()
+    {
+        await SetUpAsync();
+        var id = await InviteAsync("new@example.test", (_hr, "Member"));
+        var stale = await ChangeAsync(id, "Member", (_hr, "Admin"));
+        // Meanwhile a Board Admin adds their board, and later takes it off again.
+        await As(_lead).PostAsJsonAsync($"/api/boards/{_mkt.Id}/invites", new { email = "new@example.test", role = "Member" });
+
+        var refused = await As(_admin).PutAsJsonAsync($"/api/invites/{id}", stale);
+
+        Assert.Equal("INVITE_CHANGED", await Code(refused));
+        Assert.Equal(2, await NewContext().InviteBoards.CountAsync());
+        var withBoth = await ChangeAsync(id, "Member", (_hr, "Member"), (_mkt, "Member"));
+        await As(_lead).DeleteAsync($"/api/boards/{_mkt.Id}/invites/{id}");
+        Assert.Equal("INVITE_CHANGED", await Code(await As(_admin).PutAsJsonAsync($"/api/invites/{id}", withBoth)));
+        Assert.Equal(_hr.Id, (await NewContext().InviteBoards.SingleAsync()).BoardId);
+    }
+
+    /// <summary>A change as the dialog sends it: with the version of the invite as it is listed now.</summary>
+    private async Task<object> ChangeAsync(Guid id, string role, params (Board Board, string Role)[] boards)
+    {
+        var list = (await Json(await As(_admin).GetAsync("/api/invites"))).EnumerateArray();
+        var version = list.Single(i => i.GetProperty("id").GetGuid() == id).GetProperty("version").GetString();
+        return new { version, workspaceRole = role, boards = boards.Select(b => new { boardId = b.Board.Id, role = b.Role }) };
     }
 
     [Fact]
@@ -117,7 +144,7 @@ public class OpenInviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixtur
         foreach (var id in new[] { accepted, Guid.NewGuid() })
             foreach (var response in new[]
             {
-                await As(_admin).PutAsJsonAsync($"/api/invites/{id}", Access("Admin")),
+                await As(_admin).PutAsJsonAsync($"/api/invites/{id}", new { version = "x", workspaceRole = "Admin", boards = Array.Empty<object>() }),
                 await As(_admin).PostAsync($"/api/invites/{id}/resend", null),
                 await As(_admin).DeleteAsync($"/api/invites/{id}"),
                 await As(_lead).DeleteAsync($"/api/boards/{_mkt.Id}/invites/{id}"),
