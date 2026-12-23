@@ -788,6 +788,36 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
 
+    it("keeps the link right while the board or the ticket changes under it", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ priority: "High", reporter: ann }));
+      const wrapper = await mountPanel(arranged("assignees", "-dueDate", "-priority"));
+      link()!.click();
+      await flushPromises();
+      expect(link()!.textContent).toContain("Show fewer fields");
+
+      // A colleague sets the hidden due date.
+      const theirs = ticket({ priority: "High", reporter: ann, dueDate: "2026-12-24", version: 8 });
+      vi.mocked(ticketService.get).mockResolvedValue(theirs);
+      await (wrapper.vm as unknown as { remoteChanged: (t: Ticket) => Promise<void> }).remoteChanged(theirs);
+      await flushPromises();
+      expect(link()!.textContent).toContain("1 hidden field");
+      link()!.click();
+      await flushPromises();
+      expect(shown()).toEqual(["Assignees", "Due date", "Priority"]);
+
+      // Board settings show them for everyone: nothing to fold away any more.
+      await wrapper.setProps({ board: arranged("assignees", "dueDate", "priority") });
+      expect(link()).toBeNull();
+      wrapper.unmount();
+    });
+
+    it("gives the description the room when the board hides everything", async () => {
+      const wrapper = await mountPanel(arranged("-assignees", "-labels", "-dueDate", "-priority"));
+      expect(inBody("[data-testid=ticket-properties]")).toBeNull();
+      expect(document.body.innerHTML).not.toContain("@5xl:grid-cols-[minmax(0,1fr)_20rem]");
+      wrapper.unmount();
+    });
+
     it("counts a hidden reporter who isn't the creator", async () => {
       vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ reporter: { id: "u2", displayName: "Bram", isDisabled: false } }));
       const wrapper = await mountPanel(arranged("-reporter"));
