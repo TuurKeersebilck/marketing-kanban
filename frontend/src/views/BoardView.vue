@@ -675,6 +675,7 @@ function reloadBoard() {
   void loadLabels();
   void loadAssignable(); // someone may have joined or left the board
   if (tab.value === "archived") void loadArchived();
+  void recurringList.value?.refresh();
 }
 watch([dragging, movesInFlight], () => {
   if (reloadWhenSettled) reloadBoard();

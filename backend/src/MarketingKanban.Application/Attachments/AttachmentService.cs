@@ -72,22 +72,19 @@ public sealed class AttachmentService(
         try
         {
             attachment.ContentType = CheckedType(attachment.Id, contentType, inline);
-            // Storing a big file takes a while: the ticket can be deleted by now. (The catch below removes the file.)
-            if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
-                throw TicketNotFound();
+            // Not the request token from here: a client going away while this commits must not delete the file of a saved row.
+            await using var tx = await db.Database.BeginTransactionAsync(CancellationToken.None);
+            await db.LockBoardAsync(boardId, CancellationToken.None);
+            // Storing a big file takes a while: the ticket can be deleted or archived by now. (The catch below removes the file.)
+            var archived = await db.Tickets.Where(t => t.Id == ticketId).Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(CancellationToken.None)
+                ?? throw TicketNotFound();
+            if (archived)
+                throw Archived();
             db.Attachments.Add(attachment);
             if (!inline)
                 Log(ticketId, TicketActivityType.AttachmentAdded, null, attachment.FileName, now);
-            // Not the request token: a client going away while this commits must not delete the file of a saved row.
             await db.SaveChangesAsync(CancellationToken.None);
-        }
-        catch (DbUpdateException)
-        {
-            storage.Delete(attachment.Id);
-            // The ticket was deleted for good between our read and the insert (FK).
-            if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
-                throw TicketNotFound();
-            throw;
+            await tx.CommitAsync(CancellationToken.None);
         }
         catch
         {
@@ -120,32 +117,21 @@ public sealed class AttachmentService(
     public async Task DeleteAsync(Guid boardId, Guid attachmentId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct); // of two deletes at once the second finds nothing: 404, and no second activity row
         var attachment = await Visible(boardId, attachmentId)
             .Select(a => new { a.TicketId, a.FileName, a.IsInline, IsArchived = a.Ticket != null && a.Ticket.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
         if (attachment.IsArchived)
             throw Archived();
 
         var now = time.GetUtcNow();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Of two deletes at once the second finds nothing: 404, and no second activity row.
         var one = db.Attachments.Where(a => a.Id == attachmentId);
-        if (await (attachment.IsInline ? one.ExecuteDeleteAsync(ct) : one.MarkDeletedAsync(now, ct)) == 0)
-            throw NotFound();
+        await (attachment.IsInline ? one.ExecuteDeleteAsync(ct) : one.MarkDeletedAsync(now, ct));
         if (!attachment.IsInline && attachment.TicketId is { } ticketId)
         {
             db.Deletions.Record(DeletedKind.Attachment, boardId, attachmentId, attachment.FileName, currentUser.UserId!.Value, now, ticketId);
             Log(ticketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
-            try
-            {
-                await db.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateException)
-            {
-                // The ticket (and so this file) was deleted for good meanwhile: the new rows lost their ticket (FK).
-                if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
-                    throw NotFound();
-                throw;
-            }
+            await db.SaveChangesAsync(ct);
             await TouchAsync(ticketId, now, ct);
         }
         await tx.CommitAsync(ct);

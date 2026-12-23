@@ -5,6 +5,7 @@ import { ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import BoardView from "@/views/BoardView.vue";
 import { boardService, columnService, type Board, type BoardPermission, type Column } from "@/services/boards";
+import { recurringService } from "@/services/recurring";
 import { ticketService, type Ticket } from "@/services/tickets";
 import { deletionService } from "@/services/deletions";
 import { queryClient } from "@/lib/queryClient";
@@ -138,6 +139,18 @@ describe("BoardView: managing columns from the board (#91)", () => {
     await flushPromises();
     expect(wrapper.vm.$route.path).toBe(`/b/NEW/${tab}`);
     get.mockRestore();
+  });
+
+  it("reads the recurring tickets again when the board changed elsewhere (#231)", async () => {
+    const wrapper = await mountView(member);
+    await wrapper.vm.$router.push("/b/SOC/recurring");
+    await flushPromises();
+    vi.mocked(recurringService.list).mockClear();
+
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].boardChanged();
+    await flushPromises();
+    expect(recurringService.list).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
   });
 
   it("asks who can be assigned again when the board changed elsewhere, such as a new member (#219)", async () => {

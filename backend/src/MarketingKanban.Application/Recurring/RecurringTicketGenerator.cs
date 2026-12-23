@@ -75,7 +75,7 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
         var boardId = Guid.Empty;
         for (var i = 0; i < MaxPerTemplate; i++)
         {
-            var task = await db.RecurringTasks.AsNoTracking().Include(r => r.Assignees).Include(r => r.Labels)
+            var task = await db.RecurringTasks.AsNoTracking()
                 .Where(r => r.Id == id).Select(r => new { Task = r, BoardArchived = r.Board.IsArchived }).SingleOrDefaultAsync(ct);
             // Deleted, paused or ended meanwhile, or the next date isn't due yet (06:00 hasn't come).
             if (task is null || task.Task.IsPaused || task.Task.NextRunDate is not { } date || Recurrence.RunAt(date, zone) > now)
@@ -83,7 +83,7 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
             boardId = task.Task.BoardId;
 
             // An archived board is read-only: its dates pass without tickets (not caught up after a restore).
-            if (!task.BoardArchived && await CreateAsync(task.Task, date, now, ct))
+            if (!task.BoardArchived && await CreateAsync(id, boardId, date, now, ct))
                 created++;
             db.ChangeTracker.Clear();
             // Only if nobody changed the template meanwhile (an edit sets its own next run). A success clears a past failure.
@@ -97,13 +97,14 @@ public sealed class RecurringTicketGenerator(IAppDbContext db, WorkspaceClock cl
 
     /// <summary>
     /// One ticket for one date, in one transaction with its occurrence row. False: that date already had its ticket, or the
-    /// template was deleted since it was read.
+    /// template was deleted or got another date meanwhile.
     /// </summary>
-    private async Task<bool> CreateAsync(RecurringTask task, DateOnly date, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> CreateAsync(Guid id, Guid boardId, DateOnly date, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.LockBoardAsync(task.BoardId, ct); // a delete of the template, or a parallel run, waits until this is done
-        if (!await db.RecurringTasks.AnyAsync(r => r.Id == task.Id, ct))
+        await db.LockBoardAsync(boardId, ct); // a delete of the template or one of its labels, or a parallel run, waits until this is done
+        var task = await db.RecurringTasks.AsNoTracking().Include(r => r.Assignees).Include(r => r.Labels).SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (task?.NextRunDate != date)
             return false;
         var occurrence = new RecurringOccurrence { RecurringTaskId = task.Id, OccurrenceDate = date, CreatedAt = now };
         db.RecurringOccurrences.Add(occurrence);

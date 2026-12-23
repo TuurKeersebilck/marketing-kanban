@@ -134,18 +134,23 @@ public sealed class DeletionService(
         var cutoff = time.GetUtcNow() - Deletion.KeepFor;
         var old = await db.Deletions.Where(d => d.DeletedAt < cutoff).OrderBy(d => d.DeletedAt).Select(d => new { d.Id, d.BoardId }).ToListAsync(ct);
         var removed = 0;
+        var changedBoards = new HashSet<Guid>();
         foreach (var deletion in old)
         {
             try
             {
-                if (await RemoveForGoodAsync(deletion.BoardId, deletion.Id, ct) is not null)
-                    removed++;
+                if (await RemoveForGoodAsync(deletion.BoardId, deletion.Id, ct) is null)
+                    continue;
+                removed++;
+                changedBoards.Add(deletion.BoardId);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogError(ex, "Deleting for good failed for deletion {DeletionId} on board {BoardId}", deletion.Id, deletion.BoardId);
             }
         }
+        foreach (var boardId in changedBoards) // an admin with the Activity tab open
+            await events.BoardChangedAsync(boardId, CancellationToken.None);
         return removed;
     }
 

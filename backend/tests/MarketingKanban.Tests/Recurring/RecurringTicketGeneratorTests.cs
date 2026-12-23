@@ -328,6 +328,39 @@ public class RecurringTicketGeneratorTests(PostgresFixture fixture) : DatabaseTe
     }
 
     [Fact]
+    public async Task A_ticket_gets_what_the_template_says_at_that_moment_and_no_label_deleted_meanwhile()
+    {
+        await SetUpAsync();
+        var id = await TemplateAsync();
+        At(12, 6);
+
+        var created = await WhileWaitingForBoardAsync(_board.Id, Run, async db =>
+        {
+            await db.Labels.Where(l => l.Id == _label).MarkDeletedAsync(_time.GetUtcNow(), CancellationToken.None);
+            await db.RecurringTasks.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.Title, "Standup"));
+        });
+
+        Assert.Equal(1, created);
+        Assert.Equal("Standup", Assert.Single(Tickets()).Title);
+        Assert.Empty(NewContext().TicketLabels.WithDeleted()); // so restoring the label doesn't put it on this ticket
+    }
+
+    [Fact]
+    public async Task One_moved_to_another_date_meanwhile_doesnt_create_the_old_one()
+    {
+        await SetUpAsync();
+        var id = await TemplateAsync();
+        At(12, 6);
+
+        var created = await WhileWaitingForBoardAsync(_board.Id, Run,
+            db => db.RecurringTasks.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.NextRunDate, new DateOnly(2026, 12, 20))));
+
+        Assert.Equal(0, created);
+        Assert.Empty(Tickets());
+        Assert.Equal(new DateOnly(2026, 12, 20), NextRun(id));
+    }
+
+    [Fact]
     public async Task Deleting_a_created_ticket_doesnt_bring_it_back()
     {
         await SetUpAsync();

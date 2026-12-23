@@ -109,14 +109,16 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         }))).GetProperty("id").GetGuid();
 
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
-    private async Task<Guid> Upload(Guid ticket, string name, bool inline = false)
+    private async Task<Guid> Upload(Guid ticket, string name, bool inline = false) =>
+        (await Ok(SendFile(ticket, name, inline))).GetProperty("id").GetGuid();
+    private Task<HttpResponseMessage> SendFile(Guid ticket, string name, bool inline = false)
     {
         var file = new ByteArrayContent(Png);
         file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         var form = new MultipartFormDataContent { { file, "file", name } };
         if (inline)
             form.Add(new StringContent("true"), "inline");
-        return (await Ok(As(_member).PostAsync($"{Url}/tickets/{ticket}/attachments", form))).GetProperty("id").GetGuid();
+        return As(_member).PostAsync($"{Url}/tickets/{ticket}/attachments", form);
     }
     private string FileOf(Guid id) => Path.Combine(Api.AttachmentsPath, id.ToString("N"));
     private async Task<HttpStatusCode> Download(Guid id) => (await As(_member).GetAsync($"{Url}/attachments/{id}")).StatusCode;
@@ -808,6 +810,58 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Empty(NewContext().Comments);
         Assert.Empty(NewContext().InboxItems.WithDeleted());
         Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_file_sent_while_the_ticket_is_deleted_or_archived_is_refused_and_leaves_nothing(bool inline)
+    {
+        await SetUpAsync();
+        var (deleted, archived) = (await AddTicket("Launch"), await AddTicket("Finished"));
+
+        var gone = await WhileWaitingForBoardAsync(_board.Id, () => SendFile(deleted, "brief.png", inline),
+            db => db.Tickets.Where(t => t.Id == deleted).MarkDeletedAsync(_time.GetUtcNow(), CancellationToken.None));
+        var readOnly = await WhileWaitingForBoardAsync(_board.Id, () => SendFile(archived, "brief.png", inline),
+            db => db.Tickets.Where(t => t.Id == archived).ExecuteUpdateAsync(s => s.SetProperty(t => t.IsArchived, true)));
+
+        Assert.Equal((HttpStatusCode.NotFound, "TICKET_NOT_FOUND"), (gone.StatusCode, await Code(gone)));
+        Assert.Equal((HttpStatusCode.Conflict, "TICKET_ARCHIVED"), (readOnly.StatusCode, await Code(readOnly)));
+        Assert.Empty(NewContext().Attachments.WithDeleted());
+        Assert.DoesNotContain(NewContext().TicketActivity, a => a.Type == TicketActivityType.AttachmentAdded);
+        Assert.Empty(Directory.GetFiles(Api.AttachmentsPath, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task A_file_deleted_while_its_ticket_is_deleted_goes_with_the_ticket_and_comes_back_with_it()
+    {
+        await SetUpAsync();
+        var ticket = await AddTicket("Launch");
+        var file = await Upload(ticket, "brief.png");
+
+        var r = await WhileWaitingForBoardAsync(_board.Id, () => As(_member).DeleteAsync($"{Url}/attachments/{file}"),
+            db => db.Tickets.Where(t => t.Id == ticket).MarkDeletedAsync(_time.GetUtcNow(), CancellationToken.None));
+
+        Assert.Equal((HttpStatusCode.NotFound, "ATTACHMENT_NOT_FOUND"), (r.StatusCode, await Code(r)));
+        Assert.Empty(NewContext().Deletions);
+        Assert.Null(NewContext().Attachments.WithDeleted().Single(a => a.Id == file).DeletedAt);
+        Assert.DoesNotContain(TicketActivityType.AttachmentRemoved, Activity(ticket));
+    }
+
+    [Fact]
+    public async Task Open_boards_hear_of_the_cleanup_once()
+    {
+        await SetUpAsync();
+        await Delete($"labels/{await AddLabel("Video")}");
+        await Delete($"labels/{await AddLabel("Print")}");
+        Api.Events.BoardsChanged.Clear();
+
+        Assert.Equal(0, await Cleanup());
+        Assert.Empty(Api.Events.BoardsChanged);
+        _time.Advance(TimeSpan.FromDays(31));
+        Assert.Equal(2, await Cleanup());
+
+        Assert.Equal(_board.Id, Assert.Single(Api.Events.BoardsChanged));
     }
 
     [Fact]

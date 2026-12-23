@@ -45,19 +45,33 @@ const error = ref<string | null>(null);
 /** Ids with a pause, resume or delete running. */
 const busy = ref(new Set<string>());
 
+let asked = 0;
+let shown = 0;
+/** An answer older than the one on screen is dropped: it can still have what was deleted since. */
+async function read() {
+  const request = ++asked;
+  const list = await recurringService.list(props.boardId);
+  if (request < shown) return;
+  shown = request;
+  tasks.value = list;
+  error.value = null;
+}
 async function load() {
+  const before = shown;
   loading.value = true;
   error.value = null;
   try {
-    tasks.value = await recurringService.list(props.boardId);
+    await read();
   } catch (err) {
-    error.value = toApiError(err).message;
+    if (shown === before) error.value = toApiError(err).message;
   } finally {
     loading.value = false;
   }
 }
+/** The board changed elsewhere: read it again in the background. When that fails, the list stays as it is. */
+const refresh = () => read().catch(() => {});
 onMounted(load);
-defineExpose({ load });
+defineExpose({ load, refresh });
 
 const dialogOpen = ref(false);
 const editing = ref<RecurringTask | null>(null);
