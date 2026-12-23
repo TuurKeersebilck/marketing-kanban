@@ -230,6 +230,23 @@ public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixt
     }
 
     [Fact]
+    public async Task Editing_a_recurring_ticket_keeps_a_label_that_is_deleted_for_now()
+    {
+        await SetUpAsync();
+        var (gone, stays, todo) = (await AddLabel("Gone"), await AddLabel("Stays"), await ColumnId("To Do"));
+        object Body(string title, params Guid[] labels) =>
+            new { title, columnId = todo, frequency = "Daily", interval = 1, startDate = "2026-12-20", assigneeIds = Array.Empty<Guid>(), labelIds = labels };
+        await Post("recurring", Body("Numbers", gone, stays));
+        var id = NewContext().RecurringTasks.Single().Id;
+        await Delete($"labels/{gone}");
+
+        await Logs(() => Put($"recurring/{id}", Body("Weekly numbers", stays)), "anna: RecurringTicket Renamed Weekly numbers [Numbers > Weekly numbers]");
+        await Logs(() => Put($"recurring/{id}", Body("Weekly numbers")), "anna: RecurringTicket Changed Labels Weekly numbers [Stays > ]");
+        await Post($"deletions/{NewContext().Deletions.Single().Id}/restore");
+        Assert.Equal(gone, NewContext().RecurringTaskLabels.Single().LabelId);
+    }
+
+    [Fact]
     public async Task Members_and_their_roles()
     {
         await SetUpAsync();
