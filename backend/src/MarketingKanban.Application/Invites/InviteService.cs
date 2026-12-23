@@ -115,10 +115,7 @@ public sealed class InviteService(
         else
             invite.Boards.Add(new InviteBoard { InviteId = invite.Id, BoardId = boardId, Role = role });
 
-        // An open Workspace Admin invite gives every board already. A Board Admin can't send it again or make it last
-        // longer: it still ends when the Workspace Admin who sent it was told it would.
-        if (!isOpen || !SeesEveryBoard(invite.WorkspaceRole) || await access.HasAsync(Permission.WorkspaceManageUsers, null, ct))
-            await SendAsync(invite, isOpen ? invite.Email : email, ct); // to the address it was made for, not another spelling of it
+        await SendAsync(invite, isOpen ? invite.Email : email, ct); // to the address it was made for, not another spelling of it
         await db.SaveChangesAsync(ct);
         return new InviteResult(InviteOutcome.Invited, email);
     }

@@ -64,10 +64,16 @@ function onChange(event: Event) {
 }
 
 function onBlur() {
-  if (!editing) return;
+  if (!editing || !input) return;
   editing = false;
-  if (input && !isWhole(input)) error.value = "Enter a whole date, between 1900 and 2200."; // what was typed stays, to correct it
-  else typed.value = props.value ?? "";
+  if (!isWhole(input)) {
+    error.value = "Enter a whole date, between 1900 and 2200."; // what was typed stays, to correct it
+  } else {
+    // Emptied key by key: the browser only reported the first part going, which read as half typed.
+    const cleared = !input.value && before !== null && props.value !== null;
+    if (cleared) emit("save", null, true);
+    typed.value = cleared ? "" : (props.value ?? "");
+  }
   emit("leave");
 }
 </script>

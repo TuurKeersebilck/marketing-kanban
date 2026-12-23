@@ -74,6 +74,29 @@ describe("DayInput", () => {
     w.unmount();
   });
 
+  it("clears the day when every part is emptied by keyboard, but not when someone just tabs through", async () => {
+    const { w, el, key, saves } = mountIt("2027-03-20");
+    await w.get("input").trigger("keydown");
+    await w.get("input").trigger("blur");
+    expect(saves()).toEqual([]);
+    await key("", true); // the first part: the only one the browser reports
+    Object.defineProperty(el, "validity", { value: { badInput: false }, configurable: true });
+    await w.get("input").trigger("blur");
+    expect(saves()).toEqual([[null, true]]);
+    expect(el.value).toBe("");
+    w.unmount();
+  });
+
+  it("doesn't clear a day someone else set while an empty field had the focus", async () => {
+    const { w, el, saves } = mountIt(null);
+    await w.get("input").trigger("keydown"); // Tab
+    await w.setProps({ value: "2027-05-05" });
+    await w.get("input").trigger("blur");
+    expect(saves()).toEqual([]);
+    expect(el.value).toBe("2027-05-05");
+    w.unmount();
+  });
+
   it("hands over a picked day, and an emptied field, right away", async () => {
     const { w, el, saves } = mountIt("2027-03-20");
     await w.get("input").trigger("pointerdown");

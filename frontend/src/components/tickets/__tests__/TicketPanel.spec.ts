@@ -1026,6 +1026,57 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
 
+    it("after a board change goes by the new rights when the panel closes", async () => {
+      vi.mocked(ticketService.get).mockResolvedValue(filled({}));
+      vi.mocked(ticketService.update).mockResolvedValue(filled({}, { version: 8 }));
+      const wrapper = await mountPanel({ ...withFields(), permissions: ["BoardView"] });
+      await wrapper.setProps({ board: withFields() }); // may edit now
+      await flushPromises();
+      (wrapper.vm as unknown as { onDescription: (html: string) => void }).onDescription("<p>Mine</p>");
+      await wrapper.setProps({ number: null });
+      await flushPromises();
+      expect(ticketService.update).toHaveBeenCalledExactlyOnceWith("b1", "t1", expect.objectContaining({ description: "<p>Mine</p>" }), 7);
+      wrapper.unmount();
+    });
+
+    it("ignores the ticket read for a board change when something was changed here meanwhile", async () => {
+      let answer!: (t: Ticket) => void;
+      vi.mocked(ticketService.get).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      vi.mocked(ticketService.update).mockResolvedValue(filled({}, { priority: "High", version: 8 }));
+      const wrapper = await mountPanel(withFields());
+      await wrapper.setProps({ board: withFields() });
+      await flushPromises();
+      const vm = wrapper.vm as unknown as { onPriority: (p: string) => void; draft: { priority: string | null } };
+      vm.onPriority("High");
+      await flushPromises();
+      answer(filled({})); // from before
+      await flushPromises();
+      expect(vm.draft.priority).toBe("High");
+      expect(wrapper.emitted("changed")!.map(([t]) => (t as Ticket).version)).toEqual([8]);
+      wrapper.unmount();
+    });
+
+    it("closes when the ticket turns out to be deleted", async () => {
+      vi.mocked(ticketService.get).mockRejectedValue({ isAxiosError: true, response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Gone." } } });
+      const wrapper = await mountPanel(withFields());
+      await wrapper.setProps({ board: withFields() });
+      await flushPromises();
+      expect(wrapper.emitted("removed")).toEqual([["t1"]]);
+      expect(wrapper.emitted("close")).toEqual([[true]]);
+      wrapper.unmount();
+    });
+
+    it("shows a colleague's version, not the old one, when editing is over and both had changed it", async () => {
+      vi.mocked(ticketService.get).mockResolvedValue(filled({}, { description: "<p>Theirs</p>", version: 8 }));
+      const wrapper = await mountPanel(withFields());
+      const vm = wrapper.vm as unknown as { onDescription: (html: string) => void; draft: { description: string | null } };
+      vm.onDescription("<p>Mine</p>");
+      await wrapper.setProps({ board: { ...withFields(), permissions: ["BoardView"] } });
+      await flushPromises();
+      expect(vm.draft.description).toBe("<p>Theirs</p>");
+      wrapper.unmount();
+    });
+
     it("on leaving sends every change, also after one that is refused", async () => {
       vi.mocked(ticketService.update).mockRejectedValue(offline);
       vi.mocked(ticketService.get).mockResolvedValue(ticket());

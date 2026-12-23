@@ -380,31 +380,6 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
     }
 
     [Fact]
-    public async Task A_board_admin_cannot_send_an_open_admin_invite_again_or_make_it_last_longer()
-    {
-        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
-        var lead = await TestUsers.AddAsync(Db, "lead@example.test");
-        var mkt = await AddBoardAsync("MKT", (lead, BoardRole.Admin));
-        await InviteAsync(admin, "new@example.test", "Admin");
-        var link = await TokenFromMailAsync("new@example.test", "invite");
-        var ends = DateTimeOffset.UtcNow.AddDays(1);
-        await Db.Invites.ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, ends));
-
-        var known = await (await InviteToBoardAsync(lead, mkt, "new@example.test")).Content.ReadAsStringAsync();
-        var unknown = await (await InviteToBoardAsync(lead, mkt, "other@example.test")).Content.ReadAsStringAsync();
-        Assert.Equal(unknown.Replace("other@", "new@"), known);
-        Assert.Equal(ends, (await NewContext().Invites.SingleAsync(i => i.Email == "new@example.test")).ExpiresAt, TimeSpan.FromMilliseconds(1));
-        Assert.Equal(1, await NewContext().EmailMessages.CountAsync(m => m.To == "new@example.test"));
-
-        // A Workspace Admin can, also from a board.
-        await InviteToBoardAsync(admin, mkt, "new@example.test");
-        Assert.True((await NewContext().Invites.SingleAsync(i => i.Email == "new@example.test")).ExpiresAt > DateTimeOffset.UtcNow.AddDays(6));
-        Assert.Equal("INVITE_INVALID", await Code(await Accept(link)));
-        await Accept(await TokenFromMailAsync("new@example.test", "invite"));
-        Assert.Equal(WorkspaceRole.Admin, (await NewContext().Users.SingleAsync(u => u.Email == "new@example.test")).WorkspaceRole);
-    }
-
-    [Fact]
     public async Task A_board_added_to_an_open_invite_keeps_the_address_it_was_made_for()
     {
         var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);

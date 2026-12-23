@@ -344,10 +344,25 @@ watch(
  * a while. The ticket may have changed with it. Whatever is being typed or waits to be saved stays.
  */
 watch(() => props.board, async (board, before) => {
+  if (board.id !== before.id || !ticket.value) return;
+  const couldEdit = loadedWithEdit;
+  loadedWithEdit = board.permissions.includes("TicketEdit"); // may have changed with it: saveLeft goes by this
+  if (!(await settled(ticket.value))) return; // an action still running brings the ticket itself
   const current = ticket.value;
-  if (board.id !== before.id || !current || !(await settled(current))) return; // an action still running brings the ticket itself
-  await refresh(current);
-  if (ticket.value?.id === current.id && !editable.value && loadedWithEdit) fill(ticket.value); // may only read it now
+  let fresh: Ticket;
+  try {
+    fresh = await ticketService.get(current.boardId, current.id);
+  } catch (err) {
+    if (toApiError(err).status !== 404 || ticket.value?.id !== current.id) return; // the next action reports what is wrong
+    toast.error("Ticket not found."); // deleted while the connection was away
+    emit("removed", current.id);
+    emit("close", true);
+    return;
+  }
+  if (ticket.value !== current || saving.value || busy.value) return; // changed here meanwhile: that answer is newer
+  emit("changed", fresh);
+  if (couldEdit && !editable.value) fill(fresh); // only reading from now on: nothing of ours is left to keep
+  else take(fresh);
 });
 
 /**
