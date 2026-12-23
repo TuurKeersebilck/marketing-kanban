@@ -17,6 +17,7 @@ import InviteUserDialog from "@/components/settings/InviteUserDialog.vue";
 import { Select } from "@/components/ui/select";
 
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
+vi.mock("@/services/feedback", () => ({ feedbackCountQuery: { queryKey: ["feedback", "count"], queryFn: () => 0 } }));
 vi.mock("@/services/users", () => ({
   userService: { list: vi.fn(), changeRole: vi.fn(), disable: vi.fn(), enable: vi.fn() },
 }));

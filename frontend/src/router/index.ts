@@ -120,6 +120,13 @@ export const routes: RouteRecordRaw[] = [
         beforeEnter: () => useAuthStore().can("WorkspaceManageSettings") || useAuthStore().can("WorkspaceManageUsers") || { name: "settings-account" },
       },
       {
+        path: "settings/workspace/feedback",
+        name: "settings-workspace-feedback",
+        component: () => import("@/views/FeedbackView.vue"),
+        meta: { title: "Feedback" },
+        beforeEnter: workspaceSettingsOnly,
+      },
+      {
         // The ticket key is optional: /b/MKT is the board, /b/MKT/MKT-012 the board with that ticket open.
         path: "b/:prefix/:ticketKey([A-Za-z]{2,6}-\\d+)?",
         name: "board",

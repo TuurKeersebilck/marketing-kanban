@@ -6,6 +6,7 @@ using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Boards;
 using MarketingKanban.Application.Comments;
+using MarketingKanban.Application.Feedback;
 using MarketingKanban.Application.Labels;
 using MarketingKanban.Application.Search;
 using MarketingKanban.Application.Tickets;
@@ -26,6 +27,7 @@ public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tic
 public sealed record McpField(string Name, string Value);
 public sealed record McpComment(string Author, DateTimeOffset At, string Html);
 public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string Reporter, string? DescriptionHtml, IReadOnlyList<McpField> CustomFields, int Attachments, IReadOnlyList<McpComment> Comments);
+public sealed record McpFeedbackSent(string Result);
 public sealed record McpHelp(string Topic, string Title, string Summary, string? Text);
 /// <summary><paramref name="Cannot"/> says for each thing who can; <paramref name="Note"/> when the board itself is what stops things.</summary>
 public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, string? Note, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
@@ -39,7 +41,7 @@ public sealed record McpPermissions(string User, string WorkspaceRole, string? B
 [McpServerToolType]
 public sealed partial class KanbanTools(
     BoardService boards, LabelService labels, TicketService tickets, CommentService comments, SearchService search,
-    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links, AuthService auth)
+    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links, AuthService auth, FeedbackService feedback)
 {
     [McpServerTool(Name = "list_boards", Title = "List boards", ReadOnly = true, OpenWorld = false)]
     [Description("The boards the user can see.")]
@@ -206,6 +208,51 @@ public sealed partial class KanbanTools(
         var (b, t) = await TicketAsync(ticket, ct);
         var c = await comments.AddAsync(b.Id, t.Id, Html(text), ct);
         return new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body);
+    }
+
+    [McpServerTool(Name = "report_feedback", Title = "Report a problem with the app or ask for a change", Destructive = false, OpenWorld = false)]
+    [Description("""
+        Sends a problem with this app itself, or a wish for it, to the people who run it. Not for work on tickets: use the other tools for that.
+        1. Read get_help first: the app may already do it, and then telling the user how is better than a report.
+        2. A report has to be clear to someone who wasn't there. Ask the user for every answer that is missing or vague, one or two questions at a time. Never fill in, guess or embellish an answer.
+        3. Leave out names of people and customers, passwords and links that give access.
+        4. Show the user the complete text and call this only after they say it may be sent. It can't be changed or read back afterwards.
+        """)]
+    public async Task<McpFeedbackSent> ReportFeedback(
+        [Description("problem (something doesn't work as it should) or change (something new or different)")] string type,
+        [Description("What it is about, in one line of at most 150 characters")] string summary,
+        [Description("Problem: what the user did, step by step, and on which page")] string? whatTheyDid = null,
+        [Description("Problem: what they expected to happen")] string? whatTheyExpected = null,
+        [Description("Problem: what happened instead, with the exact text of an error message")] string? whatHappened = null,
+        [Description("Problem: how often it happens, such as every time, sometimes or once")] string? howOften = null,
+        [Description("Problem: how much it gets in the way, and whether there is a way around it")] string? howMuchItGetsInTheWay = null,
+        [Description("Change: what the user wants to achieve, apart from how the app should do it")] string? whatTheyWantToAchieve = null,
+        [Description("Change: how they do it now")] string? howTheyDoItNow = null,
+        [Description("Change: what would help")] string? whatWouldHelp = null,
+        [Description("Change: how important it is, and for whom")] string? howImportant = null,
+        CancellationToken ct = default)
+    {
+        var kind = Enum.GetValues<FeedbackType>().Where(t => Same(t.ToString(), type.Trim())).Select(t => (FeedbackType?)t).FirstOrDefault()
+            ?? throw new ValidationException("VALIDATION_FAILED", "type must be problem or change.");
+        await feedback.SendAsync(kind, summary, new Dictionary<FeedbackQuestion, string?>
+        {
+            [FeedbackQuestion.Did] = whatTheyDid, [FeedbackQuestion.Expected] = whatTheyExpected, [FeedbackQuestion.Happened] = whatHappened,
+            [FeedbackQuestion.Frequency] = howOften, [FeedbackQuestion.Impact] = howMuchItGetsInTheWay,
+            [FeedbackQuestion.Goal] = whatTheyWantToAchieve, [FeedbackQuestion.CurrentWay] = howTheyDoItNow,
+            [FeedbackQuestion.Idea] = whatWouldHelp, [FeedbackQuestion.Importance] = howImportant,
+        }, question => question switch
+        {
+            FeedbackQuestion.Did => (nameof(whatTheyDid), "What did you do, step by step, and on which page?"),
+            FeedbackQuestion.Expected => (nameof(whatTheyExpected), "What did you expect to happen?"),
+            FeedbackQuestion.Happened => (nameof(whatHappened), "What happened instead?"),
+            FeedbackQuestion.Frequency => (nameof(howOften), "How often does it happen?"),
+            FeedbackQuestion.Impact => (nameof(howMuchItGetsInTheWay), "How much does it get in your way?"),
+            FeedbackQuestion.Goal => (nameof(whatTheyWantToAchieve), "What do you want to achieve?"),
+            FeedbackQuestion.CurrentWay => (nameof(howTheyDoItNow), "How do you do it now?"),
+            FeedbackQuestion.Idea => (nameof(whatWouldHelp), "What would help?"),
+            _ => (nameof(howImportant), "How important is it, and for whom?"),
+        }, ct);
+        return new McpFeedbackSent("Sent to the people who run this app. They see it with the user's name and the app's version. There is no automatic reply.");
     }
 
     private async Task<BoardDto> BoardAsync(string board, CancellationToken ct)

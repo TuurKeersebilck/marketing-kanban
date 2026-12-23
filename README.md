@@ -49,6 +49,8 @@ What the server does need:
 - Assistants that run online (claude.ai) call the app from the internet, so an app reachable only on a private network works just with assistants on that network, such as Claude Code
 - The reverse proxy passes every path to the app, `/.well-known/oauth-*` included, and bot protection in front of it (Cloudflare and the like) doesn't block `/api/mcp`, `/api/oauth/*` or those paths
 
+With changes allowed, an assistant can also send a problem with the app or a wish for it. Workspace admins read those in **Settings → Workspace → Feedback**; nothing leaves the app.
+
 When a connection fails: the user sees the reason under **Settings → AI assistants**, and `docker compose logs backend | grep "MCP:"` shows every connect, refusal and tool call with the reason. Tokens and ticket text are never logged.
 
 ## Demo data

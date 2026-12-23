@@ -50,6 +50,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<McpConnection> McpConnections => Set<McpConnection>();
     public DbSet<McpCall> McpCalls => Set<McpCall>();
+    public DbSet<FeedbackReport> FeedbackReports => Set<FeedbackReport>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

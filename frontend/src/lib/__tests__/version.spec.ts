@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import backendProps from "../../../../backend/Directory.Build.props?raw";
 import packageJson from "../../../package.json";
 import { APP_COMMIT, APP_VERSION, versionLabel } from "@/lib/version";
 
@@ -8,5 +9,9 @@ describe("version", () => {
     const { version } = packageJson;
     expect(APP_VERSION).toBe(version);
     expect(versionLabel).toBe(APP_COMMIT ? `${version} · ${APP_COMMIT}` : version);
+  });
+
+  it("is the backend's too: feedback reports say which version they are about (#198)", () => {
+    expect(/<Version>(.*)<\/Version>/.exec(backendProps)?.[1]).toBe(packageJson.version);
   });
 });
