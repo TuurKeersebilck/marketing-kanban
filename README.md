@@ -23,6 +23,19 @@ The images are public on GHCR, so the server needs no registry login.
 
 Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploaded files). Both survive restarts and image updates; back them up.
 
+## Choose how people sign in
+
+The app is invite-only: nobody can register by themselves. How invited people sign in is up to you:
+
+| | Set in `.env` | People use |
+|---|---|---|
+| **Passwords** (default) | nothing | their email address and a password |
+| **Google** | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | only "Continue with Google", no passwords |
+
+It is one or the other for the whole installation, and you can switch later in both directions. **[Set up Google sign-in, step by step](docs/google-sign-in.md)**: creating the client at Google, the first admin, moving existing accounts, and what to do when it doesn't work.
+
+The first Workspace Admin comes from `ADMIN_EMAIL` when the database has no users: with `ADMIN_PASSWORD`, or with Google through a link sent to that address (so email has to work).
+
 ## AI assistants (MCP)
 
 People can connect Claude, or another assistant that supports the Model Context Protocol, to their own account. There is nothing to configure on the server:

@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import type { Component } from "vue";
 import { routes } from "@/router";
+import { useWorkspaceStore } from "@/stores/workspace";
 import AcceptInviteView from "@/views/AcceptInviteView.vue";
 import ForgotPasswordView from "@/views/ForgotPasswordView.vue";
 import ResetPasswordView from "@/views/ResetPasswordView.vue";
@@ -28,6 +29,7 @@ function apiError(status: number, code: string, message: string, errors?: Record
 async function mountAt(view: Component, path: string) {
   const pinia = createPinia();
   setActivePinia(pinia);
+  useWorkspaceStore().signInMethod = "Password";
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push(path);
   const wrapper = mount(view, { global: { plugins: [pinia, router] } });

@@ -5,6 +5,7 @@ import { AxiosError, AxiosHeaders } from "axios";
 import AccountView from "@/views/AccountView.vue";
 import { authService } from "@/services/auth";
 import { useAuthStore } from "@/stores/auth";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 vi.mock("@/services/auth", async (orig) => ({
   ...(await orig<typeof import("@/services/auth")>()),
@@ -35,6 +36,7 @@ describe("AccountView", () => {
     vi.resetAllMocks();
     setActivePinia(createPinia());
     useAuthStore().user = { ...me } as never;
+    useWorkspaceStore().signInMethod = "Password";
   });
 
   const mountView = () => mount(AccountView, { global: { stubs: { SettingsNav: true } } });

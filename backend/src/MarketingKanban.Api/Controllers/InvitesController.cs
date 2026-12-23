@@ -43,9 +43,10 @@ public sealed class InvitesController(InviteService invites, AuthService auth) :
     public Task<InviteDetails> Lookup(InviteTokenRequest request, CancellationToken ct) =>
         invites.LookupAsync(request.Token!, ct);
 
-    /// <summary>Creates the account and signs it in.</summary>
+    /// <summary>Creates the account and signs it in. With Google sign-in, POST api/auth/google does this instead (#200).</summary>
     [HttpPost("api/invites/accept")]
     [AllowAnonymous]
+    [ForSignInMethod(SignInMethod.Password)]
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
     public async Task<ActionResult<MeDto>> Accept(AcceptInviteRequest request, CancellationToken ct)
     {

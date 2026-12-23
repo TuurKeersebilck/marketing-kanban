@@ -60,12 +60,7 @@ public sealed class AccountService(
         user.PasswordHash = hasher.HashPassword(user, newPassword);
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == user.Id && s.Id != keepSessionId).ExecuteDeleteAsync(ct);
-        // Connected AI assistants too (#156). The ones that still worked first, for the count: not an unfinished
-        // approval, not one that expired.
-        var now = time.GetUtcNow();
-        var connections = db.McpConnections.Where(c => c.UserId == user.Id);
-        var assistants = await connections.Where(c => c.RefreshTokenHash != null && c.RefreshExpiresAt > now).ExecuteDeleteAsync(ct);
-        await connections.ExecuteDeleteAsync(ct);
+        var assistants = await db.DisconnectAssistantsAsync(user.Id, time.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         throttle.Reset(key);

@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import { workspaceService, type WorkspaceInfo } from "@/services/workspace";
+import { workspaceService, type SignInMethod, type WorkspaceInfo } from "@/services/workspace";
 import { boardService, type BoardSummary } from "@/services/boards";
 
 export type { BoardSummary } from "@/services/boards";
@@ -9,6 +9,9 @@ export type { BoardSummary } from "@/services/boards";
 export const useWorkspaceStore = defineStore("workspace", () => {
   const name = ref("Marketing Kanban");
   const logoUrl = ref<string | null>(null);
+  /** How people sign in here (#200). Null until the server has answered: the sign-in pages wait for it, not guess. */
+  const signInMethod = ref<SignInMethod | null>(null);
+  const infoFailed = ref(false);
   /** Every board the user can see, archived ones included. */
   const allBoards = ref<BoardSummary[]>([]);
   const boardsLoading = ref(false);
@@ -17,12 +20,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const boards = computed(() => allBoards.value.filter((b) => !b.isArchived));
   const archivedBoards = computed(() => allBoards.value.filter((b) => b.isArchived));
 
-  /** Never throws: on failure the default name stays, which is fine for branding. */
+  /** Never throws: on failure the default name stays; the sign-in pages offer to try again. */
   async function loadInfo() {
+    infoFailed.value = false;
     try {
-      setInfo(await workspaceService.info());
+      const info = await workspaceService.info();
+      setInfo(info);
+      signInMethod.value = info.signInMethod;
     } catch {
-      // Keep the defaults.
+      infoFailed.value = true;
     }
   }
 
@@ -65,7 +71,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const boardByPrefix = (prefix: string) => allBoards.value.find((b) => b.prefix === prefix.toUpperCase());
 
   return {
-    name, logoUrl, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
+    name, logoUrl, signInMethod, infoFailed, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
     loadInfo, setInfo, loadBoards, resetBoards, upsertBoard, boardByPrefix,
   };
 });

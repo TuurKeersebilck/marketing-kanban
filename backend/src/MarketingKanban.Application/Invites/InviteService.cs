@@ -30,6 +30,7 @@ public sealed class InviteService(
     AppLinks links,
     IPasswordHasher<User> hasher,
     Branding branding,
+    SignInSettings signIn,
     TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
@@ -84,7 +85,9 @@ public sealed class InviteService(
         var content = EmailTemplate.Render(brand, $"{inviter} invited you to {brand.Name}",
         [
             $"{inviter} invited you to join {where}.",
-            "Choose your name and a password to get started. This invitation is valid for 7 days.",
+            signIn.IsGoogle
+                ? $"Continue with the Google account of {email} to get started. This invitation is valid for 7 days."
+                : "Choose your name and a password to get started. This invitation is valid for 7 days.",
         ],
         new EmailAction("Accept invitation", links.Invite(token)),
         "If you weren't expecting this, you can ignore this email.");
@@ -133,10 +136,41 @@ public sealed class InviteService(
         var invite = await FindOpenAsync(token, ct);
         PasswordRules.Validate(password);
         displayName = displayName.Trim();
-        if (displayName.Length is 0 or > 100)
+        if (displayName.Length is 0 or > AccountService.MaxDisplayNameLength)
             throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
                 new Dictionary<string, string[]> { ["displayName"] = ["Use 1 to 100 characters."] });
 
+        return await CreateAccountAsync(invite, displayName, password, null, ct);
+    }
+
+    /// <summary>
+    /// The same with a Google account instead of a name and password (#200). It must be the invited address, so a
+    /// forwarded invitation doesn't let someone else in.
+    /// </summary>
+    public async Task<Guid> AcceptWithGoogleAsync(string token, GoogleIdentity google, CancellationToken ct)
+    {
+        var invite = await FindOpenAsync(token, ct);
+        GoogleSignInService.EnsureAddress(google, invite.NormalizedEmail);
+        if (await GoogleInUseAsync(google, ct))
+            throw GoogleSignInService.AccountInUse();
+        return await CreateAccountAsync(invite, NameFrom(google, invite.Email), null, google, ct);
+    }
+
+    /// <summary>Google's name, or the part before the @ without one. People change it in their profile.</summary>
+    private static string NameFrom(GoogleIdentity google, string email)
+    {
+        var name = string.IsNullOrWhiteSpace(google.Name) ? email.Split('@')[0] : google.Name.Trim();
+        if (name.Length <= AccountService.MaxDisplayNameLength)
+            return name;
+        var end = AccountService.MaxDisplayNameLength;
+        return name[..(char.IsHighSurrogate(name[end - 1]) ? end - 1 : end)].TrimEnd(); // never half an emoji
+    }
+
+    private Task<bool> GoogleInUseAsync(GoogleIdentity google, CancellationToken ct) =>
+        db.UserLogins.AsNoTracking().AnyAsync(l => l.LoginProvider == GoogleSignInService.Provider && l.ProviderKey == google.Subject, ct);
+
+    private async Task<Guid> CreateAccountAsync(Invite invite, string displayName, string? password, GoogleIdentity? google, CancellationToken ct)
+    {
         var userExists = new ConflictException("USER_EXISTS", "This email already has an account. Sign in instead.");
         if (await db.Users.AnyAsync(u => u.NormalizedEmail == invite.NormalizedEmail, ct))
             throw userExists;
@@ -168,8 +202,11 @@ public sealed class InviteService(
             DisplayName = displayName,
             CreatedAt = now,
         };
-        user.PasswordHash = hasher.HashPassword(user, password);
+        if (password is not null)
+            user.PasswordHash = hasher.HashPassword(user, password);
         db.Users.Add(user);
+        if (google is not null)
+            db.UserLogins.Add(GoogleSignInService.LoginOf(user.Id, google));
 
         var boards = await db.Invites.AsNoTracking().Where(i => ids.Contains(i.Id) && i.BoardId != null)
             .Select(i => new { BoardId = i.BoardId!.Value, i.BoardRole }).ToListAsync(ct);
@@ -185,6 +222,8 @@ public sealed class InviteService(
             // Two invites for one email accepted at the same moment: the unique email index let one win.
             if (await EmailTakenAsync(invite.NormalizedEmail))
                 throw userExists;
+            if (google is not null && await GoogleInUseAsync(google, CancellationToken.None))
+                throw GoogleSignInService.AccountInUse();
             throw;
         }
         await tx.CommitAsync(ct);

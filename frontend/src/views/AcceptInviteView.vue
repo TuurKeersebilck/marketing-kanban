@@ -10,7 +10,12 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
 import { inviteService } from "@/services/invites";
 import { browser } from "@/router/guards";
+import SignInMethodGate from "@/components/auth/SignInMethodGate.vue";
+import GoogleButton from "@/components/auth/GoogleButton.vue";
+import { useGoogleError } from "@/composables/useGoogleError";
 
+// Before the token: reading that takes the query off the address too.
+const googleError = useGoogleError();
 const token = useLinkToken();
 
 const { execute: lookup, loading: looking, error: lookupError } = useApiCall((t: string) => inviteService.lookup(t));
@@ -69,65 +74,78 @@ const formError = computed(() =>
       <Button variant="outline" size="lg" as-child><RouterLink to="/login">Go to sign in</RouterLink></Button>
     </div>
 
-    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
-        <template v-if="details.boards.length">You'll get access to {{ details.boards.join(", ") }}.</template>
-        <template v-else>Choose your name and a password to get started.</template>
-      </p>
+    <SignInMethodGate v-else>
+      <template #google>
+          <div class="flex flex-col gap-5">
+            <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
+              <template v-if="details.boards.length">You'll get access to {{ details.boards.join(", ") }}.</template>
+              Use the Google account with the address {{ details.email }}.
+            </p>
+            <GoogleButton :start="{ flow: 'Invite', token }" :refused="googleError" :expected-email="details.email" />
+          </div>
+      </template>
+      <template #password>
+        <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+          <p class="-mt-4 text-sm text-muted-foreground" data-testid="invite-boards">
+            <template v-if="details.boards.length">You'll get access to {{ details.boards.join(", ") }}.</template>
+            <template v-else>Choose your name and a password to get started.</template>
+          </p>
 
-      <p
-        v-if="formError"
-        role="alert"
-        class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-      >
-        {{ formError }}
-      </p>
+          <p
+            v-if="formError"
+            role="alert"
+            class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {{ formError }}
+          </p>
 
-      <div class="flex flex-col gap-1.5">
-        <label for="name" class="text-sm font-medium">Your name</label>
-        <Input
-          id="name"
-          v-model="name"
-          autocomplete="name"
-          autofocus
-          :aria-invalid="!!(nameError || fieldError('displayName'))"
-        />
-        <p v-if="nameError || fieldError('displayName')" class="text-xs text-destructive">
-          {{ nameError ?? fieldError("displayName") }}
-        </p>
-      </div>
+          <div class="flex flex-col gap-1.5">
+            <label for="name" class="text-sm font-medium">Your name</label>
+            <Input
+              id="name"
+              v-model="name"
+              autocomplete="name"
+              autofocus
+              :aria-invalid="!!(nameError || fieldError('displayName'))"
+            />
+            <p v-if="nameError || fieldError('displayName')" class="text-xs text-destructive">
+              {{ nameError ?? fieldError("displayName") }}
+            </p>
+          </div>
 
-      <div class="flex flex-col gap-1.5">
-        <label for="password" class="text-sm font-medium">Password</label>
-        <PasswordInput
-          id="password"
-          v-model="password"
-          autocomplete="new-password"
-          :aria-invalid="!!(passwordError || fieldError('password'))"
-        />
-        <p v-if="passwordError || fieldError('password')" class="text-xs text-destructive">
-          {{ passwordError ?? fieldError("password") }}
-        </p>
-        <p v-else class="text-xs text-muted-foreground">At least 10 characters. A short sentence works well.</p>
-      </div>
+          <div class="flex flex-col gap-1.5">
+            <label for="password" class="text-sm font-medium">Password</label>
+            <PasswordInput
+              id="password"
+              v-model="password"
+              autocomplete="new-password"
+              :aria-invalid="!!(passwordError || fieldError('password'))"
+            />
+            <p v-if="passwordError || fieldError('password')" class="text-xs text-destructive">
+              {{ passwordError ?? fieldError("password") }}
+            </p>
+            <p v-else class="text-xs text-muted-foreground">At least 10 characters. A short sentence works well.</p>
+          </div>
 
-      <div class="flex flex-col gap-1.5">
-        <label for="confirm" class="text-sm font-medium">Repeat password</label>
-        <PasswordInput
-          id="confirm"
-          v-model="confirm"
-          autocomplete="new-password"
-          :aria-invalid="!!confirmError"
-        />
-        <p v-if="confirmError" class="text-xs text-destructive">
-          {{ confirmError }}
-        </p>
-      </div>
+          <div class="flex flex-col gap-1.5">
+            <label for="confirm" class="text-sm font-medium">Repeat password</label>
+            <PasswordInput
+              id="confirm"
+              v-model="confirm"
+              autocomplete="new-password"
+              :aria-invalid="!!confirmError"
+            />
+            <p v-if="confirmError" class="text-xs text-destructive">
+              {{ confirmError }}
+            </p>
+          </div>
 
-      <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="accepting" data-testid="accept-submit">
-        <Loader2 v-if="accepting" class="size-4 animate-spin" />
-        Create account
-      </Button>
-    </form>
+          <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="accepting" data-testid="accept-submit">
+            <Loader2 v-if="accepting" class="size-4 animate-spin" />
+            Create account
+          </Button>
+        </form>
+      </template>
+    </SignInMethodGate>
   </AuthCard>
 </template>

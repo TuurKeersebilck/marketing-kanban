@@ -15,9 +15,11 @@ import {
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { inviteService } from "@/services/invites";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 const open = defineModel<boolean>("open", { required: true });
 
+const workspace = useWorkspaceStore();
 const toast = useAppToast();
 const email = ref("");
 const touched = ref(false);
@@ -62,7 +64,7 @@ async function submit() {
       <DialogHeader>
         <DialogTitle>Invite someone</DialogTitle>
         <DialogDescription>
-          They get an email to choose a name and password, and join as a Member without boards until someone adds them
+          They get an email to {{ workspace.signInMethod === "Google" ? "sign in with the Google account of this address" : "choose a name and password" }}, and join as a Member without boards until someone adds them
           to one.
         </DialogDescription>
       </DialogHeader>

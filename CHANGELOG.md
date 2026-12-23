@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Added
+- **Sign in with Google**, as a choice per installation: with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, people accept their invitation and sign in with Google only, and passwords are gone from the app. Without them nothing changes. Still invite-only: a Google account without an invitation is refused. Existing accounts connect once, through a link by email. Step by step in `docs/google-sign-in.md` (#200)
+
 ## 0.11.0 (2026-12-22)
 
 ### Added

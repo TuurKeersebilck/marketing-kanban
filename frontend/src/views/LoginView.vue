@@ -9,10 +9,21 @@ import AuthCard from "@/components/auth/AuthCard.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useApiCall } from "@/composables/useApiCall";
 import { safeRedirect } from "@/router/guards";
+import SignInMethodGate from "@/components/auth/SignInMethodGate.vue";
+import GoogleButton from "@/components/auth/GoogleButton.vue";
+import { useGoogleError } from "@/composables/useGoogleError";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+
+const workspace = useWorkspaceStore();
+const googleError = useGoogleError();
+const returnTo = safeRedirect(route.query.redirect);
+const subtitle = computed(() =>
+  workspace.signInMethod === "Password" ? "Welcome back. Use the email your invite was sent to." : "Welcome back.",
+);
 
 const email = ref("");
 const password = ref("");
@@ -38,58 +49,71 @@ const formError = computed(() =>
 </script>
 
 <template>
-  <AuthCard title="Sign in" subtitle="Welcome back. Use the email your invite was sent to.">
-    <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <p
-        v-if="formError"
-        role="alert"
-        data-testid="login-error"
-        class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-      >
-        {{ formError }}
-      </p>
-
-      <div class="flex flex-col gap-1.5">
-        <label for="email" class="text-sm font-medium">Email</label>
-        <Input
-          id="email"
-          v-model="email"
-          type="email"
-          autocomplete="username"
-          autofocus
-          :aria-invalid="!!(emailError || fieldError('email'))"
-        />
-        <p v-if="emailError || fieldError('email')" class="text-xs text-destructive">
-          {{ emailError ?? fieldError("email") }}
-        </p>
-      </div>
-
-      <div class="flex flex-col gap-1.5">
-        <div class="flex items-center justify-between">
-          <label for="password" class="text-sm font-medium">Password</label>
-          <RouterLink
-            to="/forgot-password"
-            class="text-xs text-muted-foreground hover:text-foreground hover:underline"
+  <AuthCard title="Sign in" :subtitle="subtitle">
+    <SignInMethodGate>
+      <template #google>
+          <div class="flex flex-col gap-5">
+            <GoogleButton :start="{ flow: 'Login', returnTo }" :refused="googleError" />
+            <p class="text-center text-sm text-muted-foreground">
+              Had an account before Google, or a new Google account?
+              <RouterLink to="/connect-link" class="text-foreground underline underline-offset-4" data-testid="connect-link">Connect your account</RouterLink>
+            </p>
+          </div>
+      </template>
+      <template #password>
+        <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+          <p
+            v-if="formError"
+            role="alert"
+            data-testid="login-error"
+            class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
-            Forgot password?
-          </RouterLink>
-        </div>
-        <PasswordInput
-          id="password"
-          v-model="password"
-          autocomplete="current-password"
-          :aria-invalid="!!(passwordError || fieldError('password'))"
-        />
-        <p v-if="passwordError || fieldError('password')" class="text-xs text-destructive">
-          {{ passwordError ?? fieldError("password") }}
-        </p>
-      </div>
+            {{ formError }}
+          </p>
 
-      <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="loading" data-testid="login-submit">
-        <Loader2 v-if="loading" class="size-4 animate-spin" />
-        Sign in
-      </Button>
-    </form>
+          <div class="flex flex-col gap-1.5">
+            <label for="email" class="text-sm font-medium">Email</label>
+            <Input
+              id="email"
+              v-model="email"
+              type="email"
+              autocomplete="username"
+              autofocus
+              :aria-invalid="!!(emailError || fieldError('email'))"
+            />
+            <p v-if="emailError || fieldError('email')" class="text-xs text-destructive">
+              {{ emailError ?? fieldError("email") }}
+            </p>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <label for="password" class="text-sm font-medium">Password</label>
+              <RouterLink
+                to="/forgot-password"
+                class="text-xs text-muted-foreground hover:text-foreground hover:underline"
+              >
+                Forgot password?
+              </RouterLink>
+            </div>
+            <PasswordInput
+              id="password"
+              v-model="password"
+              autocomplete="current-password"
+              :aria-invalid="!!(passwordError || fieldError('password'))"
+            />
+            <p v-if="passwordError || fieldError('password')" class="text-xs text-destructive">
+              {{ passwordError ?? fieldError("password") }}
+            </p>
+          </div>
+
+          <Button type="submit" variant="highlight" size="lg" class="mt-2 w-full" :disabled="loading" data-testid="login-submit">
+            <Loader2 v-if="loading" class="size-4 animate-spin" />
+            Sign in
+          </Button>
+        </form>
+      </template>
+    </SignInMethodGate>
 
     <p class="mt-8 border-t pt-5 text-sm text-muted-foreground">
       No account? Ask your workspace admin for an invite.

@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.AddScoped<TestEmailService>();
         services.AddScoped<InviteService>();
         services.AddScoped<PasswordResetService>();
+        services.AddScoped<GoogleSignInService>();
         services.AddScoped<UserManagementService>();
         services.AddScoped<Branding>();
         services.AddScoped<WorkspaceService>();

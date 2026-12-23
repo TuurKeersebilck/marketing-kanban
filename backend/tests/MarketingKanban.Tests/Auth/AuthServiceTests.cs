@@ -2,6 +2,7 @@ using MarketingKanban.Application.Auth;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Exceptions;
 using MarketingKanban.Tests.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
 namespace MarketingKanban.Tests.Auth;
@@ -40,8 +41,11 @@ public class LoginThrottleTests
 [Collection(DatabaseCollection.Name)]
 public class AdminBootstrapperTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 {
-    private AdminBootstrapper Bootstrapper() => new(NewContext(), new Microsoft.AspNetCore.Identity.PasswordHasher<Domain.Entities.User>(),
-        TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AdminBootstrapper>.Instance);
+    private ApiFactory? _api;
+
+    /// <summary>As the app builds it, in a scope of its own like at startup.</summary>
+    private AdminBootstrapper Bootstrapper() =>
+        (_api ??= CreateApi()).Services.CreateScope().ServiceProvider.GetRequiredService<AdminBootstrapper>();
 
     [Fact]
     public async Task Creates_the_first_admin_when_there_are_no_users()
