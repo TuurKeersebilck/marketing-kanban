@@ -288,6 +288,33 @@ public class MentionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Someone_mailed_already_is_not_mailed_again_when_the_mention_is_put_back()
+    {
+        await SetUpAsync();
+        var id = (await Json(await Comment($"<p>{Mention(_carol)} first</p>"))).GetProperty("id").GetGuid();
+        await Digest();
+        await Edit(id, "<p>second</p>");
+        Assert.Empty(Bell(_carol));
+        await Edit(id, $"<p>{Mention(_carol)} third</p>");
+        await Digest();
+        Assert.Single(MailsTo(_carol));
+    }
+
+    [Fact]
+    public async Task Correcting_a_typo_keeps_the_notice_of_someone_who_is_off_the_board_for_now()
+    {
+        await SetUpAsync();
+        var id = (await Json(await Comment($"<p>{Mention(_carol)} frist</p>"))).GetProperty("id").GetGuid();
+        await As(_admin).PostAsync($"/api/users/{_carol.Id}/disable", null);
+
+        await Edit(id, $"<p>{Mention(_carol)} first</p>"); // the mention becomes plain text now
+        await Edit(id, $"<p>@{_carol.DisplayName} first!</p>");
+
+        Assert.StartsWith("mentioned you", Assert.Single(Bell(_carol)).Text);
+        Assert.Single(Pending(NotificationEvent.Mentioned));
+    }
+
+    [Fact]
     public async Task A_watcher_taken_out_of_a_comment_still_hears_once_that_someone_commented()
     {
         await SetUpAsync();

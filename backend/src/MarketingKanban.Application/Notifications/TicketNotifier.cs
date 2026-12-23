@@ -92,6 +92,21 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
     }
 
     /// <summary>
+    /// Of these people mentioned in a comment, who wasn't told by email: it still has to go out, or they switched it off
+    /// and only have it under the bell. The others aren't told a second time.
+    /// </summary>
+    public async Task<IReadOnlyCollection<Guid>> NotToldYetAsync(Guid commentId, IReadOnlyCollection<Guid> userIds, CancellationToken ct)
+    {
+        if (userIds.Count == 0)
+            return [];
+        var byMail = await preferences.WhoWantsAsync(userIds, NotificationEvent.Mentioned, ct);
+        var waiting = await db.PendingNotifications
+            .Where(n => n.CommentId == commentId && n.Event == NotificationEvent.Mentioned && userIds.Contains(n.RecipientId))
+            .Select(n => n.RecipientId).ToListAsync(ct);
+        return userIds.Where(id => waiting.Contains(id) || !byMail.Contains(id)).ToList();
+    }
+
+    /// <summary>
     /// Mentions taken out of a comment: their "mentioned you" leaves the bell and the mail that still has to go out.
     /// It would quote a text that doesn't mention them. For a watcher it becomes "commented", which the mention replaced,
     /// unless they got that as well. Call it before <see cref="UpdateCommentAsync"/>, which writes the texts.

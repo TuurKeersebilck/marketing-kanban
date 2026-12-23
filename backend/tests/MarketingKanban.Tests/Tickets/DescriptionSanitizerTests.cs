@@ -18,8 +18,6 @@ public class DescriptionSanitizerTests
     [InlineData("see <a href=\"https://example.com\">this</a>")]
     [InlineData("<ul data-type=\"taskList\"><li>a</li></ul>")]
     [InlineData("<input checked type=\"checkbox\">")]
-    [InlineData("<h4>Steps</h4>")] // not kept as a heading, but not shown as code either
-    [InlineData("<table><tr><td>A</td></tr></table>")]
     public void Text_with_a_tag_the_app_knows_is_html(string text) => Assert.True(new DescriptionSanitizer().IsHtml(text));
 
     [Theory]
@@ -31,6 +29,9 @@ public class DescriptionSanitizerTests
     [InlineData("3 < 5 > 2")]
     [InlineData("List<string> or <p")]
     [InlineData("SELECT * FROM <table>")]
+    [InlineData("add the missing </td>")]
+    [InlineData("10<sup>6</sup> views")] // as HTML it would become 106
+    [InlineData("<table><tr><td>Name</td><td>Jan</td></tr></table>")]
     [InlineData("<script>alert(1)</script>")] // shown as text, never run
     [InlineData("")]
     public void Any_other_text_is_not(string text) => Assert.False(new DescriptionSanitizer().IsHtml(text));

@@ -101,6 +101,10 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
         if (disabled)
             await events.SessionsEndedAsync(userId, CancellationToken.None);
+        var seesAll = SeesEveryBoard(user.WorkspaceRole);
+        var theirs = await db.Boards.Where(b => seesAll || b.Members.Any(m => m.UserId == userId)).Select(b => b.Id).ToListAsync(CancellationToken.None);
+        foreach (var boardId in theirs)
+            await events.BoardChangedAsync(boardId, CancellationToken.None); // who can be assigned there
         return await GetAsync(userId, ct);
     }
 

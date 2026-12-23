@@ -132,7 +132,7 @@ public sealed partial class KanbanTools(
         [Description("Prefix (MKT) or name")] string board,
         [Description("At most 200 characters")] string title,
         [Description("Column name; without it the first column for work not started yet (To Do), or else the backlog")] string? column = null,
-        [Description("Plain text or simple HTML")] string? description = null,
+        [Description("Plain text, or HTML with " + Tags)] string? description = null,
         [Description("yyyy-MM-dd")] string? dueDate = null,
         [Description("Low, Medium, High or Urgent")] string? priority = null,
         CancellationToken ct = default)
@@ -162,7 +162,7 @@ public sealed partial class KanbanTools(
     public async Task<McpTicket> UpdateTicket(
         [Description("Key, such as MKT-012")] string ticket,
         string? title = null,
-        [Description("The whole new description, plain text or HTML; empty to clear it")] string? description = null,
+        [Description("The whole new description; empty to clear it. Plain text, or HTML with " + Tags)] string? description = null,
         [Description("yyyy-MM-dd; empty to clear it")] string? dueDate = null,
         [Description("Low, Medium, High or Urgent; empty to clear it")] string? priority = null,
         CancellationToken ct = default)
@@ -204,7 +204,7 @@ public sealed partial class KanbanTools(
 
     [McpServerTool(Name = "add_comment", Title = "Comment on a ticket", Destructive = false, OpenWorld = false)]
     [Description("Adds a comment in the user's name. People watching the ticket are notified.")]
-    public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text or simple HTML")] string text, CancellationToken ct)
+    public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text, or HTML with " + Tags)] string text, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
         var c = await comments.AddAsync(b.Id, t.Id, Html(text), ct);
@@ -338,6 +338,9 @@ public sealed partial class KanbanTools(
         string.IsNullOrWhiteSpace(text) ? null
         : Enum.GetValues<TicketPriority>().Where(p => Same(p.ToString(), text.Trim())).Select(p => (TicketPriority?)p).FirstOrDefault()
           ?? throw new ValidationException("VALIDATION_FAILED", "priority must be Low, Medium, High or Urgent.");
+
+    /// <summary>What a description or comment can hold, for the assistant: anything else would be dropped or show as it was typed.</summary>
+    private const string Tags = "p, br, h1 to h3, strong, em, u, s, code, pre, blockquote, ul, ol, li and a. No tables or other tags";
 
     /// <summary>Plain text becomes paragraphs, as it was written; HTML goes on as it is, to the sanitizer in the service.</summary>
     private string Html(string text) => sanitizer.IsHtml(text)

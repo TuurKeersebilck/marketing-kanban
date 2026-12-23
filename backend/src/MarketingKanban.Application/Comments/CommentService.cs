@@ -76,7 +76,8 @@ public sealed class CommentService(
     public async Task<CommentDto> EditAsync(Guid boardId, Guid commentId, string body, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
-        body = await WithMentionsAsync(ValidBody(body), boardId, ct);
+        var written = ValidBody(body);
+        body = await WithMentionsAsync(written, boardId, ct);
         var comment = await db.Comments.Include(c => c.Ticket)
             .SingleOrDefaultAsync(c => c.Id == commentId && c.Ticket.BoardId == boardId, ct) ?? throw NotFound();
         if (comment.AuthorId != currentUser.UserId)
@@ -86,11 +87,13 @@ public sealed class CommentService(
 
         if (comment.Body != body)
         {
+            // Taken out by the author. Compared with what they wrote: a mention of someone disabled or off the board turns
+            // into plain text in the body, but wasn't taken out.
+            var takenOut = sanitizer.MentionIds(comment.Body).Except(sanitizer.MentionIds(written)).Intersect(comment.NotifiedMentions).ToList();
+            var untold = await notifier.NotToldYetAsync(commentId, takenOut, ct);
+            comment.NotifiedMentions = comment.NotifiedMentions.Except(untold).ToList(); // put back later, they still hear of it
             comment.Body = body;
             comment.EditedAt = time.GetUtcNow();
-            // Taken out: nothing to notify them of anymore. Put back later, it counts as a new mention.
-            var takenOut = comment.NotifiedMentions.Except(sanitizer.MentionIds(body)).ToList();
-            comment.NotifiedMentions = comment.NotifiedMentions.Except(takenOut).ToList();
             await NotifyMentionsAsync(comment, ct); // only people this comment hasn't notified yet
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             try

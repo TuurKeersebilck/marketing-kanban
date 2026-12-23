@@ -21,7 +21,8 @@ public class Comment
 
     /// <summary>
     /// Everyone this comment has notified of a mention (#94), so an edit notifies only people newly
-    /// mentioned and nobody twice, also after a mention is taken out and put back.
+    /// mentioned and mails nobody twice, also after a mention is taken out and put back. Taken out before
+    /// the email went (#216), they weren't told: they leave this list.
     /// </summary>
     public List<Guid> NotifiedMentions { get; set; } = [];
 

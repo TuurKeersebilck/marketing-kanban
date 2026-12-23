@@ -23,12 +23,11 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
 
     /// <summary>
     /// One of <see cref="Tags"/>, opening or closing, with nothing or attributes behind its name: "a&lt;b &amp;&amp; c&gt;d" isn't one.
-    /// Of other usual HTML (a table, a smaller heading) only the closing tag counts, because "from &lt;table&gt;" can be
-    /// plain text: the sanitizer then drops those tags and keeps their text.
+    /// Other HTML (a table, a superscript) doesn't count: the sanitizer would drop those tags and run their text together
+    /// ("10&lt;sup&gt;6&lt;/sup&gt;" as 106), so text with only such tags stays as it was written.
     /// NonBacktracking: linear, however long and odd the text is.
     /// </summary>
-    private static readonly Regex KnownTag = new($@"</?(?:{string.Join('|', Tags)})(?:\s+(?:[\w:-]+\s*=|checked)[^<>]*)?\s*/?>"
-        + @"|</(?:h[4-6]|del|strike|ins|sub|sup|mark|small|font|center|section|article|table|tr|th|td|dl|dt|dd)\s*>",
+    private static readonly Regex KnownTag = new($@"</?(?:{string.Join('|', Tags)})(?:\s+(?:[\w:-]+\s*=|checked)[^<>]*)?\s*/?>",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>Which tags may carry each allowed attribute (an attribute not listed here isn't allowed at all).</summary>

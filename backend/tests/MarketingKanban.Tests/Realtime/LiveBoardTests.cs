@@ -266,6 +266,12 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
             Assert.True(await ann.QuietAsync());
         }
 
+        foreach (var change in new[] { "disable", "enable" })
+        {
+            Assert.True((await As(_admin).PostAsync($"/api/users/{lead.Id}/{change}", null)).IsSuccessStatusCode);
+            Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
+        }
+
         // On the board already: nothing changes there.
         await As(_admin).PutAsJsonAsync($"/api/users/{_ann.Id}/role", new { role = "Admin" });
         Assert.True(await ann.QuietAsync());
