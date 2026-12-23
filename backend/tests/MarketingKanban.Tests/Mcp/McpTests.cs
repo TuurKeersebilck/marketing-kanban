@@ -649,6 +649,20 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task Text_with_signs_that_look_like_tags_arrives_as_it_was_written()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        await OkAsync(client, "create_ticket", new { board = "social", title = "Form", description = "Press <Enter> to send\nMail Jan <jan@example.com>\n\nif (a<b && c>d)" });
+        await OkAsync(client, "add_comment", new { ticket = "SOC-001", text = "See <https://example.com>" });
+
+        var ticket = await OkAsync(client, "get_ticket", new { ticket = "SOC-001" });
+        Assert.Equal("<p>Press &lt;Enter&gt; to send<br>Mail Jan &lt;jan@example.com&gt;</p><p>if (a&lt;b &amp;&amp; c&gt;d)</p>", ticket.GetProperty("descriptionHtml").GetString());
+        Assert.Contains("See &lt;https://example.com&gt;", Assert.Single(ticket.GetProperty("comments").EnumerateArray()).GetProperty("html").GetString());
+    }
+
+    [Fact]
     public async Task Working_with_a_ticket_leaves_the_same_traces_as_in_the_app()
     {
         await SetUpAsync();

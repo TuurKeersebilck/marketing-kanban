@@ -12,6 +12,36 @@ public class DescriptionSanitizerTests
     private static string? Clean(string html) => new DescriptionSanitizer().Sanitize(html, Board);
 
     [Theory]
+    [InlineData("<p>a</p>")]
+    [InlineData("one<br>two")]
+    [InlineData("one<BR />two")]
+    [InlineData("see <a href=\"https://example.com\">this</a>")]
+    [InlineData("<ul data-type=\"taskList\"><li>a</li></ul>")]
+    [InlineData("<input checked type=\"checkbox\">")]
+    public void Text_with_a_tag_the_app_knows_is_html(string text) => Assert.True(new DescriptionSanitizer().IsHtml(text));
+
+    [Theory]
+    [InlineData("Press <Enter> to send")]
+    [InlineData("Jan <jan@example.com>")]
+    [InlineData("Ann <a.peeters@example.com> and Ilse <i@example.com>")]
+    [InlineData("<https://example.com>")]
+    [InlineData("a<b && c>d")]
+    [InlineData("3 < 5 > 2")]
+    [InlineData("List<string> or <p")]
+    [InlineData("<script>alert(1)</script>")] // shown as text, never run
+    [InlineData("")]
+    public void Any_other_text_is_not(string text) => Assert.False(new DescriptionSanitizer().IsHtml(text));
+
+    [Fact]
+    public void Deciding_that_stays_fast_for_long_odd_text()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var piece in new[] { "<p a=", "<p ", "<", "</b x=<" })
+            Assert.False(new DescriptionSanitizer().IsHtml(string.Concat(Enumerable.Repeat(piece, 100_000))));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString()); // without NonBacktracking: minutes
+    }
+
+    [Theory]
     [InlineData("<p>a</p><script>alert(1)</script>")]
     [InlineData("<p onclick=\"alert(1)\">a</p>")]
     [InlineData("<p>a<img src=x onerror=\"alert(1)\"></p>")]

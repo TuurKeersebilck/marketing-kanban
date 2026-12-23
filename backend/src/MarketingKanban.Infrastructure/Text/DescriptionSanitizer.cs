@@ -21,6 +21,13 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         "label", "input", "span", "div",
     ];
 
+    /// <summary>
+    /// One of <see cref="Tags"/>, opening or closing, with nothing or attributes behind its name: "a&lt;b &amp;&amp; c&gt;d" isn't one.
+    /// NonBacktracking: linear, however long and odd the text is.
+    /// </summary>
+    private static readonly Regex KnownTag = new($@"</?(?:{string.Join('|', Tags)})(?:\s+(?:[\w:-]+\s*=|checked)[^<>]*)?\s*/?>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     /// <summary>Which tags may carry each allowed attribute (an attribute not listed here isn't allowed at all).</summary>
     private static readonly Dictionary<string, HashSet<string>> AttributeTags = new()
     {
@@ -58,6 +65,8 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
     ];
 
     private static readonly string[] CommentAttributes = ["href", "start", "data-type", "data-id"];
+
+    public bool IsHtml(string text) => KnownTag.IsMatch(text);
 
     public string? Sanitize(string? html, Guid boardId) => Clean(html, Tags, Attributes, boardId);
 

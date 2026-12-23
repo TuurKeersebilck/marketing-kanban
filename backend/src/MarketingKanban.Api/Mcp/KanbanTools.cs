@@ -41,7 +41,8 @@ public sealed record McpPermissions(string User, string WorkspaceRole, string? B
 [McpServerToolType]
 public sealed partial class KanbanTools(
     BoardService boards, LabelService labels, TicketService tickets, CommentService comments, SearchService search,
-    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links, AuthService auth, FeedbackService feedback)
+    WorkspaceClock clock, ICurrentUser currentUser, AppLinks links, AuthService auth, FeedbackService feedback,
+    IDescriptionSanitizer sanitizer)
 {
     [McpServerTool(Name = "list_boards", Title = "List boards", ReadOnly = true, OpenWorld = false)]
     [Description("The boards the user can see.")]
@@ -338,15 +339,12 @@ public sealed partial class KanbanTools(
         : Enum.GetValues<TicketPriority>().Where(p => Same(p.ToString(), text.Trim())).Select(p => (TicketPriority?)p).FirstOrDefault()
           ?? throw new ValidationException("VALIDATION_FAILED", "priority must be Low, Medium, High or Urgent.");
 
-    /// <summary>Plain text becomes paragraphs; HTML goes on as it is, to the sanitizer in the service.</summary>
-    private static string Html(string text) => TagPattern().IsMatch(text)
+    /// <summary>Plain text becomes paragraphs, as it was written; HTML goes on as it is, to the sanitizer in the service.</summary>
+    private string Html(string text) => sanitizer.IsHtml(text)
         ? text
         : string.Concat(text.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(p => $"<p>{WebUtility.HtmlEncode(p).Replace("\n", "<br>")}</p>"));
 
     [GeneratedRegex(@"^(?<prefix>[A-Za-z]{2,6})-?(?<number>\d{1,9})$")]
     private static partial Regex KeyPattern();
-
-    [GeneratedRegex(@"</?[a-zA-Z][^>]*>")]
-    private static partial Regex TagPattern();
 }
