@@ -20,7 +20,7 @@ const sent = () => vi.mocked(boardService.arrangeFields).mock.lastCall![1].map((
 describe("BoardFieldsSection (#196)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(boardService.arrangeFields).mockImplementation(async (_, fields) => board(fields));
+    vi.mocked(boardService.arrangeFields).mockImplementation(async (_, fields) => board(fields.length ? fields : undefined));
   });
   const mountIt = (b = board()) => mount(BoardFieldsSection, { props: { board: b }, attachTo: document.body });
   const rows = (w: ReturnType<typeof mountIt>) => w.findAll("li").map((li) => li.attributes("data-field"));
@@ -78,12 +78,30 @@ describe("BoardFieldsSection (#196)", () => {
     wrapper.unmount();
   });
 
+  it("shows what the server has when a first change arrives and the next doesn't", async () => {
+    let finish!: (b: Board) => void;
+    vi.mocked(boardService.arrangeFields).mockImplementationOnce(() => new Promise((r) => (finish = r))).mockRejectedValueOnce(new Error("offline"));
+    const wrapper = mountIt();
+    await wrapper.get("[data-testid=field-row-labels] [data-testid=field-show]").trigger("click");
+    await wrapper.get("[data-testid=field-row-priority] [data-testid=field-show]").trigger("click");
+    const half = board(list("assignees", "reporter", "-labels", "dueDate", "priority"));
+    finish(half);
+    await flushPromises();
+
+    expect(wrapper.emitted("changed")).toEqual([[half]]);
+    const on = (key: string) => wrapper.get(`[data-testid=field-row-${key}] [data-testid=field-show]`).attributes("aria-checked");
+    expect([on("labels"), on("priority")]).toEqual(["false", "true"]);
+    expect((wrapper.get("[data-testid=fields-reset]").element as HTMLButtonElement).disabled).toBe(false);
+    wrapper.unmount();
+  });
+
   it("resets to the default order with everything shown", async () => {
     const wrapper = mountIt(board(list("priority", "-labels", "assignees", "-dueDate", "reporter")));
     const reset = wrapper.get("[data-testid=fields-reset]");
     await reset.trigger("click");
     await flushPromises();
-    expect(sent()).toEqual(DEFAULT);
+    expect(boardService.arrangeFields).toHaveBeenCalledExactlyOnceWith("b1", []); // no layout, rather than today's default
+    expect(rows(wrapper)).toEqual(DEFAULT);
     expect((reset.element as HTMLButtonElement).disabled).toBe(true);
     wrapper.unmount();
   });

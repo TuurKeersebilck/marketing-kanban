@@ -140,6 +140,13 @@ const revealed = ref<string[]>([]);
 const shownFields = computed(() => props.board.fields.filter((f) => !f.isHidden || revealed.value.includes(f.key)));
 /** Hidden for the board, but filled in here. A reporter who also created the ticket adds nothing to "Created by". */
 const hiddenFields = computed(() => props.board.fields.filter((f) => f.isHidden && hasValue(f.key)));
+/** Not opened yet, also when it got its value (or was hidden) after the click. */
+const stillHidden = computed(() => hiddenFields.value.filter((f) => !revealed.value.includes(f.key)));
+const opened = computed(() => props.board.fields.some((f) => f.isHidden && revealed.value.includes(f.key)));
+const hasProperties = computed(() => shownFields.value.length > 0 || stillHidden.value.length > 0);
+function toggleHidden() {
+  revealed.value = stillHidden.value.length ? [...revealed.value, ...stillHidden.value.map((f) => f.key)] : [];
+}
 function hasValue(key: string) {
   const t = ticket.value;
   if (!t) return false;
@@ -988,7 +995,10 @@ async function copyLink() {
           the right (below that they would leave the description too narrow). Lines never get wider than is easy to read.
         -->
         <div class="@container flex-1 overflow-y-auto overscroll-contain">
-          <div class="mx-auto flex max-w-3xl flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6 @5xl:grid @5xl:max-w-6xl @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-x-10">
+          <div
+            class="mx-auto flex max-w-3xl flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6"
+            :class="hasProperties && '@5xl:grid @5xl:max-w-6xl @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-x-10'"
+          >
             <header class="flex flex-col gap-3 @5xl:col-span-2">
               <SheetTitle class="sr-only">{{ ticket.key }} {{ ticket.title }}</SheetTitle>
               <SheetDescription class="sr-only">Ticket details. Changes save by themselves.</SheetDescription>
@@ -1042,7 +1052,7 @@ async function copyLink() {
             </header>
 
             <!-- Properties, in the board's own order (#196): values read as text, and show they can be changed on hover and focus. -->
-            <div v-if="shownFields.length || hiddenFields.length || revealed.length" class="@5xl:col-start-2 @5xl:row-start-2 @5xl:self-start">
+            <div v-if="hasProperties" class="@5xl:col-start-2 @5xl:row-start-2 @5xl:self-start">
               <dl class="grid grid-cols-[6.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] @5xl:grid-cols-[6.75rem_minmax(0,1fr)]" data-testid="ticket-properties">
                 <template v-for="field in shownFields" :key="field.key">
                   <template v-if="field.key === 'assignees'">
@@ -1189,16 +1199,16 @@ async function copyLink() {
               </dl>
               <!-- A value nobody sees would be missed (a due date): the board hides these, this ticket has them. -->
               <Button
-                v-if="hiddenFields.length || revealed.length"
+                v-if="stillHidden.length || opened"
                 variant="ghost"
                 size="sm"
                 class="-ml-2 text-muted-foreground hover:text-foreground"
-                :aria-expanded="revealed.length > 0"
+                :aria-expanded="!stillHidden.length"
                 data-testid="hidden-fields"
-                @click="revealed = revealed.length ? [] : hiddenFields.map((f) => f.key)"
+                @click="toggleHidden"
               >
-                <component :is="revealed.length ? ChevronUp : ChevronDown" class="size-4" aria-hidden="true" />
-                {{ revealed.length ? "Show fewer fields" : `${hiddenFields.length} hidden ${hiddenFields.length === 1 ? "field" : "fields"}` }}
+                <component :is="stillHidden.length ? ChevronDown : ChevronUp" class="size-4" aria-hidden="true" />
+                {{ stillHidden.length ? `${stillHidden.length} hidden ${stillHidden.length === 1 ? "field" : "fields"}` : "Show fewer fields" }}
               </Button>
             </div>
 

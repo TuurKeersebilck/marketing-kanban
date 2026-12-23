@@ -6,8 +6,7 @@ import SettingsSection from "@/components/settings/SettingsSection.vue";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
-import { useAppToast } from "@/composables/useAppToast";
-import { toApiError } from "@/lib/apiError";
+import { useApiCall } from "@/composables/useApiCall";
 import { TICKET_FIELDS } from "@/lib/ticketFields";
 import { boardService, type Board, type BoardField } from "@/services/boards";
 
@@ -15,13 +14,11 @@ import { boardService, type Board, type BoardField } from "@/services/boards";
 const props = defineProps<{ board: Board }>();
 const emit = defineEmits<{ changed: [board: Board] }>();
 
-const toast = useAppToast();
 /** What is on screen: ahead of the server while a save runs. */
 const fields = ref<BoardField[]>([]);
 const saving = ref(false);
 const dragging = ref(false);
 useActiveDrag(dragging);
-let saveAgain = false;
 watch(() => props.board.fields, (saved) => {
   if (!saving.value) fields.value = [...saved];
 }, { immediate: true });
@@ -32,32 +29,29 @@ const isDefault = computed(() => {
   return fields.value.every((f, i) => !f.isHidden && f.key === order[i]);
 });
 
-/** The whole list, one request at a time; a change made meanwhile goes after it. When it fails the saved list comes back. */
+const { execute: arrange } = useApiCall(boardService.arrangeFields, { errorToast: true });
+/** What still has to go to the server: every field in order, or an empty list for the default. */
+let next: BoardField[] | null = null;
+/** One request at a time; a change made meanwhile goes after it. When one fails, what the server has comes back. */
 async function save(list = fields.value) {
-  if (saving.value) {
-    saveAgain = true;
-    return;
-  }
+  next = list;
+  if (saving.value) return;
+  let saved = props.board.fields;
   // Dropped where it was.
-  if (list.every((f, i) => f.key === props.board.fields[i]?.key && f.isHidden === props.board.fields[i]?.isHidden)) return;
+  if (list.length && list.every((f, i) => f.key === saved[i]?.key && f.isHidden === saved[i]?.isHidden)) return;
   saving.value = true;
   const boardId = props.board.id;
-  try {
-    let updated: Board;
-    do {
-      saveAgain = false;
-      updated = await boardService.arrangeFields(boardId, list);
-      list = fields.value;
-    } while (saveAgain);
-    saving.value = false;
-    fields.value = [...updated.fields];
+  while (next) {
+    const sending: BoardField[] = next;
+    next = null;
+    const updated = await arrange(boardId, sending);
+    if (!updated) break;
+    saved = updated.fields;
     emit("changed", updated);
-  } catch (err) {
-    saving.value = false;
-    saveAgain = false;
-    fields.value = [...props.board.fields];
-    toast.error(toApiError(err).message);
   }
+  next = null;
+  saving.value = false;
+  fields.value = [...saved];
 }
 
 function onDragEnd() {
@@ -91,7 +85,7 @@ function reset() {
   fields.value = [...fields.value]
     .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
     .map((f) => ({ ...f, isHidden: false }));
-  void save();
+  void save([]); // no layout of its own any more: a property added in a later version gets its usual place
 }
 </script>
 
