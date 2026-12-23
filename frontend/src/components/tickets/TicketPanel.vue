@@ -11,7 +11,6 @@ import {
   ChevronUp,
   CircleAlert,
   Eye,
-  EyeOff,
   Flag,
   Link,
   Loader2,
@@ -21,6 +20,7 @@ import {
   Repeat,
   Tag,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from "@lucide/vue";
@@ -729,6 +729,7 @@ async function onCreateLabel(name: string) {
 }
 
 const watchers = computed(() => ticket.value?.watchers ?? []);
+const watcherNames = computed(() => watchers.value.map((w) => (w.isDisabled ? `${w.displayName} (disabled)` : w.displayName)).join(", "));
 const watching = computed(() => watchers.value.some((w) => w.id === auth.user?.id));
 
 /**
@@ -861,7 +862,7 @@ async function copyLink() {
         <!-- The bar stays put while the ticket scrolls: where it lives, whether it saved, and the way out. -->
         <div class="flex h-14 shrink-0 items-center gap-2 border-b pr-2 pl-4 sm:pl-6">
           <div class="flex min-w-0 items-center gap-2 text-sm">
-            <BoardMark :prefix="board.prefix" class="size-5 rounded-[5px] text-[9px]" />
+            <BoardMark :prefix="board.prefix" class="size-5 rounded-[5px] text-[9px] max-sm:hidden" />
             <span class="truncate text-muted-foreground max-sm:hidden">{{ board.name }}</span>
             <span class="text-muted-foreground/60 max-sm:hidden" aria-hidden="true">/</span>
             <span class="shrink-0 font-mono text-[13px] font-medium tracking-tight" data-testid="ticket-key">{{ ticket.key }}</span>
@@ -870,11 +871,64 @@ async function copyLink() {
             <template v-if="saveStatus === 'saving'"><Loader2 class="size-3.5 animate-spin" aria-hidden="true" />Saving…</template>
             <template v-else-if="saveStatus === 'saved'"><Check class="size-3.5" aria-hidden="true" />Saved</template>
             <template v-else-if="saveStatus === 'failed'">
-              <span class="flex items-center gap-1 text-destructive"><CircleAlert class="size-3.5" aria-hidden="true" />Not saved</span>
+              <span class="flex items-center gap-1 whitespace-nowrap text-destructive"><CircleAlert class="size-3.5" aria-hidden="true" />Not saved</span>
               <Button v-if="retryable" variant="link" size="sm" class="h-auto p-0 text-xs" data-testid="save-retry" @click="retry">Retry</Button>
             </template>
           </span>
           <div class="ml-auto flex shrink-0 items-center gap-0.5">
+            <!-- Watchers (#195): the eye is for yourself, the faces open the list with everyone. -->
+            <div class="flex items-center" role="group" aria-label="Watchers" data-testid="ticket-watchers">
+              <template v-if="can('TicketWatch')">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  :class="[
+                    'size-8 max-sm:size-10',
+                    watching
+                      ? 'bg-highlight/60 text-highlight-foreground hover:bg-highlight/70 hover:text-highlight-foreground dark:bg-highlight/15 dark:text-highlight dark:hover:bg-highlight/25 dark:hover:text-highlight'
+                      : 'text-muted-foreground hover:text-foreground',
+                  ]"
+                  :disabled="busy || !auth.user"
+                  aria-label="Watch this ticket"
+                  :aria-pressed="watching"
+                  :title="watching ? 'You watch this ticket. Click to stop' : 'Watch this ticket'"
+                  data-testid="ticket-watch-toggle"
+                  @click="auth.user && onToggleWatcher(auth.user.id, !watching)"
+                >
+                  <Eye class="size-4" aria-hidden="true" />
+                </Button>
+                <AssigneeMenu
+                  :assignees="watchers"
+                  :options="assignable ?? []"
+                  :disabled="busy"
+                  label="Watchers"
+                  empty-text="Nobody to add"
+                  testid="watcher"
+                  @toggle="onToggleWatcher"
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="h-8 px-1.5 text-muted-foreground hover:text-foreground max-sm:h-10 max-sm:min-w-9"
+                    :aria-label="watchers.length ? `Watchers: ${watcherNames}` : 'Add watchers'"
+                    :title="watchers.length ? undefined : 'Add watchers'"
+                    data-testid="ticket-watchers-button"
+                  >
+                    <template v-if="watchers.length">
+                      <AssigneeAvatars class="max-sm:hidden" :assignees="watchers" :max="4" sr-prefix="Watched by" />
+                      <span class="text-sm tabular-nums sm:hidden" aria-hidden="true">{{ watchers.length }}</span>
+                    </template>
+                    <UserPlus v-else class="size-4" aria-hidden="true" />
+                  </Button>
+                </AssigneeMenu>
+              </template>
+              <span v-else class="flex h-8 items-center gap-1.5 px-1.5 text-muted-foreground" :title="watcherNames || 'Nobody watches this ticket'">
+                <Eye class="size-4" aria-hidden="true" />
+                <AssigneeAvatars v-if="watchers.length" class="max-sm:hidden" :assignees="watchers" :max="4" aria-hidden="true" />
+                <span class="text-sm tabular-nums" :class="{ 'sm:hidden': watchers.length }" aria-hidden="true">{{ watchers.length }}</span>
+                <span class="sr-only">{{ watchers.length ? `Watched by ${watcherNames}` : "Nobody watches this ticket" }}</span>
+              </span>
+            </div>
             <Button
               variant="ghost"
               size="sm"
@@ -1008,41 +1062,6 @@ async function copyLink() {
                 </LabelMenu>
                 <LabelChips v-else-if="ticket.labels.length" :labels="ticket.labels" />
                 <span v-else class="text-muted-foreground">None</span>
-              </dd>
-
-              <dt class="flex h-9 items-center gap-2 text-muted-foreground">
-                <Eye class="size-4 opacity-70" aria-hidden="true" />Watchers
-              </dt>
-              <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-watchers">
-                <template v-if="can('TicketWatch')">
-                  <AssigneeMenu
-                    :assignees="watchers"
-                    :options="assignable ?? []"
-                    :disabled="busy"
-                    label="Watchers"
-                    empty-text="Nobody to add"
-                    testid="watcher"
-                    @toggle="onToggleWatcher"
-                  >
-                    <Button variant="ghost" size="sm" :class="[valueClass, 'min-w-0']" data-testid="ticket-watchers-button">
-                      <AssigneeAvatars v-if="watchers.length" :assignees="watchers" :max="4" sr-prefix="Watched by" />
-                      <span class="truncate" :class="!watchers.length && 'text-muted-foreground'">{{ watchers.length ? `${watchers.length} watching` : "Nobody" }}</span>
-                    </Button>
-                  </AssigneeMenu>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="ml-auto shrink-0 text-muted-foreground hover:text-foreground"
-                    :disabled="busy || !auth.user"
-                    :aria-pressed="watching"
-                    data-testid="ticket-watch-toggle"
-                    @click="auth.user && onToggleWatcher(auth.user.id, !watching)"
-                  >
-                    <component :is="watching ? EyeOff : Eye" class="size-4" />
-                    {{ watching ? "Unwatch" : "Watch" }}
-                  </Button>
-                </template>
-                <span v-else class="truncate">{{ watchers.map((w) => w.displayName).join(", ") || "Nobody" }}</span>
               </dd>
 
               <dt class="flex h-9 items-center">
