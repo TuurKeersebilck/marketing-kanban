@@ -183,7 +183,7 @@ describe("UsersView", () => {
     const day = 86_400_000;
     const invite = (email: string, days: number, extra: Partial<OpenInvite> = {}): OpenInvite => ({
       id: email, email, workspaceRole: "Member", boards: [], invitedBy: "Ann", invitedAt: new Date(Date.now() - day).toISOString(),
-      expiresAt: new Date(Date.now() + days * day).toISOString(), ...extra,
+      expiresAt: new Date(Date.now() + days * day).toISOString(), version: "v1", ...extra,
     });
     const choose = async (wrapper: Awaited<ReturnType<typeof mountAs>>, email: string, action: string) => {
       await wrapper.get(`[data-testid='invite-row-${email}'] [data-testid=invite-actions]`).trigger("keydown", { key: "Enter" });
@@ -246,7 +246,7 @@ describe("UsersView", () => {
       inBody("[data-testid=invite-submit]")!.click();
       await flushPromises();
       // The archived board it already had stays on it.
-      expect(vi.mocked(inviteService.change).mock.lastCall).toEqual(["new@x.test", "Member", expect.arrayContaining([
+      expect(vi.mocked(inviteService.change).mock.lastCall).toEqual([open, "Member", expect.arrayContaining([
         { boardId: "m", role: "Admin" }, { boardId: "o", role: "Member" }, { boardId: "w", role: "Member" },
       ])]);
       expect(success).toHaveBeenCalledWith("Invitation for new@x.test changed");

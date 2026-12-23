@@ -29,7 +29,14 @@ public sealed record InviteBoardDto(Guid BoardId, string Name, BoardRole Role);
 
 /// <summary>An invite nobody has accepted yet, expired ones included (#199).</summary>
 public sealed record OpenInviteDto(Guid Id, string Email, WorkspaceRole WorkspaceRole, IReadOnlyList<InviteBoardDto> Boards,
-    string InvitedBy, DateTimeOffset InvitedAt, DateTimeOffset ExpiresAt);
+    string InvitedBy, DateTimeOffset InvitedAt, DateTimeOffset ExpiresAt)
+{
+    /// <summary>Changes with the role and boards. Sent back with a change, so nobody overwrites what they haven't seen.</summary>
+    public string Version => VersionOf(WorkspaceRole, Boards.Select(b => (b.BoardId, b.Role)));
+
+    internal static string VersionOf(WorkspaceRole role, IEnumerable<(Guid BoardId, BoardRole Role)> boards) =>
+        SecureTokens.Hash($"{role}|{string.Join('|', boards.OrderBy(b => b.BoardId).Select(b => $"{b.BoardId}:{b.Role}"))}")[..16];
+}
 
 /// <summary>What a Board Admin sees of one: only their own board, and not that there is more.</summary>
 public sealed record BoardInviteDto(Guid Id, string Email, BoardRole Role, DateTimeOffset ExpiresAt);
@@ -126,11 +133,14 @@ public sealed class InviteService(
             db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).Single(), i.CreatedAt, i.ExpiresAt));
 
     /// <summary>Other rights on the same invite: the link and the time left stay, and no mail goes out.</summary>
-    public async Task<OpenInviteDto> ChangeAsync(Guid id, WorkspaceRole role, IReadOnlyList<InviteBoardInput> boards, CancellationToken ct)
+    public async Task<OpenInviteDto> ChangeAsync(Guid id, string version, WorkspaceRole role, IReadOnlyList<InviteBoardInput> boards, CancellationToken ct)
     {
         await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
         await using var tx = await LockAsync(id, ct);
         var invite = await OpenInviteAsync(id, ct);
+        // A Board Admin added or withdrew their board meanwhile: replacing the list would silently undo that.
+        if (version != OpenInviteDto.VersionOf(invite.WorkspaceRole, invite.Boards.Select(b => (b.BoardId, b.Role))))
+            throw new ConflictException("INVITE_CHANGED", "Someone changed this invitation in the meantime. Close this and open it again.");
         await SetAccessAsync(invite, role, boards, ct);
         invite.ByWorkspaceAdmin = true;
         await db.SaveChangesAsync(ct);

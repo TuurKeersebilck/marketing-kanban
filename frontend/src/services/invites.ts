@@ -24,6 +24,8 @@ export interface OpenInvite {
   invitedBy: string;
   invitedAt: string;
   expiresAt: string;
+  /** Goes back with a change: refused when someone changed the invitation meanwhile. */
+  version: string;
 }
 
 /** What a Board Admin sees of one: only their own board. */
@@ -48,8 +50,8 @@ export const inviteService = {
     return (await api.get<OpenInvite[]>("/invites")).data;
   },
   /** Sends no email: the link and the time left stay. */
-  async change(id: string, workspaceRole: WorkspaceRole, boards: InviteBoard[]): Promise<OpenInvite> {
-    return (await api.put<OpenInvite>(`/invites/${id}`, { workspaceRole, boards })).data;
+  async change(invite: Pick<OpenInvite, "id" | "version">, workspaceRole: WorkspaceRole, boards: InviteBoard[]): Promise<OpenInvite> {
+    return (await api.put<OpenInvite>(`/invites/${invite.id}`, { version: invite.version, workspaceRole, boards })).data;
   },
   /** A new link by email and 7 days again. */
   async resend(id: string): Promise<OpenInvite> {

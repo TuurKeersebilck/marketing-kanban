@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
-import { inviteTimeLeft } from "@/lib/inviteTime";
+import { inviteTimeLeft, isExpired } from "@/lib/inviteTime";
 import { inviteService, type InviteBoard, type OpenInvite } from "@/services/invites";
 import type { BoardRole, WorkspaceRole } from "@/services/users";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -62,7 +62,7 @@ const boards = computed(() =>
 );
 
 const { execute: send, loading, error } = useApiCall((e: string, r: WorkspaceRole, b: InviteBoard[]): Promise<{ email: string }> =>
-  props.invite ? inviteService.change(props.invite.id, r, b) : inviteService.inviteToWorkspace(e, r, b),
+  props.invite ? inviteService.change(props.invite, r, b) : inviteService.inviteToWorkspace(e, r, b),
 );
 /** Refused because there already is one: what to change instead. */
 const existing = computed(() =>
@@ -84,7 +84,7 @@ const formError = computed(() => {
   return Object.values(error.value.fieldErrors)[0]?.[0] ?? error.value.message;
 });
 
-const outdated = computed(() => ["ALREADY_INVITED", "INVITE_NOT_FOUND"].includes(error.value?.code ?? ""));
+const outdated = computed(() => ["ALREADY_INVITED", "INVITE_NOT_FOUND", "INVITE_CHANGED"].includes(error.value?.code ?? ""));
 
 async function submit() {
   touched.value = true;
@@ -109,7 +109,11 @@ async function submit() {
       <DialogHeader>
         <DialogTitle>{{ invite ? "Change invitation" : "Invite someone" }}</DialogTitle>
         <DialogDescription v-if="invite">
-          They get no new email: the link they have keeps working, and gives what you set here.
+          {{
+            isExpired(invite.expiresAt)
+              ? "This invitation has expired. What you set here counts once you choose Send again."
+              : "They get no new email: the link they have keeps working, and gives what you set here."
+          }}
         </DialogDescription>
         <DialogDescription v-else>
           They get an email to {{ workspace.signInMethod === "Google" ? "sign in with the Google account of this address" : "choose a name and password" }}. What you set here is
