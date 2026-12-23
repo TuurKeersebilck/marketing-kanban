@@ -5,7 +5,7 @@ import HelpLink from "../HelpLink.vue";
 <template>
   <h3>Assignees</h3>
   <p>Assign people in the side panel, or with the person button on a card. A ticket can have several assignees. You can assign the board's members and Workspace Admins. Disabled accounts can't be picked; where they are still assigned, they show struck through.</p>
-  <p>Someone removed from a board stops being an assignee on its tickets (this shows in each ticket's activity).</p>
+  <p>Someone removed from a board stops being an assignee on its tickets (this shows in each ticket's activity). So does a Workspace Admin who is made a Member, on the boards they aren't on.</p>
 
   <h3>Reporter</h3>
   <p>The reporter is the person who asked for the work. That is whoever created the ticket, until someone changes it in the side panel: handy when you make a ticket for a colleague. There is always exactly one, and the reporter watches the ticket. Someone who leaves the board stays the reporter by name, but stops watching. "Created by" at the bottom of the ticket never changes.</p>

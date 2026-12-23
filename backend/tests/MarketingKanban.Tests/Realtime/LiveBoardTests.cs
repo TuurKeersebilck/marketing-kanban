@@ -250,6 +250,22 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task An_admin_made_a_member_disappears_from_the_tickets_of_open_boards_at_once()
+    {
+        await SetUpAsync();
+        var lead = await TestUsers.AddAsync(NewContext(), "lead@example.test", WorkspaceRole.Admin);
+        var ticket = (await CreateAsync("Theirs")).GetProperty("id").GetGuid();
+        Assert.True((await As(_ann).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{ticket}/assignees", new { userId = lead.Id })).IsSuccessStatusCode);
+        var ann = await ConnectAsync(_ann);
+        await ann.Connection.InvokeAsync<bool>("JoinBoard", _board.Id);
+
+        await As(_admin).PutAsJsonAsync($"/api/users/{lead.Id}/role", new { role = "Member" });
+
+        Assert.Equal("boardChanged", (await ann.NextAsync()).Event);
+        Assert.True(await ann.QuietAsync());
+    }
+
+    [Fact]
     public async Task New_members_can_be_picked_on_open_boards_at_once()
     {
         await SetUpAsync();

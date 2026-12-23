@@ -221,6 +221,76 @@ public class TicketAssigneeTests(PostgresFixture fixture) : DatabaseTestBase(fix
         }
     }
 
+    private Task<HttpResponseMessage> Demote(User who) => As(_admin).PutAsJsonAsync($"/api/users/{who.Id}/role", new { role = "Member" });
+
+    /// <summary>A second board, where <paramref name="member"/> is on, with one ticket. Returns the ticket.</summary>
+    private async Task<Guid> OtherBoardAsync(User member)
+    {
+        var other = new Board { Id = Guid.NewGuid(), Name = "Other", Prefix = "OTH", CreatedAt = DateTimeOffset.UtcNow };
+        var column = new Column { Id = Guid.NewGuid(), Name = "To Do", Category = ColumnCategory.Unstarted, Position = "a0" };
+        other.Columns.Add(column);
+        other.Members.Add(new BoardMember { UserId = member.Id, Role = BoardRole.Member, AddedAt = DateTimeOffset.UtcNow });
+        var db = NewContext();
+        db.Boards.Add(other);
+        await db.SaveChangesAsync();
+        var made = await As(_admin).PostAsJsonAsync($"/api/boards/{other.Id}/tickets", new { columnId = column.Id, title = "Elsewhere" });
+        var ticket = (await Json(made)).GetProperty("id").GetGuid();
+        Assert.True((await As(_admin).PostAsJsonAsync($"/api/boards/{other.Id}/tickets/{ticket}/assignees", new { userId = member.Id })).IsSuccessStatusCode);
+        return ticket;
+    }
+
+    [Fact]
+    public async Task A_workspace_admin_made_a_member_keeps_only_the_tickets_of_boards_they_are_on()
+    {
+        await SetUpAsync();
+        var lead = await TestUsers.AddAsync(NewContext(), "lead@example.test", WorkspaceRole.Admin);
+        var here = await Add("t");
+        await Assign(here, lead);
+        await Assign(here, _bob);
+        var there = await OtherBoardAsync(lead);
+        var recurring = await As(_admin).PostAsJsonAsync($"/api/boards/{_board.Id}/recurring", new
+        {
+            title = "Weekly report", columnId = await Col("To Do"), frequency = "Daily", interval = 1, startDate = "2099-01-04",
+            assigneeIds = new[] { lead.Id, _bob.Id }, labelIds = Array.Empty<Guid>(),
+        });
+        Assert.True(recurring.IsSuccessStatusCode, await recurring.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, (await Demote(lead)).StatusCode);
+
+        Assert.Equal([_bob.Id], await AssigneesOf(here));
+        Assert.Equal([lead.Id], await AssigneesOf(there));
+        Assert.Equal((TicketActivityType.AssigneeRemoved, lead.DisplayName, (string?)null), (await Activity(here)).Last());
+        Assert.Equal([_bob.Id], await NewContext().RecurringTasks.SelectMany(r => r.Assignees).Select(a => a.UserId).ToListAsync());
+        Assert.Equal([there], await NewContext().TicketWatchers.Where(w => w.UserId == lead.Id).Select(w => w.TicketId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_member_made_an_admin_keeps_everything()
+    {
+        await SetUpAsync();
+        var t = await Add("t");
+        await Assign(t, _bob);
+        Assert.Equal(HttpStatusCode.OK, (await As(_admin).PutAsJsonAsync($"/api/users/{_bob.Id}/role", new { role = "Admin" })).StatusCode);
+        Assert.Equal([_bob.Id], await AssigneesOf(t));
+    }
+
+    [Fact]
+    public async Task Demoting_an_admin_while_someone_assigns_them_never_leaves_them_assigned()
+    {
+        await SetUpAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var t = await Add($"t{round}");
+            var lead = await TestUsers.AddAsync(NewContext(), $"lead{round}@example.test", WorkspaceRole.Admin);
+
+            var responses = await Task.WhenAll(Assign(t, lead), Demote(lead));
+
+            Assert.Equal(HttpStatusCode.OK, responses[1].StatusCode);
+            Assert.Contains(responses[0].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.BadRequest });
+            Assert.Empty(await AssigneesOf(t));
+        }
+    }
+
     // Lane drags (board grouped by assignee): business-rules#Swimlanes.
 
     private Task<HttpResponseMessage> MoveLane(Guid t, Guid column, Guid? from, Guid? to) =>

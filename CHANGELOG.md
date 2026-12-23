@@ -21,6 +21,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
 ### Fixed
+- A Workspace Admin who is made a Member is no longer assigned to tickets on boards they can't open, nor to recurring tickets there (#221)
 - Text from an AI assistant with signs like `<Enter>` or `<jan@example.com>` arrives as it was written; that part used to disappear, and the line breaks with it (#220)
 - Someone who is added to a board while the app is open can follow a link to it right away, instead of "Board not found" until a reload; the sidebar is up to date again when you come back to the tab. People who have that board open can assign them at once (#219)
 - After an update, a tab that was still open loads the new version when a page needs it, where a click used to do nothing. A ticket's text editor that can't be loaded says so. And a file that wasn't found during the update is no longer remembered for a year (#218)
