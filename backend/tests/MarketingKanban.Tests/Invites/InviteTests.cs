@@ -462,6 +462,25 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
     }
 
     [Fact]
+    public async Task Deleting_a_board_ends_the_invites_that_were_only_for_it()
+    {
+        var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
+        var (old, kept) = (await AddBoardAsync("OLD"), await AddBoardAsync("NEW"));
+        await InviteToBoardAsync(admin, old, "only@example.test");
+        await InviteToBoardAsync(admin, old, "both@example.test");
+        await InviteToBoardAsync(admin, kept, "both@example.test");
+        await InviteAsync(admin, "admins@example.test", "Member", (old.Id, "Member"));
+        var token = await TokenFromMailAsync("only@example.test", "invite");
+        await As(admin).PostAsync($"/api/boards/{old.Id}/archive", null);
+
+        Assert.True((await As(admin).DeleteAsync($"/api/boards/{old.Id}")).IsSuccessStatusCode);
+
+        Assert.Equal("INVITE_INVALID", await Code(await Accept(token)));
+        Assert.Equal(["admins@example.test", "both@example.test"], await NewContext().Invites.OrderBy(i => i.Email).Select(i => i.Email).ToListAsync());
+        Assert.Equal(kept.Id, (await NewContext().InviteBoards.SingleAsync()).BoardId);
+    }
+
+    [Fact]
     public async Task Unknown_or_doubled_boards_and_roles_are_refused_and_nothing_is_sent()
     {
         var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);

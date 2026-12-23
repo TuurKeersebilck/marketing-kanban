@@ -134,7 +134,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
 
     /// <summary>
     /// Deletes an archived board for good (#172, business-rules#Boards): its tickets with their comments, history,
-    /// attachments and notifications, its recurring tickets, columns, labels, members and invites. People stay.
+    /// attachments and notifications, its recurring tickets, columns, labels, members and the invites that were only for it. People stay.
     /// <list type="bullet">
     /// <item>One transaction. The first statement locks the board row and checks it is still archived, so a
     /// restore at the same moment either happens first (then this refuses) or waits and finds nothing.</item>
@@ -160,6 +160,11 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
             files = await db.Attachments.Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
             await db.Tickets.Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
             await db.RecurringTasks.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
+            // An invite that was only about this board has no reason left (#190). One a Workspace Admin made, or with other
+            // boards on it, only loses this board (cascade).
+            await db.Invites.Where(i => i.AcceptedAt == null && !i.ByWorkspaceAdmin
+                    && i.Boards.Any(b => b.BoardId == boardId) && i.Boards.All(b => b.BoardId == boardId))
+                .ExecuteDeleteAsync(ct);
             await db.Boards.Where(b => b.Id == boardId).ExecuteDeleteAsync(ct);
             await tx.CommitAsync(ct);
         }
