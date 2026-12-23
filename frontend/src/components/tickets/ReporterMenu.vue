@@ -24,7 +24,8 @@ const emit = defineEmits<{ select: [userId: string] }>();
 /** A reporter who left the board or was disabled stays listed, as the current one. */
 const items = computed(() => {
   const known = props.options.some((o) => o.id === props.reporter.id);
-  return known ? props.options : [...props.options, props.reporter];
+  const options = props.options.map((o) => ({ ...o, isDisabled: false }));
+  return known ? options : [...options, props.reporter];
 });
 function choose(id: unknown) {
   if (id !== props.reporter.id) emit("select", String(id));
@@ -41,8 +42,9 @@ function choose(id: unknown) {
       <DropdownMenuSeparator />
       <DropdownMenuRadioGroup :model-value="reporter.id" @update:model-value="choose">
         <DropdownMenuRadioItem v-for="user in items" :key="user.id" :value="user.id" :data-testid="`reporter-option-${user.id}`">
-          <UserAvatar :name="user.displayName" :url="user.avatarUrl" class="size-5 text-[9px]" aria-hidden="true" />
+          <UserAvatar :name="user.displayName" :url="user.avatarUrl" :class="['size-5 text-[9px]', user.isDisabled && 'opacity-50']" aria-hidden="true" />
           <span class="truncate">{{ user.displayName }}</span>
+          <span v-if="user.isDisabled" class="ml-auto text-xs text-muted-foreground">disabled</span>
         </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
     </DropdownMenuContent>
