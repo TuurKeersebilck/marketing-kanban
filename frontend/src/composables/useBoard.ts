@@ -6,8 +6,9 @@ import { forgetBoard, keptBoard } from "@/lib/keptBoard";
 
 /**
  * The board behind a /b/:prefix route: the prefix is looked up in the sidebar's list (boards the
- * user can see), then the board is loaded by id. A prefix that isn't in the list is "not found",
- * exactly like a board the server refuses with 404.
+ * user can see), then the board is loaded by id. A prefix that isn't in the list is looked up once more in a
+ * fresh one (#219: added to the board, or a new prefix, since the list was read). Still not there is "not
+ * found", exactly like a board the server refuses with 404.
  *
  * With `onOpen` (the board page, #181) a board shown before appears at once, as it was, while it loads again;
  * `onOpen` gets its id as soon as that is known, to start the page's other requests at the same time. Not for
@@ -38,9 +39,10 @@ export function useBoard(prefix: Ref<string>, onOpen?: (boardId: string) => void
     notFound.value = false;
     error.value = null;
     try {
-      if (!workspace.boardsLoaded) await workspace.loadBoards();
+      let read = workspace.boardsLoaded;
+      if (!read || !workspace.boardByPrefix(wanted)) read = await workspace.loadBoards();
       if (request !== latest) return;
-      if (!workspace.boardsLoaded) {
+      if (!read) {
         error.value = { code: "BOARDS_UNAVAILABLE", message: "Couldn't load your boards. Try again.", fieldErrors: {} };
         return;
       }
@@ -79,6 +81,14 @@ export function useBoard(prefix: Ref<string>, onOpen?: (boardId: string) => void
   }
 
   watch(prefix, load, { immediate: true });
+  // "Not found" is on screen and the sidebar's list, read again, has it now. Only the moment it appears there counts:
+  // a board the list has and the server refuses would otherwise be asked for again without end.
+  watch(
+    () => workspace.boardByPrefix(prefix.value) !== undefined,
+    (listed) => {
+      if (listed && notFound.value && !loading.value) void reload();
+    },
+  );
 
   /** Applies a server answer (rename, archive, restore) here and in the sidebar. */
   function apply(updated: Board) {

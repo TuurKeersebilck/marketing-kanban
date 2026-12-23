@@ -98,6 +98,16 @@ describe("BoardView: managing columns from the board (#91)", () => {
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
   });
 
+  it("asks who can be assigned again when the board changed elsewhere, such as a new member (#219)", async () => {
+    const wrapper = await mountView(member);
+    expect(ticketService.assignable).toHaveBeenCalledTimes(1);
+
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].boardChanged();
+    await flushPromises();
+    expect(ticketService.assignable).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
   it("doesn't show empty columns while the tickets of a board opened for the first time load (#181)", async () => {
     let answer!: (t: Ticket[]) => void;
     vi.mocked(ticketService.list).mockReturnValue(new Promise((r) => (answer = r)));

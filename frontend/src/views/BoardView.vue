@@ -281,9 +281,8 @@ watch(() => board.value?.id, (id) => {
 /** For the pickers. A failure leaves them empty; assigning then says why. */
 const assignable = ref<UserRef[]>([]);
 const assignableLoaded = ref(false);
-watch(() => board.value?.id, async (id) => {
-  assignable.value = (id && keptBoard(id)?.assignable) || [];
-  assignableLoaded.value = false;
+async function loadAssignable() {
+  const id = board.value?.id;
   if (!id) return;
   try {
     const users = await ticketService.assignable(id);
@@ -294,6 +293,11 @@ watch(() => board.value?.id, async (id) => {
   } catch {
     // Not fatal: the board works without the pickers.
   }
+}
+watch(() => board.value?.id, (id) => {
+  assignable.value = (id && keptBoard(id)?.assignable) || [];
+  assignableLoaded.value = false;
+  void loadAssignable();
 }, { immediate: true });
 
 /** The board access was lost to: an answer still on its way must not keep it again. */
@@ -657,6 +661,7 @@ function reloadBoard() {
   void refreshBoard();
   void loadTickets();
   void loadLabels();
+  void loadAssignable(); // someone may have joined or left the board
   if (tab.value === "archived") void loadArchived();
 }
 watch([dragging, movesInFlight], () => {
