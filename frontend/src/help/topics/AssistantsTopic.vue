@@ -33,5 +33,5 @@ import HelpLink from "../HelpLink.vue";
   </ul>
 
   <h3>When something doesn't work</h3>
-  <p><RouterLink to="/settings/assistants">Settings → AI assistants</RouterLink> shows when each assistant was last used, its latest changes, and its errors with the reason. <strong>Disconnect</strong> ends its access at once. Changing or resetting your password disconnects all of them, and a connection not used for 60 days ends by itself: connect again.</p>
+  <p><RouterLink to="/settings/assistants">Settings → AI assistants</RouterLink> shows when each assistant was last used, its latest changes, and its errors with the reason. <strong>Disconnect</strong> ends its access at once. Changing or resetting your password, or connecting your Google account, disconnects all of them, and a connection not used for 60 days ends by itself: connect again.</p>
 </template>

@@ -13,9 +13,13 @@ import { useAppToast } from "@/composables/useAppToast";
 import { assistantsDisconnected, authService } from "@/services/auth";
 import { AVATAR_SOURCE_MAX_BYTES, toAvatar } from "@/lib/avatarImage";
 import { useAuthStore } from "@/stores/auth";
+import { useWorkspaceStore } from "@/stores/workspace";
 
 /** Settings → Your account → Profile (business-rules#Users and roles, #87): your own name, picture and password. */
 const auth = useAuthStore();
+const workspace = useWorkspaceStore();
+// Loaded with the app; if that failed, the section about signing in would stay away until a reload.
+if (!workspace.signInMethod) void workspace.loadInfo();
 const toast = useAppToast();
 
 // Name: saves itself on blur or Enter, like the other settings fields.
@@ -194,6 +198,20 @@ async function changePassword() {
     </SettingsSection>
 
     <SettingsSection
+      v-if="workspace.signInMethod === 'Google'"
+      title="Signing in"
+      description="This workspace uses Google, so there is no password here."
+      data-testid="account-google"
+    >
+      <p class="max-w-prose text-sm text-muted-foreground">
+        Changing to another Google account? Sign out and choose Connect your account on the sign-in page: you get a link by
+        email. The new Google account must have the address {{ auth.user?.email }}. It signs you out on every other device and
+        disconnects your AI assistants.
+      </p>
+    </SettingsSection>
+
+    <SettingsSection
+      v-else-if="workspace.signInMethod === 'Password'"
       title="Password"
       description="Changing it signs you out on every other device."
       data-testid="account-password"

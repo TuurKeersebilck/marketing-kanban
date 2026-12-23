@@ -6,6 +6,13 @@ export interface WorkspaceInfo {
   logoUrl: string | null;
 }
 
+/** One per installation, set on the server (#200). */
+export type SignInMethod = "Password" | "Google";
+
+export interface WorkspacePublicInfo extends WorkspaceInfo {
+  signInMethod: SignInMethod;
+}
+
 export interface WorkspaceSettings extends WorkspaceInfo {
   timeZone: string;
   /** Whether people may connect AI assistants (#156). */
@@ -16,8 +23,8 @@ export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 export const workspaceService = {
-  async info(): Promise<WorkspaceInfo> {
-    return (await api.get<WorkspaceInfo>("/workspace")).data;
+  async info(): Promise<WorkspacePublicInfo> {
+    return (await api.get<WorkspacePublicInfo>("/workspace")).data;
   },
   async settings(): Promise<WorkspaceSettings> {
     return (await api.get<WorkspaceSettings>("/settings/workspace")).data;

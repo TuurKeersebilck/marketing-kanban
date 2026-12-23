@@ -41,6 +41,19 @@ export const routes: RouteRecordRaw[] = [
     component: () => import("@/views/ResetPasswordView.vue"),
     meta: { title: "New password", public: true },
   },
+  // With Google sign-in (#200): what forgot and reset password are with passwords.
+  {
+    path: "/connect-link",
+    name: "connect-link",
+    component: () => import("@/views/ConnectLinkView.vue"),
+    meta: { title: "Connect your account", public: true },
+  },
+  {
+    path: "/connect-account",
+    name: "connect-account",
+    component: () => import("@/views/ConnectAccountView.vue"),
+    meta: { title: "Connect your account", public: true },
+  },
   // Where an AI assistant sends the browser to ask for access (#156). Needs a session: signing in comes back here.
   { path: "/connect", name: "connect", component: () => import("@/views/ConnectView.vue"), meta: { title: "Connect an AI assistant" } },
   {

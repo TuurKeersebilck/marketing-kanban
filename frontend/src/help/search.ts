@@ -115,7 +115,7 @@ const SYNONYMS = [
   "recurring repeat repeating schedule weekly monthly daily",
   "comment reply mention",
   "attachment file upload image picture photo",
-  "password login sign account",
+  "password login sign account google",
   "avatar profile initials picture photo",
   "search find look",
   "watch watcher follow subscribe",

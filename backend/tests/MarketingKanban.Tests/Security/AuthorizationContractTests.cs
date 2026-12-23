@@ -29,6 +29,10 @@ public class AuthorizationContractTests
     {
         // Signing in can't require being signed in. Rate-limited per IP and per email.
         ["POST /api/auth/login"] = Anonymous,
+        // Google sign-in (#200): starts the trip to Google, and asks for the link that connects an account. Google's way
+        // back, GET /api/auth/google/callback, is served by the authentication handler and isn't an endpoint.
+        ["POST /api/auth/google"] = Anonymous,
+        ["POST /api/auth/connect-link"] = Anonymous,
         // Idempotent: ends the session if there is one, so an expired cookie can still log out.
         ["POST /api/auth/logout"] = Anonymous,
         ["GET /api/auth/me"] = EndpointInventory.Authenticated,

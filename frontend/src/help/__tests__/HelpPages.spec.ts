@@ -148,7 +148,7 @@ describe("in-app help (#65)", () => {
       await ask("change my password");
       await wrapper!.find("[data-testid=help-ask-input]").trigger("keydown", { key: "Enter" });
       await settle();
-      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#signing-in");
     });
 
     it("ignores a malformed section in the address", async () => {
@@ -167,15 +167,15 @@ describe("in-app help (#65)", () => {
       await wrapper!.find("[data-testid=help-ask-input]").setValue("change my password");
       await wrapper!.find("[data-testid=help-ask-input]").trigger("keydown", { key: "Enter" });
       await settle();
-      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#signing-in");
     });
 
     it("an answer on the address already open clears the box, so the page shows", async () => {
-      await open("/help/roles#your-account");
+      await open("/help/roles#signing-in");
       await ask("change my password");
       await wrapper!.find("[data-testid=help-answer]").trigger("click");
       await settle();
-      expect(router.currentRoute.value.fullPath).toBe("/help/roles#your-account");
+      expect(router.currentRoute.value.fullPath).toBe("/help/roles#signing-in");
       expect(wrapper!.find("[data-testid=help-ask-results]").exists()).toBe(false);
     });
 

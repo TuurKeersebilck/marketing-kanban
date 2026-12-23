@@ -1,4 +1,5 @@
 using MarketingKanban.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -15,6 +16,8 @@ public interface IAppDbContext
     DbSet<User> Users { get; }
     DbSet<Board> Boards { get; }
     DbSet<BoardMember> BoardMembers { get; }
+    /// <summary>Connected Google accounts (#200): provider and Google's subject are the key, so one account belongs to one user.</summary>
+    DbSet<IdentityUserLogin<Guid>> UserLogins { get; }
     DbSet<UserSession> UserSessions { get; }
     DbSet<UserAvatar> UserAvatars { get; }
     DbSet<EmailMessage> EmailMessages { get; }

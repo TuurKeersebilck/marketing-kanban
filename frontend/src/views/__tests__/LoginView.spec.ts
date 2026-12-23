@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import { routes } from "@/router";
+import { useWorkspaceStore } from "@/stores/workspace";
 import LoginView from "@/views/LoginView.vue";
 import { authService } from "@/services/auth";
 
@@ -19,6 +20,7 @@ function apiError(status: number, code: string, message: string) {
 async function mountAt(path: string) {
   const pinia = createPinia();
   setActivePinia(pinia);
+  useWorkspaceStore().signInMethod = "Password";
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push(path);
   const wrapper = mount(LoginView, { global: { plugins: [pinia, router] } });
