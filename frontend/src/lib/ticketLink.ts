@@ -1,3 +1,6 @@
+/** Backend TicketKey.Format: SOC-007, SOC-1000. */
+export const ticketKey = (prefix: string, number: number) => `${prefix}-${String(number).padStart(3, "0")}`;
+
 /**
  * The full address of a ticket (#93): the board route with the ticket open, `/b/SOC/SOC-007`, the
  * same link emails use (the router has no base path). It opens the panel for any ticket, also one in
@@ -5,8 +8,7 @@
  * changed while the ticket is open can't give a link that mixes the two.
  */
 export function ticketUrl(prefix: string, number: number, origin = window.location.origin): string {
-  const key = `${prefix}-${String(number).padStart(3, "0")}`;
-  return new URL(`/b/${encodeURIComponent(prefix)}/${encodeURIComponent(key)}`, origin).href;
+  return new URL(`/b/${encodeURIComponent(prefix)}/${encodeURIComponent(ticketKey(prefix, number))}`, origin).href;
 }
 
 /**

@@ -4,8 +4,10 @@ import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import BoardView from "@/views/BoardView.vue";
-import { columnService, type Board, type BoardPermission, type Column } from "@/services/boards";
+import { boardService, columnService, type Board, type BoardPermission, type Column } from "@/services/boards";
+import { recurringService } from "@/services/recurring";
 import { ticketService, type Ticket } from "@/services/tickets";
+import { deletionService } from "@/services/deletions";
 import { queryClient } from "@/lib/queryClient";
 import { keepBoard, keptBoard } from "@/lib/keptBoard";
 import { useLiveBoard } from "@/composables/useLiveBoard";
@@ -39,6 +41,15 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn() },
 }));
+vi.mock("@/services/deletions", async (orig) => {
+  const real = await orig<typeof import("@/services/deletions")>();
+  real.deletionService.list = vi.fn();
+  return real;
+});
+vi.mock("@/services/recurring", async (orig) => ({
+  ...(await orig<typeof import("@/services/recurring")>()),
+  recurringService: { list: vi.fn().mockResolvedValue([]) },
+}));
 vi.mock("@/services/labels", () => ({ labelService: { list: vi.fn().mockResolvedValue([]) } }));
 // They share one board ref: a page left mounted would keep reacting to the next test.
 enableAutoUnmount(afterEach);
@@ -67,6 +78,7 @@ async function mountView(permissions: BoardPermission[], isArchived = false) {
       { path: "/b/:prefix/backlog/:ticketKey?", name: "board-backlog", component: BoardView },
       { path: "/b/:prefix/archived/:ticketKey?", name: "board-archived", component: BoardView },
       { path: "/b/:prefix/recurring", name: "board-recurring", component: BoardView },
+      { path: "/b/:prefix/activity", name: "board-activity", component: BoardView },
       { path: "/b/:prefix/settings", component: { template: "<div />" } },
     ],
   });
@@ -96,6 +108,49 @@ describe("BoardView: managing columns from the board (#91)", () => {
     useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("has an Activity tab for Board Admins only, also by its address (#231)", async () => {
+    vi.mocked(deletionService.list).mockResolvedValue([]);
+    const wrapper = await mountView(admin);
+    await wrapper.get("[data-testid=tab-activity]").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[data-testid=activity]").text()).toContain("Nothing deleted");
+    wrapper.unmount();
+
+    const other = await mountView(member);
+    expect(other.find("[data-testid=tab-activity]").exists()).toBe(false);
+    vi.mocked(deletionService.list).mockClear();
+    await other.vm.$router.push("/b/SOC/activity");
+    await flushPromises();
+    expect(other.get("[data-testid=activity-not-allowed]").text()).toContain("Only for Board Admins");
+    expect(deletionService.list).not.toHaveBeenCalled();
+    other.unmount();
+  });
+
+  it.each(["recurring", "activity"])("stays on the %s tab when the board gets another prefix", async (tab) => {
+    vi.mocked(deletionService.list).mockResolvedValue([]);
+    const get = vi.spyOn(boardService, "get").mockResolvedValue({ ...makeBoard(admin), prefix: "NEW" });
+    const wrapper = await mountView(admin);
+    await wrapper.vm.$router.push(`/b/SOC/${tab}`);
+    await flushPromises();
+
+    vi.mocked(useLiveBoard).mock.calls[0]![1].boardChanged();
+    await flushPromises();
+    expect(wrapper.vm.$route.path).toBe(`/b/NEW/${tab}`);
+    get.mockRestore();
+  });
+
+  it("reads the recurring tickets again when the board changed elsewhere (#231)", async () => {
+    const wrapper = await mountView(member);
+    await wrapper.vm.$router.push("/b/SOC/recurring");
+    await flushPromises();
+    vi.mocked(recurringService.list).mockClear();
+
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].boardChanged();
+    await flushPromises();
+    expect(recurringService.list).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
   });
 
   it("asks who can be assigned again when the board changed elsewhere, such as a new member (#219)", async () => {

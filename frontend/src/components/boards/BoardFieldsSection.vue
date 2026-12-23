@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
+import { RESTORABLE } from "@/lib/deletions";
 import { CUSTOM_FIELD_TYPES, fieldIcon, fieldLabel, TICKET_FIELDS } from "@/lib/ticketFields";
 import { boardService, CUSTOM_FIELD_MAX_PER_BOARD, customFieldService, isStaleFieldError, type Board, type BoardField } from "@/services/boards";
 
@@ -137,9 +138,9 @@ async function askDelete(field: BoardField) {
 }
 const deleteText = computed(() => {
   if (inUse.value === undefined) return "Checking which tickets use it…";
-  if (inUse.value === null) return "What tickets have in it is deleted too. This can't be undone.";
-  if (inUse.value === 0) return "No ticket has anything in it.";
-  return `${inUse.value} ${inUse.value === 1 ? "ticket has" : "tickets have"} something in it. That is deleted too, and can't be undone.`;
+  if (inUse.value === null) return `What tickets have in it is deleted too. ${RESTORABLE}`;
+  if (inUse.value === 0) return `No ticket has anything in it. ${RESTORABLE}`;
+  return `${inUse.value} ${inUse.value === 1 ? "ticket has" : "tickets have"} something in it. That is deleted too. ${RESTORABLE}`;
 });
 async function remove() {
   const target = deleteTarget.value;

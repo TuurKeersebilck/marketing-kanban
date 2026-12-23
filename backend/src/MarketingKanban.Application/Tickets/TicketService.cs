@@ -86,7 +86,7 @@ public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnly
 /// </summary>
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    IAttachmentStorage storage, TicketNotifier notifier, Realtime.IBoardEvents events, ILogger<TicketService> logger)
+    TicketNotifier notifier, Realtime.IBoardEvents events, ILogger<TicketService> logger)
 {
     /// <summary>
     /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
@@ -173,7 +173,18 @@ public sealed class TicketService(
     public async Task<TicketDto> GetByNumberAsync(Guid boardId, int number, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
-        return await ReadOneAsync(db.Tickets.Where(t => t.BoardId == boardId && t.Number == number), ct);
+        var one = db.Tickets.Where(t => t.BoardId == boardId && t.Number == number);
+        try
+        {
+            return await ReadOneAsync(one, ct);
+        }
+        catch (NotFoundException)
+        {
+            // An old link or bookmark: say what happened instead of "not found".
+            if (await one.OnlyDeleted().AnyAsync(ct))
+                throw new NotFoundException("TICKET_DELETED", "This ticket was deleted.");
+            throw;
+        }
     }
 
     /// <summary>Newest first; rows of one edit in the order they were written (title, due date, priority).</summary>
@@ -598,7 +609,7 @@ public sealed class TicketService(
         return await ReadAsync(boardId, ticketId, ct);
     }
 
-    /// <summary>A ticket deleted meanwhile (deletes don't take the board lock) fails the new rows' FK: 404, not 500.</summary>
+    /// <summary>A ticket deleted for good meanwhile fails the new rows' FK: 404, not 500.</summary>
     private async Task SaveOrNotFoundAsync(Guid ticketId, CancellationToken ct)
     {
         try
@@ -715,28 +726,65 @@ public sealed class TicketService(
         new("ASSIGNEE_NOT_ALLOWED", "Only members of this board and Workspace Admins can be assigned.");
 
     /// <summary>
-    /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
-    /// never goes down. Its attachment files are deleted too (#22),
-    /// except images another description still shows; comments go by the cascade (#25).
+    /// Gone for everyone at once, with its comments and files, but a Board Admin can put it back for 30 days (#231,
+    /// <see cref="Deletions.DeletionService"/>). Its notifications do go for good. The number is not reused.
     /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketDelete, boardId, ct);
-        // Without the xmin condition: an edit saved at the same moment can't make it fail,
-        // and of two deletes at once the second finds nothing (404). Activity, assignments, labels and
-        // attachment rows go by the FK cascade; the files after it. A file uploaded while this runs is
-        // left without a row, and the daily sweep removes it.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Images that a copy of its description still shows stay, without a ticket (#217).
-        await InlineImages.Shown(db, besides: ticketId).Where(a => a.TicketId == ticketId && a.BoardId == boardId)
-            .ExecuteUpdateAsync(s => s.SetProperty(a => a.TicketId, (Guid?)null), ct);
-        var files = await db.Attachments.Where(a => a.TicketId == ticketId && a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
-        if (await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
-            throw NotFound();
+        // Of two deletes at once the second waits here and then finds nothing (404). Without the xmin condition: an edit
+        // saved at the same moment can't make it fail.
+        await LockBoardAsync(boardId, ct);
+        var ticket = db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId);
+        var title = await ticket.Select(t => t.Title).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        await DetachSharedImagesAsync(ticketId, ct);
+        await notifier.WithdrawAsync(ticketId, null, ct);
+        var now = time.GetUtcNow();
+        await ticket.MarkDeletedAsync(now, ct);
+        db.Deletions.Record(DeletedKind.Ticket, boardId, ticketId, title, currentUser.UserId!.Value, now, ticketId);
+        Log(ticketId, TicketActivityType.Deleted, null, null, now);
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        foreach (var id in files)
-            storage.Delete(id);
         await events.TicketDeletedAsync(boardId, ticketId, currentUser.UserId!.Value, ct);
+    }
+
+    /// <summary>Images that a copy of its description still shows stay, without a ticket (#217): a deleted ticket's own files don't open.</summary>
+    private Task DetachSharedImagesAsync(Guid ticketId, CancellationToken ct) =>
+        InlineImages.Shown(db, besides: ticketId).Where(a => a.TicketId == ticketId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.TicketId, (Guid?)null), ct);
+
+    /// <summary>
+    /// Puts a deleted ticket back (#231), with its number: at the bottom of its column, or in the archive if it was there.
+    /// The board can have changed meanwhile, so whether it is completed follows from what the column is now. Auto-archive
+    /// counts from now. In the caller's transaction, which holds the board lock; the caller saves.
+    /// </summary>
+    internal async Task<(string Key, string? Column)> PutBackAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        var one = db.Tickets.OnlyDeleted().Where(t => t.Id == ticketId && t.BoardId == boardId);
+        var ticket = await one.Select(t => new
+        {
+            t.ColumnId, Column = t.Column.Name, t.Column.Category, t.CompletedAt, t.IsArchived, Key = Ticket.FormatKey(t.Board.Prefix, t.Number),
+        }).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var now = time.GetUtcNow();
+        var position = await BottomOfAsync(ticket.ColumnId, ticketId, ct);
+        var completedAt = ticket.Category == ColumnCategory.Done ? ticket.CompletedAt ?? now : (DateTimeOffset?)null;
+        await one.ExecuteUpdateAsync(s => s.SetProperty(t => t.DeletedAt, (DateTimeOffset?)null).SetProperty(t => t.Position, position)
+            .SetProperty(t => t.CompletedAt, completedAt).SetProperty(t => t.RestoredAt, now).SetProperty(t => t.UpdatedAt, now), ct);
+        Log(ticketId, TicketActivityType.RestoredFromDeleted, null, null, now);
+        return (ticket.Key, ticket.IsArchived ? null : ticket.Column);
+    }
+
+    /// <summary>
+    /// Deletes a deleted ticket for good: what belongs to it goes by the FK cascades. In the caller's transaction, which
+    /// holds the board lock. Gives the files to delete once that is committed.
+    /// </summary>
+    internal async Task<IReadOnlyList<Guid>> RemoveForGoodAsync(Guid ticketId, CancellationToken ct)
+    {
+        await DetachSharedImagesAsync(ticketId, ct);
+        var files = await db.Attachments.WithDeleted().Where(a => a.TicketId == ticketId).Select(a => a.Id).ToListAsync(ct);
+        await db.Tickets.OnlyDeleted().Where(t => t.Id == ticketId).ExecuteDeleteAsync(ct);
+        return files;
     }
 
     /// <summary>

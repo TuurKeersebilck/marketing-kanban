@@ -29,7 +29,7 @@ public sealed record OptionUsageDto(Guid Id, int Tickets);
 /// display only: values, notifications, reminders and filters don't look at it. Custom fields (business-rules#Custom fields)
 /// change under the board lock, like filling them in, so a value can't be saved for a field that is being deleted.
 /// </summary>
-public sealed class BoardFieldService(IAppDbContext db, IAccessService access, BoardService boards, TimeProvider time, Realtime.IBoardEvents events)
+public sealed class BoardFieldService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, BoardService boards, TimeProvider time, Realtime.IBoardEvents events)
 {
     /// <param name="fields">Every field in the new order. A field that isn't in it keeps showing, at the end; an empty
     /// list is the default order with everything shown.</param>
@@ -60,8 +60,7 @@ public sealed class BoardFieldService(IAppDbContext db, IAccessService access, B
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBoardAsync(boardId, ct);
         await EnsureFreeAsync(boardId, name, null, ct);
-        if (await db.CustomFields.CountAsync(f => f.BoardId == boardId, ct) >= CustomField.MaxPerBoard)
-            throw new ConflictException("FIELD_LIMIT", $"A board can have at most {CustomField.MaxPerBoard} fields of its own.");
+        await EnsureRoomAsync(boardId, ct);
         var field = new CustomField
         {
             Id = Guid.NewGuid(), BoardId = boardId, Name = name, NormalizedName = CustomField.Normalize(name), Type = type, CreatedAt = time.GetUtcNow(),
@@ -97,16 +96,44 @@ public sealed class BoardFieldService(IAppDbContext db, IAccessService access, B
         return await ChangedAsync(boardId, ct);
     }
 
-    /// <summary>With what every ticket has in it. Their activity keeps the changes made before.</summary>
+    /// <summary>
+    /// With what every ticket has in it. Their activity keeps the changes made before. A Board Admin can put it back for 30
+    /// days (#231), with those values.
+    /// </summary>
     public async Task<BoardDto> DeleteAsync(Guid boardId, Guid fieldId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockBoardAsync(boardId, ct);
-        if (await db.CustomFields.Where(f => f.Id == fieldId && f.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
-            throw NotFound();
+        var one = db.CustomFields.Where(f => f.Id == fieldId && f.BoardId == boardId);
+        var name = await one.Select(f => f.Name).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var now = time.GetUtcNow();
+        await one.MarkDeletedAsync(now, ct);
+        db.Deletions.Record(DeletedKind.Field, boardId, fieldId, name, currentUser.UserId!.Value, now);
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ct);
+    }
+
+    /// <summary>
+    /// Puts a deleted field back (#231), where it was in the board's order if that wasn't changed. <paramref name="name"/> when
+    /// its own is in use by now. In the caller's transaction, which holds the board lock; the caller saves.
+    /// </summary>
+    internal async Task<string> PutBackAsync(Guid boardId, Guid fieldId, string? name, CancellationToken ct)
+    {
+        var field = await db.CustomFields.OnlyDeleted().SingleOrDefaultAsync(f => f.Id == fieldId && f.BoardId == boardId, ct) ?? throw NotFound();
+        field.Name = name is null ? field.Name : ValidName(name, "name");
+        field.NormalizedName = CustomField.Normalize(field.Name);
+        await EnsureFreeAsync(boardId, field.Name, fieldId, ct);
+        await EnsureRoomAsync(boardId, ct);
+        field.DeletedAt = null;
+        return field.Name;
+    }
+
+    private async Task EnsureRoomAsync(Guid boardId, CancellationToken ct)
+    {
+        if (await db.CustomFields.CountAsync(f => f.BoardId == boardId, ct) >= CustomField.MaxPerBoard)
+            throw new ConflictException("FIELD_LIMIT", $"A board can have at most {CustomField.MaxPerBoard} fields of its own.");
     }
 
     public async Task<FieldUsageDto> UsageAsync(Guid boardId, Guid fieldId, CancellationToken ct)
@@ -114,9 +141,13 @@ public sealed class BoardFieldService(IAppDbContext db, IAccessService access, B
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         if (!await db.CustomFields.AnyAsync(f => f.Id == fieldId && f.BoardId == boardId, ct))
             throw NotFound();
-        var counts = await db.TicketFieldValues.Where(v => v.FieldId == fieldId).GroupBy(v => v.OptionId)
+        var values = db.TicketFieldValues.Where(v => v.FieldId == fieldId);
+        // Deleted tickets don't count for the field: nobody sees them, and both can come back (#231). A removed option can't
+        // come back, so there they do.
+        var tickets = await values.CountAsync(v => db.Tickets.Any(t => t.Id == v.TicketId), ct);
+        var options = await values.Where(v => v.OptionId != null).GroupBy(v => v.OptionId)
             .Select(g => new { g.Key, Tickets = g.Count() }).ToListAsync(ct);
-        return new FieldUsageDto(counts.Sum(c => c.Tickets), [.. counts.Where(c => c.Key != null).Select(c => new OptionUsageDto(c.Key!.Value, c.Tickets))]);
+        return new FieldUsageDto(tickets, [.. options.Select(o => new OptionUsageDto(o.Key!.Value, o.Tickets))]);
     }
 
     private void SetOptions(CustomField field, IReadOnlyList<FieldOptionInput> options)

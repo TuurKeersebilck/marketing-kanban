@@ -50,6 +50,35 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
     /// <summary>An HTTP client for the real API over this test's database.</summary>
     protected HttpClient CreateClient() => CreateApi().CreateClient();
 
+    /// <summary>Removes a deleted thing for good, as a Board Admin does in the Activity tab (#231).</summary>
+    protected async Task DeleteForGoodAsync(HttpClient boardAdmin, Guid itemId)
+    {
+        var deletion = await NewContext().Deletions.SingleAsync(d => d.ItemId == itemId);
+        (await boardAdmin.DeleteAsync($"/api/boards/{deletion.BoardId}/deletions/{deletion.Id}")).EnsureSuccessStatusCode();
+    }
+
+    /// <summary>
+    /// For what may happen at the same moment: holds the board's lock, starts <paramref name="blocked"/>, and runs
+    /// <paramref name="meanwhile"/> once that waits for the lock (fails when it never does). Then lets it go on.
+    /// </summary>
+    protected async Task<T> WhileWaitingForBoardAsync<T>(Guid boardId, Func<Task<T>> blocked, Func<AppDbContext, Task> meanwhile)
+    {
+        var db = NewContext();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name));
+        var running = Task.Run(blocked);
+        var locks = NewContext();
+        for (var i = 0; await locks.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync() == 0; i++)
+        {
+            if (running.IsCompleted || i == 200)
+                throw new InvalidOperationException("It didn't wait for the board's lock.");
+            await Task.Delay(25);
+        }
+        await meanwhile(db);
+        await tx.CommitAsync();
+        return await running;
+    }
+
     public virtual async Task DisposeAsync()
     {
         foreach (var factory in _factories) await factory.DisposeAsync();

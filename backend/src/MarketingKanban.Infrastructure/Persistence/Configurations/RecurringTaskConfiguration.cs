@@ -1,3 +1,4 @@
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -8,6 +9,7 @@ public sealed class RecurringTaskConfiguration : IEntityTypeConfiguration<Recurr
 {
     public void Configure(EntityTypeBuilder<RecurringTask> builder)
     {
+        builder.HasQueryFilter(DeletedItems.Filter, x => x.DeletedAt == null);
         builder.Property(r => r.Title).HasMaxLength(Ticket.MaxTitleLength).IsRequired();
         builder.Property(r => r.Description).HasMaxLength(Ticket.MaxDescriptionLength);
         builder.Property(r => r.Priority).HasConversion<string>().HasMaxLength(20);
@@ -37,6 +39,7 @@ public sealed class RecurringTaskLabelConfiguration : IEntityTypeConfiguration<R
 {
     public void Configure(EntityTypeBuilder<RecurringTaskLabel> builder)
     {
+        builder.HasQueryFilter(DeletedItems.Filter, l => l.Label.DeletedAt == null);
         builder.HasKey(l => new { l.RecurringTaskId, l.LabelId });
         // A deleted label leaves the templates that used it.
         builder.HasOne(l => l.Label).WithMany().HasForeignKey(l => l.LabelId).OnDelete(DeleteBehavior.Cascade);

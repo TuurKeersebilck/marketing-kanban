@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, Inbox, Loader2, Settings, SearchX, UserRound } from "@lucide/vue";
+import { Archive, Inbox, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
 import BoardAddColumn from "@/components/boards/BoardAddColumn.vue";
@@ -15,6 +15,7 @@ import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
 import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
+import BoardActivity from "@/components/boards/BoardActivity.vue";
 import RecurringDialog from "@/components/recurring/RecurringDialog.vue";
 import RecurringList from "@/components/recurring/RecurringList.vue";
 import type { RecurringTaskInput } from "@/services/recurring";
@@ -48,6 +49,7 @@ import { ARCHIVED_PAGE, ticketNumberFromKey, ticketService, type Ticket, type Us
 import { labelService, type Label } from "@/services/labels";
 import { ALL, UNASSIGNED, buildLanes, laneChange, lanesOf, type Lane } from "@/lib/lanes";
 import { neighbours } from "@/lib/neighbours";
+import { RESTORABLE } from "@/lib/deletions";
 import { toApiError } from "@/lib/apiError";
 import { ME, NO_FILTERS, activeFilterCount, isSearchable, filtersToQuery, parseFilters, pruneFilters, sameFilters, ticketMatcher, type Filters } from "@/lib/filters";
 import { todayIn } from "@/lib/dueDates";
@@ -84,12 +86,22 @@ const { board, loading, notFound, error, load, apply, can, title } = useBoard(pr
 usePageTitle(title);
 
 /**
- * Three tabs on one view: the board shows every column except the Backlog, the Backlog tab only that
- * one, Archived the archived tickets (business-rules#Tickets).
+ * One view for every tab: the board shows every column except the Backlog, the Backlog tab only that
+ * one, Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity what
+ * was deleted (#231).
  */
-const tab = computed(() =>
-  route.name === "board-backlog" ? "backlog" : route.name === "board-archived" ? "archived" : route.name === "board-recurring" ? "recurring" : "board",
-);
+const TABS = { board: "board", "board-backlog": "backlog", "board-archived": "archived", "board-recurring": "recurring", "board-activity": "activity" } as const;
+const tab = computed(() => TABS[route.name as keyof typeof TABS] ?? "board");
+const tabs = computed(() => {
+  const base = `/b/${board.value?.prefix}`;
+  return [
+    { id: "board", label: "Board", to: base },
+    { id: "backlog", label: "Backlog", to: `${base}/backlog` },
+    { id: "archived", label: "Archived", to: `${base}/archived` },
+    { id: "recurring", label: "Recurring", to: `${base}/recurring` },
+    ...(can("BoardManage") ? [{ id: "activity", label: "Activity", to: `${base}/activity` }] : []),
+  ];
+});
 const boardColumns = computed(() => board.value?.columns.filter((c) => c.category !== "Backlog") ?? []);
 const backlogColumn = computed(() => board.value?.columns.find((c) => c.category === "Backlog") ?? null);
 /** "Repeat" in the side panel: a new template filled in from the ticket. */
@@ -663,6 +675,7 @@ function reloadBoard() {
   void loadLabels();
   void loadAssignable(); // someone may have joined or left the board
   if (tab.value === "archived") void loadArchived();
+  void recurringList.value?.refresh();
 }
 watch([dragging, movesInFlight], () => {
   if (reloadWhenSettled) reloadBoard();
@@ -679,7 +692,7 @@ async function refreshBoard() {
       const key = route.params.ticketKey;
       const number = typeof key === "string" ? ticketNumberFromKey(key, current.prefix) : null;
       const ticketKey = number ? `${fresh.prefix}-${String(number).padStart(3, "0")}` : undefined;
-      void router.replace({ name: routeName.value, params: { prefix: fresh.prefix, ticketKey }, query: route.query });
+      void router.replace({ name: routeName.value, params: { prefix: fresh.prefix, ...(ticketKey && { ticketKey }) }, query: route.query });
     }
   } catch (err) {
     const status = toApiError(err).status;
@@ -727,7 +740,7 @@ const openNumber = computed(() => {
   const key = route.params.ticketKey;
   return board.value && typeof key === "string" && key ? ticketNumberFromKey(key, board.value.prefix) : null;
 });
-const routeName = computed(() => (tab.value === "backlog" ? "board-backlog" : tab.value === "archived" ? "board-archived" : "board"));
+const routeName = computed(() => (tab.value === "board" ? "board" : (`board-${tab.value}` as const)));
 function openTicket(ticket: Ticket) {
   void router.push({ name: routeName.value, params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
 }
@@ -883,17 +896,12 @@ async function onRestore() {
 
       <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
       <nav
-        class="scrollbar-hidden flex items-end gap-5 overflow-x-auto overflow-y-hidden px-4 pt-2 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
+        class="scrollbar-hidden flex items-end gap-4 overflow-x-auto overflow-y-hidden sm:gap-5 px-4 pt-2 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
         aria-label="Board views"
         @focusin="(e: FocusEvent) => (e.target as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })"
       >
         <RouterLink
-          v-for="t in [
-            { id: 'board', label: 'Board', to: `/b/${board.prefix}` },
-            { id: 'backlog', label: 'Backlog', to: `/b/${board.prefix}/backlog` },
-            { id: 'archived', label: 'Archived', to: `/b/${board.prefix}/archived` },
-            { id: 'recurring', label: 'Recurring', to: `/b/${board.prefix}/recurring` },
-          ]"
+          v-for="t in tabs"
           :key="t.id"
           :to="{ path: t.to, query: filtersToQuery(filters) }"
           :class="[
@@ -957,6 +965,17 @@ async function onRestore() {
         />
       </div>
 
+      <div v-else-if="tab === 'activity'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
+        <BoardActivity v-if="can('BoardManage')" :key="board.id" :board-id="board.id" @restored="reloadBoard" />
+        <div v-else class="flex min-h-full flex-col" data-testid="activity-not-allowed">
+          <EmptyState
+            :icon="Lock"
+            title="Only for Board Admins"
+            :description="board.isArchived ? 'An archived board is read-only: restore the board first.' : 'Here a Board Admin restores what was deleted on this board.'"
+          />
+        </div>
+      </div>
+
       <div v-else-if="tab === 'archived'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="archived">
         <!-- Empty: the whole tab, so the empty state is in the middle of it (#180). -->
         <div :class="['flex min-h-full flex-col gap-3', archived?.length !== 0 && 'max-w-5xl']">
@@ -1009,7 +1028,7 @@ async function onRestore() {
             <AlertDialogHeader>
               <AlertDialogTitle>Delete {{ deleting?.key }}?</AlertDialogTitle>
               <AlertDialogDescription>
-                The ticket, its history and its attachments are removed for good. Restore it instead to bring it back.
+                It disappears from the archive, with its comments and files. {{ RESTORABLE }}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

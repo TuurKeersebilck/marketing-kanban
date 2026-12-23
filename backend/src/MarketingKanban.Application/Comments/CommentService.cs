@@ -32,7 +32,7 @@ public sealed record CommentDto(
 /// </summary>
 public sealed class CommentService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    TicketNotifier notifier, TicketService tickets, Realtime.InboxSignals signals)
+    TicketNotifier notifier, TicketService tickets)
 {
     /// <summary>The ticket's comments, newest first. Archived tickets too: they keep their comments.</summary>
     public async Task<IReadOnlyList<CommentDto>> ListAsync(Guid boardId, Guid ticketId, CancellationToken ct)
@@ -51,6 +51,8 @@ public sealed class CommentService(
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
         body = await WithMentionsAsync(ValidBody(body), boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct); // the ticket can't be deleted before this is saved
         var archived = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
             .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw TicketNotFound();
         if (archived)
@@ -67,7 +69,8 @@ public sealed class CommentService(
         var mentioned = await NotifyMentionsAsync(comment, ct);
         await notifier.QueueAsync(ticketId, NotificationEvent.Commented, TicketNotifier.CommentText(NotificationEvent.Commented, body), ct,
             already: mentioned, commentId: comment.Id);
-        await SaveOrTicketNotFoundAsync(ticketId, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         await tickets.CardChangedAsync(boardId, ticketId, CancellationToken.None); // the comment count
         return await ReadAsync(comment.Id, ct);
     }
@@ -78,6 +81,8 @@ public sealed class CommentService(
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
         var written = ValidBody(body);
         body = await WithMentionsAsync(written, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct); // neither it nor its ticket can be deleted before this is saved
         var comment = await db.Comments.Include(c => c.Ticket)
             .SingleOrDefaultAsync(c => c.Id == commentId && c.Ticket.BoardId == boardId, ct) ?? throw NotFound();
         if (comment.AuthorId != currentUser.UserId)
@@ -95,19 +100,7 @@ public sealed class CommentService(
             comment.Body = body;
             comment.EditedAt = time.GetUtcNow();
             await NotifyMentionsAsync(comment, ct); // only people this comment hasn't notified yet
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            try
-            {
-                await db.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateException ex)
-            {
-                await tx.RollbackAsync(CancellationToken.None);
-                // Deleted meanwhile: the comment itself, or what a new mention refers to.
-                if (ex is DbUpdateConcurrencyException || !await db.Comments.AsNoTracking().AnyAsync(c => c.Id == commentId, CancellationToken.None))
-                    throw NotFound();
-                throw;
-            }
+            await db.SaveChangesAsync(ct);
             if (takenOut.Count > 0)
                 await notifier.WithdrawMentionsAsync(comment.TicketId, commentId, takenOut, ct);
             await notifier.UpdateCommentAsync(commentId, body, ct);
@@ -116,29 +109,44 @@ public sealed class CommentService(
         return await ReadAsync(commentId, ct);
     }
 
-    /// <summary>The author, or someone who may delete any comment (Board Admins). Logged with the author's name.</summary>
+    /// <summary>
+    /// The author, or someone who may delete any comment (Board Admins). Logged with the author's name. It can be put back
+    /// for 30 days (#231); its notifications go for good, also from mail that still has to go out.
+    /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid commentId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct); // of two deletes at once the second finds nothing: 404, and no second activity row
         var comment = await db.Comments.AsNoTracking().Where(c => c.Id == commentId && c.Ticket.BoardId == boardId)
-            .Select(c => new { c.TicketId, c.AuthorId, AuthorName = c.Author.DisplayName, c.Ticket.IsArchived })
+            .Select(c => new { c.TicketId, c.AuthorId, c.Body, AuthorName = c.Author.DisplayName, c.Ticket.IsArchived })
             .SingleOrDefaultAsync(ct) ?? throw NotFound();
         if (comment.AuthorId != currentUser.UserId && !await access.HasAsync(Permission.CommentDeleteAny, boardId, ct))
             throw new ForbiddenException("COMMENT_NOT_YOURS", "Only its author or a Board Admin can delete a comment.");
         if (comment.IsArchived)
             throw Archived();
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var bells = await notifier.InBellOfAsync(commentId, ct);
-        // Its notifications go with it (FK cascade): not in the bell anymore, and not in mail that still has to go out.
-        // Of two deletes at once the second finds nothing: 404, and no second activity row.
-        if (await db.Comments.Where(c => c.Id == commentId).ExecuteDeleteAsync(ct) == 0)
-            throw NotFound();
-        Log(comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, time.GetUtcNow());
-        await SaveOrTicketNotFoundAsync(comment.TicketId, ct);
+        var now = time.GetUtcNow();
+        await db.Comments.Where(c => c.Id == commentId).MarkDeletedAsync(now, ct);
+        await notifier.WithdrawAsync(comment.TicketId, commentId, ct);
+        db.Deletions.Record(DeletedKind.Comment, boardId, commentId, TicketNotifier.Excerpt(comment.Body), currentUser.UserId!.Value, now,
+            comment.TicketId, comment.AuthorId);
+        Log(comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, now);
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        signals.Add(bells);
         await tickets.CardChangedAsync(boardId, comment.TicketId, CancellationToken.None); // the comment count
+    }
+
+    /// <summary>Puts a deleted comment back in its place (#231). Nobody is notified again. In the caller's transaction; the caller saves.</summary>
+    internal async Task PutBackAsync(Guid commentId, CancellationToken ct)
+    {
+        var comment = await db.Comments.OnlyDeleted().Include(c => c.Author).SingleOrDefaultAsync(c => c.Id == commentId, ct) ?? throw NotFound();
+        comment.DeletedAt = null;
+        db.TicketActivity.Add(new TicketActivity
+        {
+            Id = Guid.NewGuid(), TicketId = comment.TicketId, ActorId = currentUser.UserId!.Value, Type = TicketActivityType.CommentRestored,
+            NewValue = comment.Author.DisplayName, CreatedAt = time.GetUtcNow(),
+        });
     }
 
     /// <summary>
@@ -194,24 +202,10 @@ public sealed class CommentService(
 
     private async Task<CommentDto> ReadAsync(Guid commentId, CancellationToken ct)
     {
-        var boardId = await db.Comments.Where(c => c.Id == commentId).Select(c => c.Ticket.BoardId).SingleAsync(ct);
+        // Nothing: it or its ticket was deleted right after the change.
+        var boardId = await db.Comments.Where(c => c.Id == commentId).Select(c => (Guid?)c.Ticket.BoardId).SingleOrDefaultAsync(ct) ?? throw NotFound();
         return await Project(db.Comments.AsNoTracking().Where(c => c.Id == commentId), await RightsAsync(boardId, ct))
-            .SingleAsync(ct);
-    }
-
-    /// <summary>A ticket deleted meanwhile fails the new rows' FK: 404, not 500.</summary>
-    private async Task SaveOrTicketNotFoundAsync(Guid ticketId, CancellationToken ct)
-    {
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            if (!await db.Tickets.AnyAsync(t => t.Id == ticketId, CancellationToken.None))
-                throw TicketNotFound();
-            throw;
-        }
+            .SingleOrDefaultAsync(ct) ?? throw NotFound();
     }
 
     private void Log(Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now) =>

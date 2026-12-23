@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useAppToast } from "@/composables/useAppToast";
+import { RESTORABLE } from "@/lib/deletions";
 import { toApiError } from "@/lib/apiError";
 import UserAvatar from "@/components/common/UserAvatar.vue";
 import { fullDateTime, relativeTime } from "@/lib/relativeTime";
@@ -303,7 +304,7 @@ async function remove() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
-          <AlertDialogDescription>It is removed for everyone. This can't be undone.</AlertDialogDescription>
+          <AlertDialogDescription>It is removed for everyone. {{ RESTORABLE }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

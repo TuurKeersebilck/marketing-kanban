@@ -13,5 +13,5 @@
   <p>Each ticket is created at 06:00 (workspace time) on its date, with that date as its due date. A new one comes even if the previous one isn't done yet. If the server was down, the missed ones are created when it is back, never twice.</p>
 
   <h3>Changing, pausing and deleting</h3>
-  <p>Editing a recurring ticket changes the tickets it creates from then on, never the ones it already made. <strong>Pause</strong> stops it; resuming continues from today without making up for the paused days. Deleting it keeps the tickets it already created.</p>
+  <p>Editing a recurring ticket changes the tickets it creates from then on, never the ones it already made. <strong>Pause</strong> stops it; resuming continues from today without making up for the paused days. Deleting it keeps the tickets it already created. A Board Admin can restore it for 30 days; it then goes on from that day.</p>
 </template>

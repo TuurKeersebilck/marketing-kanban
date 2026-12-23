@@ -1,3 +1,7 @@
+<script setup lang="ts">
+import HelpLink from "../HelpLink.vue";
+</script>
+
 <template>
   <h3>Formatting a description</h3>
   <p>The description editor in the side panel has buttons for:</p>
@@ -27,6 +31,6 @@
     <li>Word, Excel and PowerPoint files, SVG images and other types download when you click them. The download button next to every file always saves it.</li>
     <li><strong>PNG, JPEG, GIF and WebP images</strong> also show a thumbnail in the list.</li>
     <li>Only people who can see the board can open its files, also through a copied link.</li>
-    <li>Deleting an attachment asks first, and the file is gone for good.</li>
+    <li>Deleting an attachment asks first. A Board Admin can restore it for 30 days, see <HelpLink to="archive">Archive or delete</HelpLink>.</li>
   </ul>
 </template>

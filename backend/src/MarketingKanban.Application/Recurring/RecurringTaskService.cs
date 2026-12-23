@@ -26,7 +26,7 @@ public sealed record RecurringTaskDto(
 /// <summary>Recurring ticket templates (business-rules#Recurring tickets). Creating the tickets is the generator's job (#31).</summary>
 public sealed class RecurringTaskService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
-    IDescriptionSanitizer sanitizer, WorkspaceClock clock)
+    IDescriptionSanitizer sanitizer, WorkspaceClock clock, Realtime.IBoardEvents events)
 {
     public async Task<IReadOnlyList<RecurringTaskDto>> ListAsync(Guid boardId, CancellationToken ct)
     {
@@ -75,23 +75,48 @@ public sealed class RecurringTaskService(
         {
             task.IsPaused = paused;
             if (!paused)
-            {
-                // From today, without what was missed; a next run still ahead (paused and resumed the same day) stays.
-                var today = await clock.TodayAsync(ct);
-                task.NextRunDate = Recurrence.NextOccurrence(task.Rule, task.NextRunDate > today ? task.NextRunDate.Value : today);
-            }
+                await ContinueAsync(task, ct);
             task.UpdatedAt = time.GetUtcNow();
             await db.SaveChangesAsync(ct);
         }
         return await ReadAsync(boardId, id, ct);
     }
 
-    /// <summary>The template only: tickets it created stay.</summary>
+    /// <summary>The template only: tickets it created stay. A Board Admin can put it back for 30 days (#231).</summary>
     public async Task DeleteAsync(Guid boardId, Guid id, CancellationToken ct)
     {
         await access.RequireAsync(Permission.RecurringManage, boardId, ct);
-        if (await db.RecurringTasks.Where(r => r.Id == id && r.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
-            throw NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct); // a ticket being created from it is finished first
+        var one = db.RecurringTasks.Where(r => r.Id == id && r.BoardId == boardId);
+        var title = await one.Select(r => r.Title).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var now = time.GetUtcNow();
+        await one.MarkDeletedAsync(now, ct);
+        db.Deletions.Record(DeletedKind.RecurringTicket, boardId, id, title, currentUser.UserId!.Value, now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
+    }
+
+    /// <summary>
+    /// Puts a deleted recurring ticket back (#231). Like after a pause it goes on from today, without the tickets it would
+    /// have created meanwhile. In the caller's transaction; the caller saves. Gives the column its tickets go to.
+    /// </summary>
+    internal async Task<string> PutBackAsync(Guid boardId, Guid id, CancellationToken ct)
+    {
+        var task = await db.RecurringTasks.OnlyDeleted().Include(r => r.Column).SingleOrDefaultAsync(r => r.Id == id && r.BoardId == boardId, ct)
+            ?? throw NotFound();
+        task.DeletedAt = null;
+        task.UpdatedAt = time.GetUtcNow();
+        await ContinueAsync(task, ct);
+        return task.Column.Name;
+    }
+
+    /// <summary>From today, without what was missed; a next run still ahead (paused and resumed the same day) stays.</summary>
+    private async Task ContinueAsync(RecurringTask task, CancellationToken ct)
+    {
+        var today = await clock.TodayAsync(ct);
+        task.NextRunDate = Recurrence.NextOccurrence(task.Rule, task.NextRunDate > today ? task.NextRunDate.Value : today);
     }
 
     private async Task ApplyAsync(RecurringTask task, RecurringTaskInput input, bool isNew, CancellationToken ct)

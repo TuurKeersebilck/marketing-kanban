@@ -2,6 +2,18 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Added
+- **Restore what was deleted**: a deleted ticket, comment, file, label, field, recurring ticket or description template stays for 30 days. Board Admins find it in the board's new **Activity** tab: who deleted it, when, and how long it still stays. **Restore** puts it back as it was, a ticket with its comments, files, people and number. **Delete for good** removes it right away (#231)
+
+### Changed
+- Files of deleted tickets, and deleted files, take up disk space until those 30 days are over. The backend removes them every hour; `DELETED_CLEANUP_WORKER_ENABLED=false` stops that (#231)
+- **Before you update:** make a backup, as always. An older version doesn't know about restoring: going back without that backup shows again what was deleted in the meantime (#231)
+
+### Fixed
+- The help page about descriptions had a link that went nowhere (#231)
+
 ## 0.12.0 (2026-12-23)
 
 ### Added

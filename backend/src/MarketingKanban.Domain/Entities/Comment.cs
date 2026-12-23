@@ -5,7 +5,7 @@ namespace MarketingKanban.Domain.Entities;
 /// description), sanitized on the server before it is stored. Kept when the ticket is archived, removed
 /// with the ticket. Its author edits and deletes it; Board Admins can delete any.
 /// </summary>
-public class Comment
+public class Comment : IDeletable
 {
     /// <summary>Characters of sanitized HTML.</summary>
     public const int MaxBodyLength = 10_000;
@@ -18,6 +18,7 @@ public class Comment
 
     /// <summary>The last time the author changed the text; null when it never was.</summary>
     public DateTimeOffset? EditedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
 
     /// <summary>
     /// Everyone this comment has notified of a mention (#94), so an edit notifies only people newly

@@ -14,8 +14,9 @@ public sealed record SweepResult(int UnusedInlineImages, int OrphanFiles);
 /// Waiting a day keeps undo working and never races an autosave that hasn't sent the image yet. Any
 /// description of the board counts, because an image copied into another ticket links the same file.</item>
 /// <item>Files with no row, older than <see cref="OrphanGrace"/>: a delete whose file removal failed, a
-/// ticket deleted while an upload ran, an upload that crashed before its row.</item>
+/// ticket deleted for good while an upload ran, an upload that crashed before its row.</item>
 /// </list>
+/// Files of deleted tickets, and deleted files, still have their row: they stay until they are deleted for good (#231).
 /// </summary>
 public sealed class AttachmentSweeper(IAppDbContext db, IAttachmentStorage storage, TimeProvider time, ILogger<AttachmentSweeper> logger)
 {
@@ -46,7 +47,7 @@ public sealed class AttachmentSweeper(IAppDbContext db, IAttachmentStorage stora
         var orphans = new List<Guid>();
         foreach (var batch in old.Chunk(500))
         {
-            var known = await db.Attachments.Where(a => batch.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
+            var known = await db.Attachments.WithDeleted().Where(a => batch.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
             orphans.AddRange(batch.Except(known));
         }
         orphans = orphans.Where(storage.Delete).ToList();
