@@ -28,6 +28,7 @@ public interface IAppDbContext
     DbSet<Column> Columns { get; }
     DbSet<Ticket> Tickets { get; }
     DbSet<TicketActivity> TicketActivity { get; }
+    DbSet<BoardActivity> BoardActivity { get; }
     DbSet<TicketAssignee> TicketAssignees { get; }
     DbSet<Label> Labels { get; }
     DbSet<TicketLabel> TicketLabels { get; }

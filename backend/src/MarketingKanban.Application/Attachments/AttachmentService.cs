@@ -82,7 +82,7 @@ public sealed class AttachmentService(
                 throw Archived();
             db.Attachments.Add(attachment);
             if (!inline)
-                Log(ticketId, TicketActivityType.AttachmentAdded, null, attachment.FileName, now);
+                Log(boardId, ticketId, TicketActivityType.AttachmentAdded, null, attachment.FileName, now);
             await db.SaveChangesAsync(CancellationToken.None);
             await tx.CommitAsync(CancellationToken.None);
         }
@@ -129,8 +129,8 @@ public sealed class AttachmentService(
         await (attachment.IsInline ? one.ExecuteDeleteAsync(ct) : one.MarkDeletedAsync(now, ct));
         if (!attachment.IsInline && attachment.TicketId is { } ticketId)
         {
-            db.Deletions.Record(DeletedKind.Attachment, boardId, attachmentId, attachment.FileName, currentUser.UserId!.Value, now, ticketId);
-            Log(ticketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
+            var line = Log(boardId, ticketId, TicketActivityType.AttachmentRemoved, attachment.FileName, null, now);
+            db.Deletions.Record(DeletedKind.Attachment, boardId, attachmentId, attachment.FileName, currentUser.UserId!.Value, now, line.Id, ticketId);
             await db.SaveChangesAsync(ct);
             await TouchAsync(ticketId, now, ct);
         }
@@ -147,7 +147,7 @@ public sealed class AttachmentService(
         var attachment = await db.Attachments.OnlyDeleted().SingleOrDefaultAsync(a => a.Id == attachmentId, ct) ?? throw NotFound();
         attachment.DeletedAt = null;
         var now = time.GetUtcNow();
-        Log(attachment.TicketId!.Value, TicketActivityType.AttachmentRestored, null, attachment.FileName, now);
+        Log(attachment.BoardId, attachment.TicketId!.Value, TicketActivityType.AttachmentRestored, null, attachment.FileName, now);
         await TouchAsync(attachment.TicketId.Value, now, ct);
     }
 
@@ -159,12 +159,16 @@ public sealed class AttachmentService(
     private Task TouchAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct) =>
         db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
 
-    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now) =>
-        db.TicketActivity.Add(new TicketActivity
+    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now)
+    {
+        var row = new TicketActivity
         {
-            Id = Guid.NewGuid(), TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
+            Id = Guid.NewGuid(), TicketId = ticketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = type,
             OldValue = oldValue, NewValue = newValue, CreatedAt = now,
-        });
+        };
+        db.TicketActivity.Add(row);
+        return row;
+    }
 
     private static IQueryable<AttachmentDto> Project(IQueryable<Attachment> attachments) =>
         attachments.Select(a => new AttachmentDto(a.Id, a.TicketId!.Value, a.FileName, a.ContentType, a.Size, a.IsInline,

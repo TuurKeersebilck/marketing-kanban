@@ -234,7 +234,7 @@ public sealed class TicketService(
         };
         db.Tickets.Add(ticket);
         db.TicketWatchers.Add(new TicketWatcher { TicketId = ticket.Id, UserId = ticket.CreatedById, AddedAt = now });
-        Log(ticket.Id, TicketActivityType.Created, null, title, now);
+        Log(boardId, ticket.Id, TicketActivityType.Created, null, title, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticket.Id, ct);
@@ -265,19 +265,19 @@ public sealed class TicketService(
 
         var now = time.GetUtcNow();
         if (ticket.Title != title)
-            Log(ticket.Id, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
+            Log(boardId, ticket.Id, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
         if (ticket.Description != description)
         {
             ticket.SetDescription(description, sanitizer);
-            await LogDescriptionChangeAsync(ticket.Id, now, ct);
+            await LogDescriptionChangeAsync(boardId, ticket.Id, now, ct);
         }
         if (ticket.DueDate != dueDate)
         {
             await notifier.QueueAsync(ticket.Id, NotificationEvent.DueDateChanged, TicketNotifier.DueDateText(ticket.DueDate, dueDate), ct);
-            Log(ticket.Id, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
+            Log(boardId, ticket.Id, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
         }
         if (ticket.Priority != priority)
-            Log(ticket.Id, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
+            Log(boardId, ticket.Id, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
 
         if (db.Entry(ticket).State == EntityState.Modified)
         {
@@ -327,7 +327,7 @@ public sealed class TicketService(
                     .SetProperty(t => t.Position, position).SetProperty(t => t.UpdatedAt, now), ct);
             if (changed == 1)
             {
-                Log(ticketId, archived ? TicketActivityType.Archived : TicketActivityType.Restored, null, null, now);
+                Log(boardId, ticketId, archived ? TicketActivityType.Archived : TicketActivityType.Restored, null, null, now);
                 await db.SaveChangesAsync(ct);
             }
         }
@@ -435,7 +435,7 @@ public sealed class TicketService(
 
         if (from.Id != to.Id)
         {
-            Log(ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
+            Log(boardId, ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
             await notifier.QueueAsync(ticketId, NotificationEvent.StatusChanged, $"moved it from {from.Name} to {to.Name}", ct);
         }
         if (lane is not null && lane.From != lane.To)
@@ -463,13 +463,13 @@ public sealed class TicketService(
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = to, AssignedAt = now });
             await WatchAsync(ticketId, to, now, ct);
-            Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now);
             await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: to);
         }
         if (current.SingleOrDefault() is { } old)
         {
             await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == old.UserId).ExecuteDeleteAsync(ct);
-            Log(ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
     }
@@ -518,14 +518,14 @@ public sealed class TicketService(
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
             await WatchAsync(ticketId, userId, now, ct);
-            Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now);
             await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: userId);
         }
         else
         {
             var name = await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName).SingleAsync(ct);
             await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == userId).ExecuteDeleteAsync(ct);
-            Log(ticketId, TicketActivityType.AssigneeRemoved, name, null, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, name, null, now);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
@@ -555,7 +555,7 @@ public sealed class TicketService(
         await db.Tickets.Where(t => t.Id == ticketId)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.ReporterId, userId).SetProperty(t => t.UpdatedAt, now), ct);
         await WatchAsync(ticketId, userId, now, ct);
-        Log(ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now);
+        Log(boardId, ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticketId, ct);
@@ -666,7 +666,7 @@ public sealed class TicketService(
             row.Value = field.Type == CustomFieldType.Dropdown ? null : stored;
         }
         var now = time.GetUtcNow();
-        Log(ticketId, TicketActivityType.FieldChanged, Short(field.Show(before)), Short(field.Show(stored)), now, field.Name);
+        Log(boardId, ticketId, TicketActivityType.FieldChanged, Short(field.Show(before)), Short(field.Show(stored)), now, field.Name);
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
@@ -707,12 +707,12 @@ public sealed class TicketService(
         if (add)
         {
             db.TicketLabels.Add(new TicketLabel { TicketId = ticketId, LabelId = labelId });
-            Log(ticketId, TicketActivityType.LabelAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.LabelAdded, null, name, now);
         }
         else
         {
             await db.TicketLabels.Where(tl => tl.TicketId == ticketId && tl.LabelId == labelId).ExecuteDeleteAsync(ct);
-            Log(ticketId, TicketActivityType.LabelRemoved, name, null, now);
+            Log(boardId, ticketId, TicketActivityType.LabelRemoved, name, null, now);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
@@ -742,8 +742,8 @@ public sealed class TicketService(
         await notifier.WithdrawAsync(ticketId, null, ct);
         var now = time.GetUtcNow();
         await ticket.MarkDeletedAsync(now, ct);
-        db.Deletions.Record(DeletedKind.Ticket, boardId, ticketId, title, currentUser.UserId!.Value, now, ticketId);
-        Log(ticketId, TicketActivityType.Deleted, null, null, now);
+        var line = Log(boardId, ticketId, TicketActivityType.Deleted, null, null, now);
+        db.Deletions.Record(DeletedKind.Ticket, boardId, ticketId, title, currentUser.UserId!.Value, now, line.Id, ticketId);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.TicketDeletedAsync(boardId, ticketId, currentUser.UserId!.Value, ct);
@@ -771,7 +771,7 @@ public sealed class TicketService(
         var completedAt = ticket.Category == ColumnCategory.Done ? ticket.CompletedAt ?? now : (DateTimeOffset?)null;
         await one.ExecuteUpdateAsync(s => s.SetProperty(t => t.DeletedAt, (DateTimeOffset?)null).SetProperty(t => t.Position, position)
             .SetProperty(t => t.CompletedAt, completedAt).SetProperty(t => t.RestoredAt, now).SetProperty(t => t.UpdatedAt, now), ct);
-        Log(ticketId, TicketActivityType.RestoredFromDeleted, null, null, now);
+        Log(boardId, ticketId, TicketActivityType.RestoredFromDeleted, null, null, now);
         return (ticket.Key, ticket.IsArchived ? null : ticket.Column);
     }
 
@@ -870,19 +870,23 @@ public sealed class TicketService(
     /// <summary>Numbers the rows of one change: EF doesn't insert them in the order they were added.</summary>
     private int _step;
 
-    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, string? fieldName = null) =>
-        db.TicketActivity.Add(new TicketActivity
+    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, string? fieldName = null)
+    {
+        var row = new TicketActivity
         {
-            Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
+            Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = type,
             OldValue = oldValue, NewValue = newValue, FieldName = fieldName, CreatedAt = now,
-        });
+        };
+        db.TicketActivity.Add(row);
+        return row;
+    }
 
     /// <summary>
     /// Autosave sends the description every few seconds while someone types. One row per spell: when this
     /// ticket's latest activity is the same person's description change from the last
     /// <see cref="DescriptionSpell"/>, that row moves to now instead of a new one being added.
     /// </summary>
-    private async Task LogDescriptionChangeAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct)
+    private async Task LogDescriptionChangeAsync(Guid boardId, Guid ticketId, DateTimeOffset now, CancellationToken ct)
     {
         var last = await db.TicketActivity.Where(a => a.TicketId == ticketId)
             .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Step).FirstOrDefaultAsync(ct);
@@ -894,7 +898,7 @@ public sealed class TicketService(
         }
         else
         {
-            Log(ticketId, TicketActivityType.DescriptionChanged, null, null, now);
+            Log(boardId, ticketId, TicketActivityType.DescriptionChanged, null, null, now);
         }
     }
 

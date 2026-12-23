@@ -125,6 +125,60 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.BoardActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("NewValue")
+                        .HasColumnType("text");
+
+                    b.Property<string>("OldValue")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Step")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("TicketNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("BoardId", "CreatedAt");
+
+                    b.ToTable("BoardActivity");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.BoardMember", b =>
                 {
                     b.Property<Guid>("BoardId")
@@ -298,6 +352,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActivityId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("AuthorId")
@@ -1162,12 +1219,18 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ActorId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("FieldName")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<bool>("FromBoardChange")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("NewValue")
                         .HasColumnType("text");
@@ -1190,7 +1253,11 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ActorId");
 
+                    b.HasIndex("BoardId", "CreatedAt");
+
                     b.HasIndex("TicketId", "CreatedAt");
+
+                    b.HasIndex("BoardId", "ActorId", "CreatedAt");
 
                     b.ToTable("TicketActivity");
                 });
@@ -1564,6 +1631,24 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("Ticket");
 
                     b.Navigation("UploadedBy");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.BoardActivity", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("Board");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.BoardMember", b =>
@@ -1955,6 +2040,12 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ActorId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", null)
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
                         .WithMany("Activity")

@@ -948,7 +948,7 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         {
             var id = Guid.NewGuid();
             db.Labels.Add(new Label { Id = id, BoardId = _board.Id, Name = $"L{i}", NormalizedName = $"L{i}", DeletedAt = _time.GetUtcNow().AddMinutes(i / 2) });
-            db.Deletions.Record(DeletedKind.Label, _board.Id, id, $"L{i}", _admin.Id, _time.GetUtcNow().AddMinutes(i / 2));
+            db.Deletions.Record(DeletedKind.Label, _board.Id, id, $"L{i}", _admin.Id, _time.GetUtcNow().AddMinutes(i / 2), Guid.NewGuid());
         }
         await db.SaveChangesAsync();
 

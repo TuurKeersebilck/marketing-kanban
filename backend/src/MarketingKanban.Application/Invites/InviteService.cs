@@ -52,6 +52,7 @@ public sealed class InviteService(
     Branding branding,
     SignInSettings signIn,
     TimeProvider time,
+    Activity.BoardLog log,
     IBoardEvents events)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
@@ -304,6 +305,7 @@ public sealed class InviteService(
             throw new ConflictException("ALREADY_MEMBER", "This person is already on this board.");
 
         db.BoardMembers.Add(new BoardMember { BoardId = boardId, UserId = user.Id, Role = role, AddedAt = time.GetUtcNow() });
+        log.Add(boardId, BoardSubject.Member, BoardAction.Added, user.DisplayName, newValue: role.ToString());
 
         if (!user.IsDisabled)
         {
@@ -380,7 +382,9 @@ public sealed class InviteService(
         if (claimed != 1)
             throw InviteInvalid();
         // Read again under the lock: it may have changed since the page asked for it.
-        var workspaceRole = await db.Invites.Where(i => i.Id == invite.Id).Select(i => i.WorkspaceRole).SingleAsync(ct);
+        var (workspaceRole, inviter) = await db.Invites.Where(i => i.Id == invite.Id)
+            .Select(i => new ValueTuple<WorkspaceRole, string?>(i.WorkspaceRole, db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
+            .SingleAsync(ct);
 
         var user = new User
         {
@@ -409,7 +413,10 @@ public sealed class InviteService(
             """).ToListAsync(ct);
         var boards = await db.InviteBoards.AsNoTracking().Where(b => b.InviteId == invite.Id && boardIds.Contains(b.BoardId)).ToListAsync(ct);
         foreach (var b in boards)
+        {
             db.BoardMembers.Add(new BoardMember { BoardId = b.BoardId, UserId = user.Id, Role = b.Role, AddedAt = now });
+            log.Add(b.BoardId, BoardSubject.Member, BoardAction.Joined, displayName, inviter, b.Role.ToString(), actorId: user.Id);
+        }
 
         try
         {

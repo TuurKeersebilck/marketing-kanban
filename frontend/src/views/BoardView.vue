@@ -87,8 +87,8 @@ usePageTitle(title);
 
 /**
  * One view for every tab: the board shows every column except the Backlog, the Backlog tab only that
- * one, Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity what
- * was deleted (#231).
+ * one, Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity
+ * what happened on the board (#232) and what was deleted (#231).
  */
 const TABS = { board: "board", "board-backlog": "backlog", "board-archived": "archived", "board-recurring": "recurring", "board-activity": "activity" } as const;
 const tab = computed(() => TABS[route.name as keyof typeof TABS] ?? "board");
@@ -966,12 +966,12 @@ async function onRestore() {
       </div>
 
       <div v-else-if="tab === 'activity'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
-        <BoardActivity v-if="can('BoardManage')" :key="board.id" :board-id="board.id" @restored="reloadBoard" />
+        <BoardActivity v-if="can('BoardManage')" :key="board.id" :board-id="board.id" :prefix="board.prefix" @restored="reloadBoard" />
         <div v-else class="flex min-h-full flex-col" data-testid="activity-not-allowed">
           <EmptyState
             :icon="Lock"
             title="Only for Board Admins"
-            :description="board.isArchived ? 'An archived board is read-only: restore the board first.' : 'Here a Board Admin restores what was deleted on this board.'"
+            :description="board.isArchived ? 'An archived board is read-only: restore the board first.' : 'Here a Board Admin sees what happened on this board, and restores what was deleted.'"
           />
         </div>
       </div>

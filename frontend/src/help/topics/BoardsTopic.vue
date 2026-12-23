@@ -41,4 +41,13 @@ import HelpLink from "../HelpLink.vue";
   <p>Do you type the same headings or checklist in every newsletter ticket? In <strong>Board settings → Description templates</strong>, <strong>Add template</strong> saves such a text under a name. Everyone who can edit tickets on the board can then start an empty description from it. A template has text, lists and links, but no images, and a board can have 20. Changing or deleting a template never changes tickets that started from it.</p>
 
   <p>Who can change board settings is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
+
+  <h3>What happened on the board</h3>
+  <p>The <strong>Activity</strong> tab shows every change on the board, newest first: who did what and when, with the old and the new value, and a link to the ticket. Only Board Admins and Workspace Admins see it.</p>
+  <ul>
+    <li>It has the history of all tickets, and the changes to the board itself: columns, labels, fields, description templates, recurring tickets, members and their roles, and the board's settings.</li>
+    <li>Look for a <strong>person</strong>, a <strong>ticket</strong> (its key or just the number) or a <strong>kind of change</strong>. They work together. What the app did itself, like auto-archive, is under <strong>Automation</strong>.</li>
+    <li>A deletion has <strong>Restore</strong> next to it for 30 days, and <strong>Only deletions</strong> shows everything that can still come back (see <HelpLink to="archive">Archive or delete</HelpLink>). Anything else you change back yourself: the old value is there. Of a description it only says that it changed.</li>
+    <li>Deleting a label or taking someone off the board is one line, however many tickets it touches. Look for one ticket to see what it did there.</li>
+  </ul>
 </template>

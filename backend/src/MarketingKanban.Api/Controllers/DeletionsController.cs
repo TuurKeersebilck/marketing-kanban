@@ -14,11 +14,12 @@ public sealed record RestoreRequest([MaxLength(CustomField.MaxNameLength * 2)] s
 [Route("api/boards/{boardId:guid}/deletions")]
 public sealed class DeletionsController(DeletionService deletions) : ApiControllerBase
 {
-    /// <summary>Newest first, 50 at a time: <c>before</c> + <c>beforeId</c> (deletedAt and id of the last row) for the next page.</summary>
+    /// <summary>Newest first, 50 at a time, with the filters of the Activity tab: <c>before</c> + <c>beforeId</c> (deletedAt and id of the last row) for the next page.</summary>
     [HttpGet]
     [RequiresPermission(Permission.BoardManage)]
-    public Task<IReadOnlyList<DeletionDto>> List(Guid boardId, CancellationToken ct,
-        [FromQuery] DateTimeOffset? before = null, [FromQuery] Guid? beforeId = null) => deletions.ListAsync(boardId, before, beforeId, ct);
+    public Task<IReadOnlyList<DeletionDto>> List(Guid boardId, [FromQuery] ActivityQuery query, CancellationToken ct,
+        [FromQuery] DateTimeOffset? before = null, [FromQuery] Guid? beforeId = null) =>
+        deletions.ListAsync(boardId, query.ToFilter(), before, beforeId, ct);
 
     /// <summary><c>name</c> only for a label, field or template whose own name is in use by now.</summary>
     [HttpPost("{deletionId:guid}/restore")]

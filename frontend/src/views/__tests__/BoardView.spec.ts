@@ -7,7 +7,7 @@ import BoardView from "@/views/BoardView.vue";
 import { boardService, columnService, type Board, type BoardPermission, type Column } from "@/services/boards";
 import { recurringService } from "@/services/recurring";
 import { ticketService, type Ticket } from "@/services/tickets";
-import { deletionService } from "@/services/deletions";
+import { activityService } from "@/services/activity";
 import { queryClient } from "@/lib/queryClient";
 import { keepBoard, keptBoard } from "@/lib/keptBoard";
 import { useLiveBoard } from "@/composables/useLiveBoard";
@@ -41,9 +41,10 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn() },
 }));
-vi.mock("@/services/deletions", async (orig) => {
-  const real = await orig<typeof import("@/services/deletions")>();
-  real.deletionService.list = vi.fn();
+vi.mock("@/services/activity", async (orig) => {
+  const real = await orig<typeof import("@/services/activity")>();
+  real.activityService.list = vi.fn().mockResolvedValue([]);
+  real.activityService.people = vi.fn().mockResolvedValue([]);
   return real;
 });
 vi.mock("@/services/recurring", async (orig) => ({
@@ -111,25 +112,23 @@ describe("BoardView: managing columns from the board (#91)", () => {
   });
 
   it("has an Activity tab for Board Admins only, also by its address (#231)", async () => {
-    vi.mocked(deletionService.list).mockResolvedValue([]);
     const wrapper = await mountView(admin);
     await wrapper.get("[data-testid=tab-activity]").trigger("click");
     await flushPromises();
-    expect(wrapper.get("[data-testid=activity]").text()).toContain("Nothing deleted");
+    expect(wrapper.get("[data-testid=activity]").text()).toContain("Nothing happened yet");
     wrapper.unmount();
 
     const other = await mountView(member);
     expect(other.find("[data-testid=tab-activity]").exists()).toBe(false);
-    vi.mocked(deletionService.list).mockClear();
+    vi.mocked(activityService.list).mockClear();
     await other.vm.$router.push("/b/SOC/activity");
     await flushPromises();
     expect(other.get("[data-testid=activity-not-allowed]").text()).toContain("Only for Board Admins");
-    expect(deletionService.list).not.toHaveBeenCalled();
+    expect(activityService.list).not.toHaveBeenCalled();
     other.unmount();
   });
 
   it.each(["recurring", "activity"])("stays on the %s tab when the board gets another prefix", async (tab) => {
-    vi.mocked(deletionService.list).mockResolvedValue([]);
     const get = vi.spyOn(boardService, "get").mockResolvedValue({ ...makeBoard(admin), prefix: "NEW" });
     const wrapper = await mountView(admin);
     await wrapper.vm.$router.push(`/b/SOC/${tab}`);
