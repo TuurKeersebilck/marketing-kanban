@@ -50,6 +50,8 @@ export default defineConfig({
     },
   },
   build: {
+    // Small files go into the CSS as data: addresses, which the CSP (font-src 'self') refuses for fonts.
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
     rolldownOptions: {
       output: {
         // nginx's mime.types has no .mjs, and with nosniff a module worker served as
