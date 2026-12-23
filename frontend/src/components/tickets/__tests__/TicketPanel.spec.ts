@@ -842,12 +842,20 @@ describe("TicketPanel", () => {
     });
 
     it("only lists the watchers without TicketWatch", async () => {
+      vi.mocked(ticketService.removeWatcher).mockClear();
       vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ watchers: [ann] }));
       const wrapper = await mountPanel(board(["BoardView"]));
 
       expect(inBody("[data-testid=ticket-watch-toggle]")).toBeNull();
-      expect(inBody("[data-testid=ticket-watchers-button]")).toBeNull();
-      expect(inBody("[data-testid=ticket-watchers]")!.textContent).toContain("Ann");
+      // The names open for everyone (a phone shows only a count), but nothing can be ticked.
+      inBody("[data-testid=ticket-watchers-button]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await flushPromises();
+      const row = inBody("[data-testid=watcher-option-u1]")!;
+      expect(row.textContent).toContain("Ann");
+      expect(row.getAttribute("role")).toBe("menuitem");
+      row.click();
+      await flushPromises();
+      expect(ticketService.removeWatcher).not.toHaveBeenCalled();
       wrapper.unmount();
     });
   });
