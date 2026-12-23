@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { UserMinus, UserPlus } from "@lucide/vue";
+import { MailX, UserMinus, UserPlus } from "@lucide/vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import AddBoardMemberDialog from "@/components/boards/AddBoardMemberDialog.vue";
@@ -24,7 +24,8 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { useAuthStore } from "@/stores/auth";
 import { boardMemberService, type BoardMember } from "@/services/boards";
-import type { InviteResult } from "@/services/invites";
+import { inviteTimeLeft, isExpired } from "@/lib/inviteTime";
+import { inviteService, type BoardInvite, type InviteResult } from "@/services/invites";
 import type { BoardRole } from "@/services/users";
 
 const props = defineProps<{ boardId: string; boardName: string }>();
@@ -54,7 +55,37 @@ async function load() {
     loaded.value = true;
   }
 }
-onMounted(load);
+
+/** Invited to this board and not accepted yet (#199). Extra: when this fails, the members still show. */
+const invites = ref<BoardInvite[]>([]);
+const inviteTarget = ref<BoardInvite | null>(null);
+const confirmWithdrawOpen = ref(false);
+const { execute: fetchInvites } = useApiCall(() => inviteService.listForBoard(props.boardId));
+async function loadInvites() {
+  invites.value = (await fetchInvites()) ?? invites.value;
+}
+const reload = () => Promise.all([load(), loadInvites()]);
+onMounted(reload);
+
+function askWithdraw(invite: BoardInvite) {
+  inviteTarget.value = invite;
+  confirmWithdrawOpen.value = true;
+}
+
+const { execute: withdrawCall, loading: withdrawing, error: withdrawError } = useApiCall(
+  (id: string) => inviteService.withdrawFromBoard(props.boardId, id),
+  { errorToast: true },
+);
+async function withdraw() {
+  const invite = inviteTarget.value;
+  confirmWithdrawOpen.value = false;
+  if (!invite || withdrawing.value) return;
+  await withdrawCall(invite.id);
+  // Accepted in the meantime: they are a member now.
+  if (withdrawError.value) return void reload();
+  invites.value = invites.value.filter((i) => i.id !== invite.id);
+  toast.success(`${invite.email} is no longer invited to ${props.boardName}`);
+}
 
 const isSelf = (m: BoardMember) => m.userId === auth.user?.id;
 
@@ -115,7 +146,7 @@ async function remove() {
 }
 
 function onAdded(result: InviteResult) {
-  if (result.outcome === "AddedToBoard") void load();
+  void (result.outcome === "AddedToBoard" ? load() : loadInvites());
 }
 </script>
 
@@ -194,6 +225,33 @@ function onAdded(result: InviteResult) {
         </TableRow>
       </TableBody>
     </Table>
+
+    <div v-if="loaded && invites.length" class="border-t px-4 py-4 sm:px-5" data-testid="board-invites">
+      <h4 class="text-sm font-medium">Invited, not accepted yet</h4>
+      <ul class="mt-2 flex flex-col">
+        <li v-for="invite in invites" :key="invite.id" class="flex min-h-11 items-center gap-3 text-sm" :data-testid="`board-invite-${invite.email}`">
+          <span class="min-w-0 flex-1 truncate" :title="invite.email">{{ invite.email }}</span>
+          <span class="hidden text-muted-foreground sm:inline">{{ invite.role }}</span>
+          <span class="shrink-0" :class="isExpired(invite.expiresAt) ? 'text-destructive' : 'text-muted-foreground'">{{ inviteTimeLeft(invite.expiresAt) }}</span>
+          <Button variant="ghost" size="icon" class="size-8 shrink-0" :disabled="withdrawing" :aria-label="`Withdraw the invitation for ${invite.email}`" data-testid="withdraw-board-invite" @click="askWithdraw(invite)">
+            <MailX class="size-4" />
+          </Button>
+        </li>
+      </ul>
+    </div>
+
+    <AlertDialog v-model:open="confirmWithdrawOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Withdraw this invitation?</AlertDialogTitle>
+          <AlertDialogDescription>{{ inviteTarget?.email }} won't get access to {{ boardName }} anymore. You can invite them again later.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction class="bg-destructive text-white hover:bg-destructive/90" data-testid="confirm-withdraw-board-invite" @click="withdraw">Withdraw</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
     <AddBoardMemberDialog v-model:open="addOpen" :board-id="boardId" :board-name="boardName" @added="onAdded" />
 

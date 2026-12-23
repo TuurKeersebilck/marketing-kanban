@@ -5,6 +5,7 @@ import { Ban, CircleCheck, Ellipsis, ShieldOff, UserPlus, Users } from "@lucide/
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
+import OpenInvites from "@/components/settings/OpenInvites.vue";
 import InviteUserDialog from "@/components/settings/InviteUserDialog.vue";
 import SettingsLayout from "@/components/settings/SettingsLayout.vue";
 import BoardMark from "@/components/common/BoardMark.vue";
@@ -33,6 +34,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { useAuthStore } from "@/stores/auth";
+import { inviteService, type OpenInvite } from "@/services/invites";
 import { userService, type WorkspaceRole, type WorkspaceUser } from "@/services/users";
 
 const auth = useAuthStore();
@@ -62,8 +64,26 @@ async function load() {
   }
 }
 
+const invites = ref<OpenInvite[]>([]);
+/** The one the dialog changes, or null for a new one. */
+const changing = ref<OpenInvite | null>(null);
+const { execute: fetchInvites, error: invitesError } = useApiCall(() => inviteService.list());
+
+async function loadInvites() {
+  const result = await fetchInvites();
+  if (result) invites.value = result;
+}
+
+function openInvite(invite: OpenInvite | null) {
+  changing.value = invite;
+  inviteOpen.value = true;
+}
+
+/** An invitation that is gone was perhaps accepted: that person is under People now. */
+const reload = () => Promise.all([load(), loadInvites()]);
+
 onMounted(() => {
-  if (auth.can("WorkspaceManageUsers")) void load();
+  if (auth.can("WorkspaceManageUsers")) void reload();
 });
 
 const isSelf = (user: WorkspaceUser) => user.id === auth.user?.id;
@@ -151,7 +171,7 @@ function boardsLabel(user: WorkspaceUser) {
 <template>
   <SettingsLayout>
     <template v-if="auth.can('WorkspaceManageUsers')" #actions>
-      <Button class="shrink-0" data-testid="invite-user" @click="inviteOpen = true">
+      <Button class="shrink-0" data-testid="invite-user" @click="openInvite(null)">
         <UserPlus class="size-4" />
         Invite
       </Button>
@@ -164,120 +184,124 @@ function boardsLabel(user: WorkspaceUser) {
       description="Only Workspace Admins can manage users."
     />
 
-    <section v-else class="flex flex-col gap-5 pt-2">
-      <div class="flex flex-col gap-1">
-        <h3 class="font-display text-[1.0625rem] font-semibold tracking-tight">
-          People
-          <span v-if="loaded" class="count-pill ml-1.5 align-[0.15em] font-sans">{{ users.length }}</span>
-        </h3>
-        <p class="max-w-2xl text-sm text-muted-foreground">
-          Everyone who can sign in. Disabled people can't sign in and get no email, but stay on their tickets.
-        </p>
-      </div>
+    <div v-else class="flex flex-col gap-10 pt-2">
+      <OpenInvites v-if="invites.length" v-model="invites" @change="openInvite" @stale="reload" />
+      <ErrorState v-else-if="invitesError" message="The open invitations can't be shown right now." @retry="loadInvites" />
+      <section class="flex flex-col gap-5">
+        <div class="flex flex-col gap-1">
+          <h3 class="font-display text-[1.0625rem] font-semibold tracking-tight">
+            People
+            <span v-if="loaded" class="count-pill ml-1.5 align-[0.15em] font-sans">{{ users.length }}</span>
+          </h3>
+          <p class="max-w-2xl text-sm text-muted-foreground">
+            Everyone who can sign in. Disabled people can't sign in and get no email, but stay on their tickets.
+          </p>
+        </div>
 
-      <LoadingState v-if="loading && !loaded" :rows="4" label="Loading users" />
-      <ErrorState v-else-if="error && !loaded" :message="error.message" @retry="load" />
+        <LoadingState v-if="loading && !loaded" :rows="4" label="Loading users" />
+        <ErrorState v-else-if="error && !loaded" :message="error.message" @retry="load" />
 
-      <div v-else class="list-card">
-        <Table>
-          <TableHeader class="bg-muted/40">
-            <TableRow class="hover:bg-transparent">
-              <TableHead class="pl-4 sm:pl-5">Person</TableHead>
-              <TableHead class="w-28 sm:w-40"><span class="sm:hidden">Role</span><span class="hidden sm:inline">Workspace role</span></TableHead>
-              <TableHead class="hidden md:table-cell">Boards</TableHead>
-              <TableHead class="w-12 pr-3 sm:w-14 sm:pr-4"><span class="sr-only">Actions</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow
-              v-for="user in users"
-              :key="user.id"
-              :class="user.isDisabled ? 'text-muted-foreground' : ''"
-              :data-testid="`user-row-${user.email}`"
-            >
-              <TableCell class="max-w-0 min-w-36 pl-4 sm:min-w-48 sm:pl-5">
-                <div class="flex items-center gap-2.5 sm:gap-3">
-                  <UserAvatar :name="user.displayName" :url="user.avatarUrl" class="size-8 text-[11px] sm:size-9 sm:text-xs" :class="user.isDisabled ? 'opacity-50 grayscale' : ''" />
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                      <span class="truncate font-medium" :class="user.isDisabled ? '' : 'text-foreground'">{{ user.displayName }}</span>
-                      <Badge v-if="isSelf(user)" class="border-transparent bg-highlight px-1.5 py-0 text-[11px] font-semibold text-highlight-foreground">You</Badge>
-                      <Badge v-if="user.isDisabled" variant="outline" class="py-0 text-[11px] text-muted-foreground" data-testid="disabled-badge">Disabled</Badge>
+        <div v-else class="list-card">
+          <Table>
+            <TableHeader class="bg-muted/40">
+              <TableRow class="hover:bg-transparent">
+                <TableHead class="pl-4 sm:pl-5">Person</TableHead>
+                <TableHead class="w-28 sm:w-40"><span class="sm:hidden">Role</span><span class="hidden sm:inline">Workspace role</span></TableHead>
+                <TableHead class="hidden md:table-cell">Boards</TableHead>
+                <TableHead class="w-12 pr-3 sm:w-14 sm:pr-4"><span class="sr-only">Actions</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow
+                v-for="user in users"
+                :key="user.id"
+                :class="user.isDisabled ? 'text-muted-foreground' : ''"
+                :data-testid="`user-row-${user.email}`"
+              >
+                <TableCell class="max-w-0 min-w-36 pl-4 sm:min-w-48 sm:pl-5">
+                  <div class="flex items-center gap-2.5 sm:gap-3">
+                    <UserAvatar :name="user.displayName" :url="user.avatarUrl" class="size-8 text-[11px] sm:size-9 sm:text-xs" :class="user.isDisabled ? 'opacity-50 grayscale' : ''" />
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2">
+                        <span class="truncate font-medium" :class="user.isDisabled ? '' : 'text-foreground'">{{ user.displayName }}</span>
+                        <Badge v-if="isSelf(user)" class="border-transparent bg-highlight px-1.5 py-0 text-[11px] font-semibold text-highlight-foreground">You</Badge>
+                        <Badge v-if="user.isDisabled" variant="outline" class="py-0 text-[11px] text-muted-foreground" data-testid="disabled-badge">Disabled</Badge>
+                      </div>
+                      <div class="truncate text-xs text-muted-foreground">{{ user.email }}</div>
                     </div>
-                    <div class="truncate text-xs text-muted-foreground">{{ user.email }}</div>
                   </div>
-                </div>
-              </TableCell>
-              <TableCell>
-                <Select
-                  :model-value="user.workspaceRole"
-                  :disabled="busyId === user.id"
-                  @update:model-value="(v) => onRoleChange(user, v)"
-                >
-                  <SelectTrigger size="sm" class="w-[6.5rem] sm:w-32" :aria-label="`Workspace role of ${user.displayName}`" data-testid="role-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Member">Member</SelectItem>
-                    <SelectItem value="Admin">Admin</SelectItem>
-                  </SelectContent>
-                </Select>
-              </TableCell>
-              <TableCell class="hidden whitespace-normal text-sm md:table-cell">
-                <span
-                  v-if="user.workspaceRole === 'Admin' || user.boards.length === 0"
-                  class="text-muted-foreground"
-                >{{ boardsLabel(user) }}</span>
-                <span v-else class="sr-only">{{ boardsLabel(user) }}</span>
-                <ul v-if="user.workspaceRole !== 'Admin' && user.boards.length" class="flex flex-wrap gap-1.5" aria-hidden="true">
-                  <li
-                    v-for="b in user.boards"
-                    :key="b.id"
-                    class="inline-flex h-6 items-center gap-1.5 rounded-full bg-muted pr-2.5 pl-0.5 text-xs"
+                </TableCell>
+                <TableCell>
+                  <Select
+                    :model-value="user.workspaceRole"
+                    :disabled="busyId === user.id"
+                    @update:model-value="(v) => onRoleChange(user, v)"
                   >
-                    <BoardMark v-if="prefixOf(b.id)" :prefix="prefixOf(b.id)!" class="size-5 rounded-full text-[9px]" />
-                    <span v-else class="w-1.5" />
-                    <span class="font-medium">{{ b.name }}</span>
-                    <span v-if="b.role === 'Admin'" class="text-muted-foreground">admin</span>
-                  </li>
-                </ul>
-              </TableCell>
-              <TableCell class="pr-3 text-right sm:pr-4">
-                <DropdownMenu v-if="!isSelf(user)">
-                  <DropdownMenuTrigger as-child>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="size-8"
-                      :disabled="busyId === user.id"
-                      :aria-label="`Actions for ${user.displayName}`"
-                      data-testid="user-actions"
+                    <SelectTrigger size="sm" class="w-[6.5rem] sm:w-32" :aria-label="`Workspace role of ${user.displayName}`" data-testid="role-select">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Member">Member</SelectItem>
+                      <SelectItem value="Admin">Admin</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </TableCell>
+                <TableCell class="hidden whitespace-normal text-sm md:table-cell">
+                  <span
+                    v-if="user.workspaceRole === 'Admin' || user.boards.length === 0"
+                    class="text-muted-foreground"
+                  >{{ boardsLabel(user) }}</span>
+                  <span v-else class="sr-only">{{ boardsLabel(user) }}</span>
+                  <ul v-if="user.workspaceRole !== 'Admin' && user.boards.length" class="flex flex-wrap gap-1.5" aria-hidden="true">
+                    <li
+                      v-for="b in user.boards"
+                      :key="b.id"
+                      class="inline-flex h-6 items-center gap-1.5 rounded-full bg-muted pr-2.5 pl-0.5 text-xs"
                     >
-                      <Ellipsis class="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem v-if="user.isDisabled" data-testid="enable-user" @select="enable(user)">
-                      <CircleCheck class="size-4" /> Enable
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      v-else
-                      variant="destructive"
-                      data-testid="disable-user"
-                      @select="askDisable(user)"
-                    >
-                      <Ban class="size-4" /> Disable
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </div>
-    </section>
+                      <BoardMark v-if="prefixOf(b.id)" :prefix="prefixOf(b.id)!" class="size-5 rounded-full text-[9px]" />
+                      <span v-else class="w-1.5" />
+                      <span class="font-medium">{{ b.name }}</span>
+                      <span v-if="b.role === 'Admin'" class="text-muted-foreground">admin</span>
+                    </li>
+                  </ul>
+                </TableCell>
+                <TableCell class="pr-3 text-right sm:pr-4">
+                  <DropdownMenu v-if="!isSelf(user)">
+                    <DropdownMenuTrigger as-child>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        class="size-8"
+                        :disabled="busyId === user.id"
+                        :aria-label="`Actions for ${user.displayName}`"
+                        data-testid="user-actions"
+                      >
+                        <Ellipsis class="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem v-if="user.isDisabled" data-testid="enable-user" @select="enable(user)">
+                        <CircleCheck class="size-4" /> Enable
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        v-else
+                        variant="destructive"
+                        data-testid="disable-user"
+                        @select="askDisable(user)"
+                      >
+                        <Ban class="size-4" /> Disable
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      </section>
+    </div>
 
-    <InviteUserDialog v-model:open="inviteOpen" />
+    <InviteUserDialog v-model:open="inviteOpen" :invite="changing" :invites="invites" @saved="reload" @change="openInvite" />
 
     <AlertDialog v-model:open="confirmDisableOpen">
       <AlertDialogContent>

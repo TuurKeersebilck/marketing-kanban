@@ -21,6 +21,7 @@ import RolesTable from "../RolesTable.vue";
     <li>There is no public sign-up: people join by invitation.</li>
     <li>Workspace Admins invite in <strong>Settings → Users</strong>, and choose there which role and which boards the person gets: everything is ready when they accept. Board Admins add people to their board in <strong>Board settings → Members</strong> by email address: someone with an account is added at once, anyone else gets an invite email.</li>
     <li>An invite link works once and for 7 days. Everyone has one invitation at a time: when someone is invited from another board too, that board is added to it, and they get a new link for everything. The older link stops working.</li>
+    <li>Who still has to accept is listed above the people in <strong>Settings → Users</strong>, with the time left. There you change the role and boards, send the invitation again (also when it expired), or withdraw it. Board Admins see the invitations for their own board under its members.</li>
     <li>A board always keeps at least one Board Admin, and the workspace at least one Workspace Admin.</li>
     <li>A disabled user can't sign in and gets no email, but stays visible on their old tickets. Enabling them restores everything.</li>
   </ul>
