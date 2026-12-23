@@ -15,11 +15,13 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Feedback**: tell your connected AI assistant what goes wrong in the app or what you miss. It asks what is needed to make it clear and sends it to the Workspace Admins, who find it in Settings → Workspace → Feedback (#198)
 
 ### Changed
+- **Before you update a server behind Cloudflare or another CDN: put `TRUSTED_PROXY_HOPS=3` in its `.env`.** How many proxies stand in front of the app is a setting now, and 2 (your reverse proxy and the app's own nginx) when you leave it out. See "Behind your reverse proxy" in the README (#215)
 - A ticket opens at two thirds of the window, with a button for full screen that is remembered. When there is room, its properties sit on the right of the description, and the description box starts taller (#191)
 - Watchers moved from the ticket's properties to an eye at the top: click it to watch, click the people next to it to see everyone and add or remove someone (#195)
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
 ### Fixed
+- On a server without a CDN in front, someone could get around the limit on sign-in attempts per address by making up addresses. The limit per email address did hold (#215)
 - Adding a link to the description of a recurring ticket saved the ticket and closed the window (#192)
 - Typing a due date saved every step of it: no date, other days and the year 0002, each with a line in the history. It saves once now, after the typing, and says so when a date isn't whole
 - A ticket that is open while someone else changes the board (a column, a label, a member) keeps what you are typing in it

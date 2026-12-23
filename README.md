@@ -11,7 +11,7 @@ cp .env.example .env        # set POSTGRES_PASSWORD (and FRONTEND_PORT if 8091 i
 docker compose up -d --build
 ```
 
-The app is served on `http://127.0.0.1:${FRONTEND_PORT}`. Put the host's reverse proxy (nginx, Caddy) in front of that port for the public domain.
+The app is served on `http://127.0.0.1:${FRONTEND_PORT}`. Put the host's reverse proxy (nginx, Caddy) in front of that port for the public domain, see [behind your reverse proxy](#behind-your-reverse-proxy).
 
 On a server, copy only `docker-compose.yml` and a filled-in `.env`: the builds live in `docker-compose.override.yml`, which stays behind, and the server runs the published images. Every merge into `main` with green tests publishes a new `:latest`; update the server (only there: in a checkout the override is loaded too, and this would replace your local build with the published one) with:
 
@@ -22,6 +22,48 @@ docker compose pull && docker compose up -d   # database migrations run when the
 The images are public on GHCR, so the server needs no registry login.
 
 Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploaded files). Both survive restarts and image updates; back them up.
+
+## Behind your reverse proxy
+
+Sign-in attempts are limited per visitor, so the app has to know each visitor's own address. Every proxy adds the address it saw to `X-Forwarded-For`, and `TRUSTED_PROXY_HOPS` says how many proxies there are:
+
+| In front of the app | `TRUSTED_PROXY_HOPS` |
+|---|---|
+| Your reverse proxy (nginx, Caddy) | `2`, the default: yours and the app's own nginx |
+| Cloudflare or another CDN, then your reverse proxy | `3` |
+
+Too high is unsafe: visitors can then make up an address and try passwords without a limit. Too low means that visitors share a limit and may see "Too many attempts" for no reason.
+
+With nginx, pass these headers on (`map` goes outside `server`):
+
+```nginx
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+location / {
+    proxy_pass http://127.0.0.1:8091;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    client_max_body_size 26m;
+    proxy_read_timeout 1h;
+}
+```
+
+Caddy does this by itself. Behind a CDN it also needs [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), or it leaves out the visitor's address. With a CDN, also make sure that nobody can reach your server around it (allow only the CDN's addresses in the firewall): whoever does has one proxy less in front, and can make up an address.
+
+**Check it** from your own computer, with your app's address in the last line. These are eleven wrong sign-ins that each claim to come from somewhere else:
+
+```bash
+for i in $(seq 1 11); do curl -s -o /dev/null -w "%{http_code} " \
+  -H 'Content-Type: application/json' -H 'X-Requested-With: XMLHttpRequest' -H "X-Forwarded-For: 203.0.113.$i" \
+  -d "{\"email\":\"nobody$i@example.test\",\"password\":\"wrong-password\"}" \
+  https://kanban.example.com/api/auth/login; done
+```
+
+Ten times `401` and then `429` is right. Eleven times `401` means that the number is too high. Afterwards you can't sign in from there for a minute.
 
 ## Choose how people sign in
 
