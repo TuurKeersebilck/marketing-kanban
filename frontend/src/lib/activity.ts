@@ -18,7 +18,8 @@ export type TicketActivityType =
   | "AttachmentRemoved"
   | "CommentAdded"
   | "CommentDeleted"
-  | "CreatedByRecurrence";
+  | "CreatedByRecurrence"
+  | "ReporterChanged";
 
 /** One change to a ticket. Values are text as of the change (a title, an ISO date, a column name); null is "none". */
 export interface TicketActivity {
@@ -74,6 +75,8 @@ export function describeActivity(a: TicketActivity): string | null {
       return `assigned ${to}`;
     case "AssigneeRemoved":
       return `unassigned ${from}`;
+    case "ReporterChanged":
+      return `changed the reporter from ${from} to ${to}`;
     case "LabelAdded":
       return `added the label ${to}`;
     case "LabelRemoved":

@@ -34,6 +34,8 @@ public enum TicketActivityType
     CommentDeleted,
     /// <summary>Instead of Created, for tickets made by the generator (#31). New value: the template's title at the time. No actor.</summary>
     CreatedByRecurrence,
+    /// <summary>Old and new value: the reporters' display names at the time (#194).</summary>
+    ReporterChanged,
 }
 
 /// <summary>

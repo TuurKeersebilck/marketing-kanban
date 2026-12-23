@@ -21,6 +21,7 @@ import {
   Tag,
   Trash2,
   UserPlus,
+  UserRound,
   Users,
   X,
 } from "@lucide/vue";
@@ -52,6 +53,7 @@ import {
   TICKET_MAX_TITLE,
   TICKET_PRIORITIES,
   ticketService,
+  type Assignee,
   type Ticket,
   type TicketFields,
   type TicketPriority,
@@ -65,6 +67,8 @@ import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
 import LabelMenu from "@/components/tickets/LabelMenu.vue";
+import ReporterMenu from "@/components/tickets/ReporterMenu.vue";
+import UserAvatar from "@/components/common/UserAvatar.vue";
 import TicketAttachments from "@/components/tickets/TicketAttachments.vue";
 import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
@@ -626,16 +630,18 @@ async function onRepeat() {
   emit("repeat", ticket.value);
 }
 
+const onToggleAssignee = (userId: string, assign: boolean) =>
+  changePeople((t) => (assign ? ticketService.assign(t.boardId, t.id, userId) : ticketService.unassign(t.boardId, t.id, userId)));
+const onReporter = (userId: string) => changePeople((t) => ticketService.setReporter(t.boardId, t.id, userId));
+
 /** Like a status change: not a field edit, so it waits for a running save and is never queued with one. */
-async function onToggleAssignee(userId: string, assign: boolean) {
+async function changePeople(send: (current: Ticket) => Promise<Ticket>) {
   if (!ticket.value || !editable.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
   busy.value = true;
   fieldAction.value = true;
   try {
-    const updated = assign
-      ? await ticketService.assign(current.boardId, current.id, userId)
-      : await ticketService.unassign(current.boardId, current.id, userId);
+    const updated = await send(current);
     if (ticket.value?.id === current.id) ticket.value = updated; // the fields haven't changed: keep the draft
     emit("changed", updated);
     settle(current, true);
@@ -729,7 +735,8 @@ async function onCreateLabel(name: string) {
 }
 
 const watchers = computed(() => ticket.value?.watchers ?? []);
-const watcherNames = computed(() => watchers.value.map((w) => (w.isDisabled ? `${w.displayName} (disabled)` : w.displayName)).join(", "));
+const personName = (p: Assignee) => (p.isDisabled ? `${p.displayName} (disabled)` : p.displayName);
+const watcherNames = computed(() => watchers.value.map(personName).join(", "));
 const watching = computed(() => watchers.value.some((w) => w.id === auth.user?.id));
 
 /**
@@ -1035,9 +1042,30 @@ async function copyLink() {
                   </Button>
                 </AssigneeMenu>
                 <span v-else class="truncate">
-                  {{ ticket.assignees.map((a) => (a.isDisabled ? `${a.displayName} (disabled)` : a.displayName)).join(", ") || "Nobody" }}
+                  {{ ticket.assignees.map(personName).join(", ") || "Nobody" }}
                 </span>
               </dd>
+
+              <template v-if="ticket.reporter">
+                <dt class="flex h-9 items-center gap-2 text-muted-foreground">
+                  <UserRound class="size-4 opacity-70" aria-hidden="true" />Reporter
+                </dt>
+                <dd class="flex min-h-9 min-w-0 items-center gap-2" data-testid="ticket-reporter">
+                  <ReporterMenu v-if="editable" :reporter="ticket.reporter" :options="assignable ?? []" :disabled="busy" @select="onReporter">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      :class="valueClass"
+                      :aria-label="`Reporter: ${personName(ticket.reporter)}`"
+                      data-testid="ticket-reporter-button"
+                    >
+                      <UserAvatar :name="ticket.reporter.displayName" :url="ticket.reporter.avatarUrl" aria-hidden="true" />
+                      <span class="truncate">{{ personName(ticket.reporter) }}</span>
+                    </Button>
+                  </ReporterMenu>
+                  <span v-else class="truncate">{{ personName(ticket.reporter) }}</span>
+                </dd>
+              </template>
 
               <dt class="flex h-9 items-center gap-2 text-muted-foreground">
                 <Tag class="size-4 opacity-70" aria-hidden="true" />Labels

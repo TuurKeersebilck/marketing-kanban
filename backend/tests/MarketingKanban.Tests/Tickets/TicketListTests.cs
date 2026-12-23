@@ -79,7 +79,7 @@ public class TicketListTests(PostgresFixture fixture) : DatabaseTestBase(fixture
             {
                 Id = Guid.NewGuid(), BoardId = _board.Id, ColumnId = column, Number = n, Title = $"Ticket {n}", Position = $"a{n:D6}",
                 IsArchived = archived, ArchivedAt = archived ? start.AddMinutes(n) : null,
-                CreatedById = _member.Id, CreatedAt = start, UpdatedAt = start,
+                CreatedById = _member.Id, ReporterId = _member.Id, CreatedAt = start, UpdatedAt = start,
             };
             db.Tickets.Add(t);
             db.TicketAssignees.AddRange(new TicketAssignee { TicketId = t.Id, UserId = _member.Id, AssignedAt = start },

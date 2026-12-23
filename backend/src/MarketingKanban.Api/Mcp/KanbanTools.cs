@@ -23,7 +23,7 @@ public sealed record McpSearchHit(string Ticket, string Title, string Board, str
 public sealed record McpTicketRow(string Ticket, string Title, string Board, string Column, string? DueDate, string? Priority, IReadOnlyList<string> Assignees, IReadOnlyList<string> Labels, string Url);
 public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tickets);
 public sealed record McpComment(string Author, DateTimeOffset At, string Html);
-public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string? DescriptionHtml, int Attachments, IReadOnlyList<McpComment> Comments);
+public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string Reporter, string? DescriptionHtml, int Attachments, IReadOnlyList<McpComment> Comments);
 public sealed record McpHelp(string Topic, string Title, string Summary, string? Text);
 /// <summary><paramref name="Cannot"/> says for each thing who can; <paramref name="Note"/> when the board itself is what stops things.</summary>
 public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, string? Note, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
@@ -87,7 +87,7 @@ public sealed partial class KanbanTools(
     }
 
     [McpServerTool(Name = "get_ticket", Title = "Show a ticket", ReadOnly = true, OpenWorld = false)]
-    [Description("One ticket with its description (HTML) and comments, newest first.")]
+    [Description("One ticket with its description (HTML), who asked for it (reporter) and comments, newest first.")]
     public async Task<McpTicket> GetTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
@@ -252,7 +252,7 @@ public sealed partial class KanbanTools(
 
     private async Task<McpTicket> DetailsAsync(BoardDto b, TicketDto t, CancellationToken ct) => new(
         Row(t, b.Prefix, b.Name, b.Columns), t.IsArchived, b.Columns.Any(c => c.Id == t.ColumnId && c.Category == ColumnCategory.Done),
-        t.CreatedBy.DisplayName, t.Description, t.Badges.Attachments,
+        t.CreatedBy.DisplayName, t.Reporter!.DisplayName, t.Description, t.Badges.Attachments,
         (await comments.ListAsync(b.Id, t.Id, ct)).Select(c => new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body)).ToList());
 
     private McpTicketRow Row(TicketDto t, string prefix, string board, IReadOnlyList<ColumnDto> columns) => new(
