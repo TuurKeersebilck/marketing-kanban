@@ -52,7 +52,7 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<long>("Size")
                         .HasColumnType("bigint");
 
-                    b.Property<Guid>("TicketId")
+                    b.Property<Guid?>("TicketId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("UploadedById")
@@ -1477,8 +1477,7 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasOne("MarketingKanban.Domain.Entities.Ticket", "Ticket")
                         .WithMany("Attachments")
                         .HasForeignKey("TicketId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("MarketingKanban.Domain.Entities.User", "UploadedBy")
                         .WithMany()

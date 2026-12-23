@@ -21,6 +21,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
 ### Fixed
+- Deleting a ticket no longer breaks the images in tickets and recurring tickets that copied its description (#217)
 - A deleted comment disappears from the bell, and from emails that still have to go out. After an edit, both show the new text (#216)
 - On a server without a CDN in front, someone could get around the limit on sign-in attempts per address by making up addresses. The limit per email address did hold (#215)
 - Adding a link to the description of a recurring ticket saved the ticket and closed the window (#192)

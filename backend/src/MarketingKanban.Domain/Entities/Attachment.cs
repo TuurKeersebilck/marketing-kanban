@@ -16,7 +16,12 @@ public class Attachment
 
     public Guid Id { get; set; }
     public Guid BoardId { get; set; }
-    public Guid TicketId { get; set; }
+
+    /// <summary>
+    /// The ticket it was uploaded to. Null for an inline image whose ticket was deleted while another description of the
+    /// board still shows it (#217): then the daily sweep removes it once nothing does.
+    /// </summary>
+    public Guid? TicketId { get; set; }
 
     /// <summary>An image pasted or dropped into the description, not a file in the list.</summary>
     public bool IsInline { get; set; }
@@ -30,7 +35,7 @@ public class Attachment
     public Guid UploadedById { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
-    public Ticket Ticket { get; set; } = null!;
+    public Ticket? Ticket { get; set; }
     public User UploadedBy { get; set; } = null!;
 
     /// <summary>Where the description links an inline image (DescriptionSanitizer keeps only these).</summary>
