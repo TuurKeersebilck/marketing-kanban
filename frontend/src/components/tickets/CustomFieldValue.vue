@@ -55,7 +55,7 @@ function commit() {
   if (text !== before) {
     value = props.field.type === "Number" && text ? parseNumber(text) : text || null;
     if (text && value === null) {
-      error.value = "Enter a number with at most 2 decimals.";
+      error.value = "Enter a number with at most 2 decimals, below a trillion.";
       return; // what was typed stays, to correct it
     }
   }

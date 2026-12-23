@@ -88,6 +88,9 @@ export const CUSTOM_FIELD_MAX_PER_BOARD = 20;
 export const CUSTOM_FIELD_MAX_OPTIONS = 50;
 export const CUSTOM_FIELD_MAX_TEXT = 500;
 
+/** The fields on screen aren't the board's any more: read the board again. */
+export const isStaleFieldError = (error: { code: string } | null) => error?.code === "FIELDS_CHANGED" || error?.code === "FIELD_NOT_FOUND";
+
 /** A board's own fields (#197). Every change returns the board, with its fields in order. */
 export const customFieldService = {
   async add(boardId: string, name: string, type: CustomFieldType, options: string[]): Promise<Board> {

@@ -81,7 +81,7 @@ describe("CustomFieldValue (#197)", () => {
     await input.trigger("focus");
     await input.setValue("a lot");
     await input.trigger("blur");
-    expect(w.get("[role=alert]").text()).toBe("Enter a number with at most 2 decimals.");
+    expect(w.get("[role=alert]").text()).toBe("Enter a number with at most 2 decimals, below a trillion.");
     expect(input.attributes("aria-invalid")).toBe("true");
     expect(input.element.value).toBe("a lot");
     expect(saved(w)).toEqual([]);

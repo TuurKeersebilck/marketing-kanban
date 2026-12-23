@@ -17,6 +17,7 @@ import {
   type BoardField,
   type CustomFieldType,
   type FieldUsage,
+  isStaleFieldError as isStale,
 } from "@/services/boards";
 
 /** Add one of the board's own fields, or change one (#197): its name, and a dropdown's options. */
@@ -26,7 +27,12 @@ const props = defineProps<{
   field: BoardField | null;
 }>();
 const open = defineModel<boolean>("open", { required: true });
-const emit = defineEmits<{ saved: [board: Board]; remove: [field: BoardField] }>();
+const emit = defineEmits<{
+  saved: [board: Board];
+  remove: [field: BoardField];
+  /** Someone else changed or deleted it meanwhile: the board on screen is out of date. */
+  stale: [];
+}>();
 const toast = useAppToast();
 
 const name = ref("");
@@ -132,7 +138,10 @@ async function submit() {
     field
       ? customFieldService.change(boardId, field.key, title, changed, removed.value.map((o) => o.id))
       : customFieldService.add(boardId, title, type.value, choices.map((o) => o.name)));
-  if (!board) return;
+  if (!board) {
+    if (isStale(error.value)) emit("stale");
+    return;
+  }
   emit("saved", board);
   open.value = false;
   toast.success(field ? `Field ${title} saved` : `Field ${title} added`);

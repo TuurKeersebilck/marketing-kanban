@@ -20,7 +20,7 @@ import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { CUSTOM_FIELD_TYPES, fieldIcon, fieldLabel, TICKET_FIELDS } from "@/lib/ticketFields";
-import { boardService, CUSTOM_FIELD_MAX_PER_BOARD, customFieldService, type Board, type BoardField } from "@/services/boards";
+import { boardService, CUSTOM_FIELD_MAX_PER_BOARD, customFieldService, isStaleFieldError, type Board, type BoardField } from "@/services/boards";
 
 /**
  * Board settings → Fields: the order of the ticket's properties and which ones show, for everyone on the board (#196), and
@@ -49,7 +49,13 @@ const defaults = computed(() => {
 /** With several of its own only the server knows which was added first: Reset stays available then. */
 const isDefault = computed(() => custom.value.length < 2 && fields.value.every((f, i) => !f.isHidden && f.key === defaults.value[i]!.key));
 
-const { execute: arrange } = useApiCall(boardService.arrangeFields, { errorToast: true });
+const { execute: reread } = useApiCall(boardService.get);
+async function refresh() {
+  const board = await reread(props.board.id);
+  if (board) emit("changed", board);
+}
+
+const { execute: arrange, error: arrangeError } = useApiCall(boardService.arrangeFields, { errorToast: true });
 /** What still has to go to the server: every field in order, or an empty list for the default. */
 let next: BoardField[] | null = null;
 /** One request at a time; a change made meanwhile goes after it. When one fails, what the server has comes back. */
@@ -72,6 +78,7 @@ async function save(list = fields.value) {
   next = null;
   saving.value = false;
   fields.value = [...saved];
+  if (isStaleFieldError(arrangeError.value)) await refresh();
 }
 
 function onDragEnd() {
@@ -119,7 +126,7 @@ const confirmOpen = ref(false);
 /** How many tickets lose something: undefined while it is read, null when that failed. */
 const inUse = ref<number | null>();
 const { execute: readUsage } = useApiCall(customFieldService.usage);
-const { execute: sendRemove } = useApiCall(customFieldService.remove, { errorToast: true });
+const { execute: sendRemove, error: removeError } = useApiCall(customFieldService.remove, { errorToast: true });
 async function askDelete(field: BoardField) {
   dialogOpen.value = false;
   deleteTarget.value = field;
@@ -138,7 +145,10 @@ async function remove() {
   const target = deleteTarget.value;
   if (!target) return;
   const updated = await sendRemove(props.board.id, target.key);
-  if (!updated) return;
+  if (!updated) {
+    if (isStaleFieldError(removeError.value)) await refresh();
+    return;
+  }
   emit("changed", updated);
   toast.success(`Field ${fieldLabel(target)} deleted`);
 }
@@ -240,7 +250,7 @@ async function remove() {
     </div>
     <p class="sr-only" role="status">{{ announced }}</p>
 
-    <FieldDialog v-model:open="dialogOpen" :board-id="board.id" :field="editing" @saved="(b) => emit('changed', b)" @remove="askDelete" />
+    <FieldDialog v-model:open="dialogOpen" :board-id="board.id" :field="editing" @saved="(b) => emit('changed', b)" @remove="askDelete" @stale="refresh" />
     <AlertDialog v-model:open="confirmOpen">
       <AlertDialogContent>
         <AlertDialogHeader>

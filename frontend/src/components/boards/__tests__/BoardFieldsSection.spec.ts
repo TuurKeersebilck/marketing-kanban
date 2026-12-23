@@ -5,7 +5,7 @@ import { boardService, customFieldService, type Board, type BoardField } from "@
 
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
-  boardService: { arrangeFields: vi.fn() },
+  boardService: { arrangeFields: vi.fn(), get: vi.fn() },
   customFieldService: { add: vi.fn(), change: vi.fn(), usage: vi.fn(), remove: vi.fn() },
 }));
 const error = vi.fn();
@@ -143,6 +143,20 @@ describe("BoardFieldsSection (#196)", () => {
     expect(customFieldService.remove).toHaveBeenCalledWith("b1", "f1");
     expect(wrapper.emitted("changed")).toHaveLength(1);
     expect(success).toHaveBeenCalledWith("Field Budget deleted");
+    wrapper.unmount();
+  });
+
+  it("reads the board again when someone else changed the fields meanwhile", async () => {
+    const fresh = board([...list(...DEFAULT), own("f2", "Reach")]);
+    vi.mocked(boardService.get).mockResolvedValue(fresh);
+    vi.mocked(boardService.arrangeFields).mockRejectedValue({
+      isAxiosError: true, response: { status: 400, data: { code: "FIELDS_CHANGED", message: "Someone else changed the fields." } },
+    });
+    const wrapper = mountIt(board([...list(...DEFAULT), own("f1", "Budget")]));
+    await wrapper.get("[data-testid=field-row-labels] [data-testid=field-show]").trigger("click");
+    await flushPromises();
+    expect(error).toHaveBeenCalledWith("Someone else changed the fields.");
+    expect(wrapper.emitted("changed")).toEqual([[fresh]]);
     wrapper.unmount();
   });
 

@@ -39,7 +39,7 @@ public sealed class BoardFieldService(IAppDbContext db, IAccessService access, B
         var custom = await db.CustomFields.Where(f => f.BoardId == boardId).Select(f => f.Id).ToListAsync(ct);
         var order = fields.Select(f => f.Key).ToArray();
         if (order.Distinct().Count() != order.Length || order.Except(TicketFields.BuiltIn).Except(custom.Select(CustomField.KeyOf)).Any())
-            throw new ValidationException("FIELDS_CHANGED", "The fields of this board changed in the meantime. Reload the page.");
+            throw new ValidationException("FIELDS_CHANGED", "Someone else changed the fields of this board in the meantime. Make your change again.");
         var hidden = fields.Where(f => f.IsHidden).Select(f => f.Key).ToArray();
 
         await db.Boards.Where(b => b.Id == boardId)

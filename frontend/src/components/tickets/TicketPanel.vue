@@ -195,6 +195,7 @@ function onTitleInput(event: Event) {
 /** `keepDescription`: leave the editor alone (a failed save mustn't throw away what was typed). */
 function fill(from: Ticket, keepDescription = false) {
   ticket.value = from;
+  if (from.isArchived) pending.value = {}; // read-only now: show what the server has
   loadedWithEdit = props.board.permissions.includes("TicketEdit");
   draft.title = committedTitle.value = from.title;
   draft.dueDate = from.dueDate;
@@ -256,8 +257,12 @@ watch(unsaved, (now) => {
 });
 /** Only for the ticket still shown: an answer for the one left behind doesn't speak for this one. */
 function settle(current: Ticket, ok: boolean) {
-  if (ticket.value?.id === current.id) outcome.value = ok ? "saved" : "failed";
+  if (ticket.value?.id !== current.id) return;
+  if (!ok) runFailed = true;
+  outcome.value = ok && !runFailed ? "saved" : "failed";
 }
+/** One of the changes sent together was refused: the ones after it don't make that "Saved". */
+let runFailed = false;
 /** A field save's outcome: like settle, and it decides whether Retry is offered. */
 function settleFields(current: Ticket, ok: boolean, canRetry = false) {
   if (ticket.value?.id !== current.id) return;
@@ -327,6 +332,7 @@ async function save() {
     return;
   }
   saving.value = true;
+  runFailed = false;
   let finished!: () => void;
   saveDone = new Promise((resolve) => (finished = resolve));
   try {
@@ -336,6 +342,7 @@ async function save() {
     } while (saveAgain && editable.value && !busy.value);
   } finally {
     saving.value = false;
+    runFailed = false;
     finished();
   }
 }
@@ -574,8 +581,10 @@ function saveLeft() {
   const running = saveDone;
   void (async () => {
     await running;
-    try {
-      if (fieldsChanged) {
+    // Each on its own: one the server refuses doesn't take the others with it.
+    const sends: (() => Promise<Ticket>)[] = [];
+    if (fieldsChanged)
+      sends.push(async () => {
         const fresh = await ticketService.get(left.boardId, left.id);
         const fields: TicketFields = {
           title: changed.title ? snapshot.title : fresh.title,
@@ -583,14 +592,20 @@ function saveLeft() {
           dueDate: changed.dueDate ? snapshot.dueDate : fresh.dueDate,
           priority: changed.priority ? snapshot.priority : fresh.priority,
         };
-        emit("changed", await ticketService.update(left.boardId, left.id, fields, fresh.version));
+        return ticketService.update(left.boardId, left.id, fields, fresh.version);
+      });
+    // What the running save got through is gone from here already.
+    for (const [fieldId, value] of Object.entries(custom))
+      sends.push(() => ticketService.setField(left.boardId, left.id, fieldId, value));
+    let failed = 0;
+    for (const send of sends) {
+      try {
+        emit("changed", await send());
+      } catch {
+        failed++;
       }
-      // What the running save got through is gone from here already.
-      for (const [fieldId, value] of Object.entries(custom))
-        emit("changed", await ticketService.setField(left.boardId, left.id, fieldId, value));
-    } catch {
-      toast.error(`Your last change to ${left.key} wasn't saved.`);
     }
+    if (failed) toast.error(failed === 1 ? `Your last change to ${left.key} wasn't saved.` : `Your last ${failed} changes to ${left.key} weren't saved.`);
   })();
 }
 onBeforeUnmount(saveLeft);
@@ -869,6 +884,11 @@ async function setArchived(archived: boolean, undo = false) {
   // After a running save: its answer, arriving last, would undo the archive on screen.
   if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
+  if (archived && unsaved.value) {
+    // Something that didn't arrive before (Retry): archived it can't be saved any more. When it fails again, that says why.
+    await save();
+    if (ticket.value?.id !== current.id || unsaved.value || busy.value) return;
+  }
   busy.value = true;
   try {
     const updated = await sendArchived(current, archived, undo);
