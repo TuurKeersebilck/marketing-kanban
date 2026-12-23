@@ -8,6 +8,7 @@ import HelpLink from "../HelpLink.vue";
 
   <h3>The side panel</h3>
   <p>Click a card to open the ticket in the side panel. The address changes to the ticket's key (for example <code>/b/SOC/SOC-012</code>), so you can send it to someone: <strong>Copy link</strong> at the top of the panel copies it for you. <kbd>Esc</kbd> or the close button closes the panel.</p>
+  <p>On a computer the panel takes two thirds of the window. The button with the two arrows next to the close button shows the ticket <strong>full screen</strong>, and back. The app remembers your choice in this browser. When there is room, the ticket's properties sit on the right of the description.</p>
   <p>There is no save button: every field saves by itself. Next to the ticket's key, the panel shows <strong>Saving…</strong> while a change is on its way and <strong>Saved</strong> once it is kept. <strong>Not saved</strong> means it didn't arrive: when the connection dropped your change stays in the field and <strong>Retry</strong> sends it again; when the value was refused (too long, for example), the field shows what is saved.</p>
   <ul>
     <li><strong>Title</strong>: saved when you press <kbd>Enter</kbd> or click away. Up to 200 characters.</li>
