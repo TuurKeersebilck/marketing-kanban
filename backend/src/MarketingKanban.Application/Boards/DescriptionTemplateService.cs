@@ -1,0 +1,99 @@
+using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Authorization;
+using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Entities;
+using MarketingKanban.Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
+
+namespace MarketingKanban.Application.Boards;
+
+public sealed record DescriptionTemplateDto(Guid Id, string Name, string Body);
+
+/// <summary>
+/// Board settings → Description templates (business-rules#Description templates). Board Admins make them; everyone on the
+/// board reads them, to start a description from. Filling one in happens in the editor: the ticket only ever gets a text.
+/// </summary>
+public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService access, IDescriptionSanitizer sanitizer, TimeProvider time)
+{
+    /// <summary>By name.</summary>
+    public async Task<IReadOnlyList<DescriptionTemplateDto>> ListAsync(Guid boardId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardView, boardId, ct);
+        return await db.DescriptionTemplates.AsNoTracking().Where(t => t.BoardId == boardId).OrderBy(t => t.NormalizedName)
+            .Select(t => new DescriptionTemplateDto(t.Id, t.Name, t.Body)).ToListAsync(ct);
+    }
+
+    public async Task<DescriptionTemplateDto> CreateAsync(Guid boardId, string name, string? body, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardManage, boardId, ct);
+        var (validName, validBody) = Valid(name, body);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        await EnsureFreeAsync(boardId, validName, null, ct);
+        // Under the board lock, so parallel creates can't pass the limit together.
+        if (await db.DescriptionTemplates.CountAsync(t => t.BoardId == boardId, ct) >= DescriptionTemplate.MaxPerBoard)
+            throw new ConflictException("TEMPLATE_LIMIT", $"A board can have at most {DescriptionTemplate.MaxPerBoard} description templates.");
+        var template = new DescriptionTemplate
+        {
+            Id = Guid.NewGuid(), BoardId = boardId, Name = validName, NormalizedName = DescriptionTemplate.Normalize(validName), Body = validBody,
+            CreatedAt = time.GetUtcNow(),
+        };
+        db.DescriptionTemplates.Add(template);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new DescriptionTemplateDto(template.Id, template.Name, template.Body);
+    }
+
+    public async Task<DescriptionTemplateDto> UpdateAsync(Guid boardId, Guid templateId, string name, string? body, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardManage, boardId, ct);
+        var (validName, validBody) = Valid(name, body);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        var template = await db.DescriptionTemplates.SingleOrDefaultAsync(t => t.Id == templateId && t.BoardId == boardId, ct) ?? throw NotFound();
+        await EnsureFreeAsync(boardId, validName, templateId, ct);
+        (template.Name, template.NormalizedName, template.Body) = (validName, DescriptionTemplate.Normalize(validName), validBody);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new DescriptionTemplateDto(template.Id, template.Name, template.Body);
+    }
+
+    /// <summary>Tickets started from it keep their text.</summary>
+    public async Task DeleteAsync(Guid boardId, Guid templateId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardManage, boardId, ct);
+        // The board lock: an update of it at the same moment saves first, or finds it gone.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockBoardAsync(boardId, ct);
+        if (await db.DescriptionTemplates.Where(t => t.Id == templateId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
+            throw NotFound();
+        await tx.CommitAsync(ct);
+    }
+
+    private (string Name, string Body) Valid(string name, string? body)
+    {
+        var errors = new Dictionary<string, string[]>();
+        name = new string([.. name.Where(c => !char.IsControl(c))]).Trim();
+        if (name.Length is 0 or > DescriptionTemplate.MaxNameLength)
+            errors["name"] = [$"Use 1 to {DescriptionTemplate.MaxNameLength} characters."];
+        var clean = sanitizer.SanitizeTemplate(body);
+        if (clean is null)
+            errors["body"] = ["Write the text a description starts with."];
+        else if (clean.Length > Ticket.MaxDescriptionLength)
+            errors["body"] = ["This text is too long."];
+        return errors.Count > 0 ? throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.", errors) : (name, clean!);
+    }
+
+    private async Task EnsureFreeAsync(Guid boardId, string name, Guid? except, CancellationToken ct)
+    {
+        var normalized = DescriptionTemplate.Normalize(name);
+        if (await db.DescriptionTemplates.AnyAsync(t => t.BoardId == boardId && t.NormalizedName == normalized && t.Id != except, ct))
+            throw new ConflictException("TEMPLATE_NAME_TAKEN", "This board already has a description template with that name.");
+    }
+
+    private static NotFoundException NotFound() => new("TEMPLATE_NOT_FOUND", "This description template doesn't exist anymore.");
+
+    /// <summary>Same lock as LabelService: a no-op update of the board row.</summary>
+    private Task LockBoardAsync(Guid boardId, CancellationToken ct) =>
+        db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
+}

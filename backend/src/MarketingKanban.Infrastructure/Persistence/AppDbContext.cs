@@ -38,6 +38,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TicketWatcher> TicketWatchers => Set<TicketWatcher>();
     public DbSet<CustomField> CustomFields => Set<CustomField>();
     public DbSet<TicketFieldValue> TicketFieldValues => Set<TicketFieldValue>();
+    public DbSet<DescriptionTemplate> DescriptionTemplates => Set<DescriptionTemplate>();
     public DbSet<NotificationDefault> NotificationDefaults => Set<NotificationDefault>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
     public DbSet<PendingNotification> PendingNotifications => Set<PendingNotification>();
