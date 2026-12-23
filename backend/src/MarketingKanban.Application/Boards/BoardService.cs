@@ -161,6 +161,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
             prefix = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Prefix).SingleAsync(ct);
             files = await db.Attachments.Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
             await db.Tickets.Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
+            await db.Attachments.Where(a => a.BoardId == boardId).ExecuteDeleteAsync(ct); // images without a ticket (#217)
             await db.RecurringTasks.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
             // An invite that was only about this board has no reason left (#190). One a Workspace Admin made, or with other
             // boards on it, only loses this board (cascade).

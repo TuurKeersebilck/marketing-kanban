@@ -1,4 +1,5 @@
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Attachments;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Notifications;
 using MarketingKanban.Domain.Authorization;
@@ -715,18 +716,24 @@ public sealed class TicketService(
 
     /// <summary>
     /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
-    /// never goes down. Its attachment files are deleted too (#22); comments go by the cascade (#25).
+    /// never goes down. Its attachment files are deleted too (#22),
+    /// except images another description still shows; comments go by the cascade (#25).
     /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketDelete, boardId, ct);
-        // One statement without the xmin condition: an edit saved at the same moment can't make it fail,
+        // Without the xmin condition: an edit saved at the same moment can't make it fail,
         // and of two deletes at once the second finds nothing (404). Activity, assignments, labels and
         // attachment rows go by the FK cascade; the files after it. A file uploaded while this runs is
         // left without a row, and the daily sweep removes it.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Images that a copy of its description still shows stay, without a ticket (#217).
+        await InlineImages.Shown(db, besides: ticketId).Where(a => a.TicketId == ticketId && a.BoardId == boardId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.TicketId, (Guid?)null), ct);
         var files = await db.Attachments.Where(a => a.TicketId == ticketId && a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
         if (await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
             throw NotFound();
+        await tx.CommitAsync(ct);
         foreach (var id in files)
             storage.Delete(id);
         await events.TicketDeletedAsync(boardId, ticketId, currentUser.UserId!.Value, ct);
