@@ -11,7 +11,7 @@ import ForgotPasswordView from "@/views/ForgotPasswordView.vue";
 import ResetPasswordView from "@/views/ResetPasswordView.vue";
 import { authService } from "@/services/auth";
 import { inviteService } from "@/services/invites";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 
 vi.mock("@/services/auth", async (orig) => ({
   ...(await orig<typeof import("@/services/auth")>()),

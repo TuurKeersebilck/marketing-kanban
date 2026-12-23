@@ -4,7 +4,8 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import ConnectView from "@/views/ConnectView.vue";
 import { routes } from "@/router";
-import { browser, installAuthGuard } from "@/router/guards";
+import { installAuthGuard } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { mcpService } from "@/services/mcp";
 import { useAuthStore } from "@/stores/auth";
 

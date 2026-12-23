@@ -21,6 +21,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
 ### Fixed
+- After an update, a tab that was still open loads the new version when a page needs it, where a click used to do nothing. A ticket's text editor that can't be loaded says so. And a file that wasn't found during the update is no longer remembered for a year (#218)
 - Deleting a ticket no longer breaks the images in tickets and recurring tickets that copied its description (#217)
 - A deleted comment disappears from the bell, and from emails that still have to go out. After an edit, both show the new text (#216)
 - On a server without a CDN in front, someone could get around the limit on sign-in attempts per address by making up addresses. The limit per email address did hold (#215)

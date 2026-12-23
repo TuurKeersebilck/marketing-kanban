@@ -1,6 +1,7 @@
 import type { RouteRecordNormalized, Router } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { setUnauthorizedHandler } from "@/services/api";
+import { browser } from "@/lib/browser";
 
 /**
  * Only same-app paths: "/boards/x" yes, "//evil.example" or "https://evil.example" no, so the
@@ -11,16 +12,6 @@ export function safeRedirect(value: unknown): string {
     ? value
     : "/";
 }
-
-/**
- * Full page loads, not router pushes: they drop every store, so nothing of the previous user
- * (boards, permissions) survives into the next sign-in on the same tab. An object so tests can spy on it.
- */
-export const browser = {
-  assign(url: string) {
-    window.location.assign(url);
-  },
-};
 
 /** The login URL, remembering where the user was unless that is the home page. */
 export function loginUrl(returnTo?: string): string {

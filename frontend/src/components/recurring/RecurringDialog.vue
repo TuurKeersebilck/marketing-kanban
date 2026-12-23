@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { ChevronDown, Loader2, Repeat } from "@lucide/vue";
 import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import AssigneeMenu from "@/components/tickets/AssigneeMenu.vue";
@@ -17,8 +17,9 @@ import { WEEKDAYS, recurringService, type Frequency, type RecurringTask, type Re
 import { TICKET_PRIORITIES, type TicketPriority, type UserRef } from "@/services/tickets";
 import type { Column } from "@/services/boards";
 import type { Label } from "@/services/labels";
+import { lazyComponent } from "@/lib/lazyComponent";
 
-const DescriptionEditor = defineAsyncComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
+const DescriptionEditor = lazyComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
 
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{

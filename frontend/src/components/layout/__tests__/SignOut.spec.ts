@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import App from "@/App.vue";
 import { routes } from "@/router";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { authService } from "@/services/auth";
 import { useAuthStore } from "@/stores/auth";
 

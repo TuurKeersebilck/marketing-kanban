@@ -35,7 +35,8 @@ import WorkspaceLogo from "./WorkspaceLogo.vue";
 import CreateBoardDialog from "@/components/boards/CreateBoardDialog.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
-import { browser, loginUrl } from "@/router/guards";
+import { loginUrl } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { useTheme, type ThemePreference } from "@/composables/useTheme";
 
 const workspace = useWorkspaceStore();

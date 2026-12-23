@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import type { Component } from "vue";
 import { routes } from "@/router";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { authService } from "@/services/auth";

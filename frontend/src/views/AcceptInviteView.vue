@@ -9,7 +9,7 @@ import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
 import { inviteService } from "@/services/invites";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import SignInGate from "@/components/auth/SignInGate.vue";
 import OrDivider from "@/components/auth/OrDivider.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
