@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
@@ -9,8 +9,9 @@ import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { descriptionTemplateService, TEMPLATE_MAX_NAME, type DescriptionTemplate } from "@/services/descriptionTemplates";
 import { TICKET_MAX_DESCRIPTION } from "@/services/tickets";
+import { lazyComponent } from "@/lib/lazyComponent";
 
-const DescriptionEditor = defineAsyncComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
+const DescriptionEditor = lazyComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
 
 /** Add a description template, or change one (#192). */
 const props = defineProps<{

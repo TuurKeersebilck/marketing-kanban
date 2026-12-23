@@ -6,7 +6,7 @@ import AuthCard from "@/components/auth/AuthCard.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import { Button } from "@/components/ui/button";
 import { useApiCall } from "@/composables/useApiCall";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 import { mcpService, type Consent, type ConnectRequest } from "@/services/mcp";
 import { useAuthStore } from "@/stores/auth";
 

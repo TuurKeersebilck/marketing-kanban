@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { until } from "@vueuse/core";
 import {
   Archive,
@@ -78,9 +78,10 @@ import TicketTimeline from "@/components/tickets/TicketTimeline.vue";
 import { ATTACHMENT_MAX_BYTES, attachmentService } from "@/services/attachments";
 import { descriptionTemplateService, type DescriptionTemplate } from "@/services/descriptionTemplates";
 import { labelService, pickLabelColor, type Label as BoardLabel } from "@/services/labels";
+import { lazyComponent } from "@/lib/lazyComponent";
 
 // Tiptap is most of the editor's weight: loaded when a panel first shows a description, not with the board.
-const DescriptionEditor = defineAsyncComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
+const DescriptionEditor = lazyComponent(() => import("@/components/tickets/DescriptionEditor.vue"));
 
 const props = defineProps<{
   board: Board;

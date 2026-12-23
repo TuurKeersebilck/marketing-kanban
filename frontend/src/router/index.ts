@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import { installAuthGuard, loadComponents } from "./guards";
+import { installLoadErrorHandler } from "./loadErrors";
 import { APP_NAME } from "./title";
 import { useAuthStore } from "@/stores/auth";
 import { queryClient } from "@/lib/queryClient";
@@ -186,6 +187,7 @@ function whenIdle(task: () => void) {
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(), routes });
   installAuthGuard(router);
+  installLoadErrorHandler(router);
   router.afterEach((to) => {
     document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
   });

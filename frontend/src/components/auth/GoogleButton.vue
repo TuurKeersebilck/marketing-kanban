@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useApiCall } from "@/composables/useApiCall";
 import type { GoogleError } from "@/composables/useGoogleError";
 import { authService, type GoogleStart } from "@/services/auth";
-import { browser } from "@/router/guards";
+import { browser } from "@/lib/browser";
 
 /** "Continue with Google" (#200), with what went wrong the previous time above it. */
 const props = defineProps<{
