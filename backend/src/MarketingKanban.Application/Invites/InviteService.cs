@@ -25,6 +25,15 @@ public sealed record InviteDetails(string Email, string WorkspaceName, Workspace
 
 public sealed record InviteBoardInput(Guid BoardId, BoardRole Role);
 
+public sealed record InviteBoardDto(Guid BoardId, string Name, BoardRole Role);
+
+/// <summary>An invite nobody has accepted yet, expired ones included (#199).</summary>
+public sealed record OpenInviteDto(Guid Id, string Email, WorkspaceRole WorkspaceRole, IReadOnlyList<InviteBoardDto> Boards,
+    string InvitedBy, DateTimeOffset InvitedAt, DateTimeOffset ExpiresAt);
+
+/// <summary>What a Board Admin sees of one: only their own board, and not that there is more.</summary>
+public sealed record BoardInviteDto(Guid Id, string Email, BoardRole Role, DateTimeOffset ExpiresAt);
+
 public sealed class InviteService(
     IAppDbContext db,
     IAccessService access,
@@ -102,6 +111,89 @@ public sealed class InviteService(
         await db.SaveChangesAsync(ct);
         return new InviteResult(InviteOutcome.Invited, email);
     }
+
+    /// <summary>Settings → Users: everyone who still has to accept. First whose time runs out first.</summary>
+    public async Task<IReadOnlyList<OpenInviteDto>> ListAsync(CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
+        return await Details(db.Invites.Where(i => i.AcceptedAt == null)).ToListAsync(ct);
+    }
+
+    private IQueryable<OpenInviteDto> Details(IQueryable<Invite> invites) =>
+        invites.AsNoTracking().OrderBy(i => i.ExpiresAt).ThenBy(i => i.Email).Select(i => new OpenInviteDto(
+            i.Id, i.Email, i.WorkspaceRole,
+            i.Boards.OrderBy(b => b.Board.Name).Select(b => new InviteBoardDto(b.BoardId, b.Board.Name, b.Role)).ToList(),
+            db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).Single(), i.CreatedAt, i.ExpiresAt));
+
+    /// <summary>Other rights on the same invite: the link and the time left stay, and no mail goes out.</summary>
+    public async Task<OpenInviteDto> ChangeAsync(Guid id, WorkspaceRole role, IReadOnlyList<InviteBoardInput> boards, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
+        await using var tx = await LockAsync(id, ct);
+        var invite = await OpenInviteAsync(id, ct);
+        await SetAccessAsync(invite, role, boards, ct);
+        invite.ByWorkspaceAdmin = true;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await Details(db.Invites.Where(i => i.Id == id)).SingleAsync(ct);
+    }
+
+    /// <summary>A new link and a new 7 days, with the same rights. Also for an expired invite.</summary>
+    public async Task<OpenInviteDto> ResendAsync(Guid id, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
+        await using var tx = await LockAsync(id, ct);
+        var invite = await OpenInviteAsync(id, ct);
+        await SendAsync(invite, invite.Email, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await Details(db.Invites.Where(i => i.Id == id)).SingleAsync(ct);
+    }
+
+    /// <summary>The link stops working at once.</summary>
+    public async Task WithdrawAsync(Guid id, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
+        await using var tx = await LockAsync(id, ct);
+        db.Invites.Remove(await OpenInviteAsync(id, ct));
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Board settings → Members: who was invited to this board and hasn't accepted.</summary>
+    public async Task<IReadOnlyList<BoardInviteDto>> ListForBoardAsync(Guid boardId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardInvite, boardId, ct);
+        return await db.Invites.AsNoTracking().Where(i => i.AcceptedAt == null)
+            .SelectMany(i => i.Boards.Where(b => b.BoardId == boardId), (i, b) => new { i.Id, i.Email, b.Role, i.ExpiresAt })
+            .OrderBy(x => x.ExpiresAt).ThenBy(x => x.Email)
+            .Select(x => new BoardInviteDto(x.Id, x.Email, x.Role, x.ExpiresAt)).ToListAsync(ct);
+    }
+
+    /// <summary>Takes this board off the invite. The invite itself goes too when it was only about boards and none is left.</summary>
+    public async Task WithdrawFromBoardAsync(Guid boardId, Guid id, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.BoardInvite, boardId, ct);
+        await using var tx = await LockAsync(id, ct);
+        var invite = await OpenInviteAsync(id, ct);
+        // An invite for another board only looks the same as one that doesn't exist.
+        if (invite.Boards.RemoveAll(b => b.BoardId == boardId) == 0)
+            throw InviteNotFound();
+        if (invite.Boards.Count == 0 && !invite.ByWorkspaceAdmin)
+            db.Invites.Remove(invite);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static NotFoundException InviteNotFound() =>
+        new("INVITE_NOT_FOUND", "This invitation isn't open anymore: it was accepted or withdrawn.");
+
+    private async Task<IDbContextTransaction> LockAsync(Guid id, CancellationToken ct) =>
+        await LockAsync(await db.Invites.Where(i => i.Id == id).Select(i => i.NormalizedEmail).SingleOrDefaultAsync(ct) ?? throw InviteNotFound(), ct);
+
+    /// <summary>Read under the lock, so not one that was just accepted or withdrawn.</summary>
+    private async Task<Invite> OpenInviteAsync(Guid id, CancellationToken ct) =>
+        await db.Invites.Include(i => i.Boards).SingleOrDefaultAsync(i => i.Id == id && i.AcceptedAt == null, ct) ?? throw InviteNotFound();
 
     /// <summary>
     /// One at a time per email address, until the transaction ends: two boards inviting the same person, or an invite
