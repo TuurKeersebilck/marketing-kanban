@@ -19,6 +19,7 @@ import { useAppToast } from "@/composables/useAppToast";
 import { FEEDBACK_QUESTIONS, FEEDBACK_TYPES, feedbackText } from "@/lib/feedback";
 import { fullDateTime } from "@/lib/relativeTime";
 import { copyText } from "@/lib/ticketLink";
+import type { ApiError } from "@/lib/apiError";
 import { feedbackService, type FeedbackReport, type FeedbackRow } from "@/services/feedback";
 
 /** One report in full (#198): read it, copy it, mark it as done or delete it. */
@@ -29,34 +30,41 @@ const emit = defineEmits<{ changed: [] }>();
 const toast = useAppToast();
 
 const report = ref<FeedbackReport | null>(null);
-const { execute: read, error } = useApiCall(feedbackService.get);
+const { execute: read, error: readError } = useApiCall(feedbackService.get);
+/** This report's own: a slow request for one opened before can fail later. */
+const error = ref<ApiError | null>(null);
 const gone = computed(() => error.value?.code === "FEEDBACK_NOT_FOUND");
 async function load() {
   const id = props.row?.id;
   if (!id) return;
   report.value = null;
+  error.value = null;
   const loaded = await read(id);
   if (props.row?.id !== id) return;
-  if (loaded) report.value = loaded;
-  else if (gone.value) emit("changed");
+  if (loaded) {
+    report.value = loaded;
+    return;
+  }
+  error.value = readError.value;
+  if (gone.value) emit("changed");
 }
-watch(open, (isOpen) => isOpen && void load(), { immediate: true });
+watch(() => (open.value ? props.row?.id : undefined), (id) => id && void load(), { immediate: true });
 
 /** What didn't work is said in a toast; when someone else deleted it, the list is read again as well. */
 const { execute: send, loading: sending, error: sendError } = useApiCall(async (action: () => Promise<void>) => {
   await action();
   return true;
 }, { errorToast: true });
-async function run(action: () => Promise<void>, message: string) {
+async function run(id: string, action: () => Promise<void>, message: string) {
   const ok = await send(action);
   if (!ok && sendError.value?.code !== "FEEDBACK_NOT_FOUND") return;
   if (ok) toast.success(message);
-  open.value = false;
+  if (props.row?.id === id) open.value = false; // not another one, opened in the meantime
   emit("changed");
 }
 function setDone(done: boolean) {
   const id = report.value?.id;
-  if (id) void run(() => feedbackService.setDone(id, done), done ? "Marked as done" : "Opened again");
+  if (id) void run(id, () => feedbackService.setDone(id, done), done ? "Marked as done" : "Opened again");
 }
 
 async function copy() {
@@ -68,7 +76,7 @@ async function copy() {
 const confirmOpen = ref(false);
 function remove() {
   const id = report.value?.id;
-  if (id) void run(() => feedbackService.remove(id), "Report deleted");
+  if (id) void run(id, () => feedbackService.remove(id), "Report deleted");
 }
 </script>
 

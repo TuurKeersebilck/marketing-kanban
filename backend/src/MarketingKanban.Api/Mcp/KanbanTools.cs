@@ -232,7 +232,7 @@ public sealed partial class KanbanTools(
         [Description("Change: how important it is, and for whom")] string? howImportant = null,
         CancellationToken ct = default)
     {
-        var kind = Enum.GetValues<FeedbackType>().Where(t => Same(t.ToString(), type.Trim())).Select(t => (FeedbackType?)t).FirstOrDefault()
+        var kind = Enum.GetValues<FeedbackType>().Where(t => Same(t.ToString(), type?.Trim() ?? "")).Select(t => (FeedbackType?)t).FirstOrDefault()
             ?? throw new ValidationException("VALIDATION_FAILED", "type must be problem or change.");
         await feedback.SendAsync(kind, summary, new Dictionary<FeedbackQuestion, string?>
         {

@@ -115,6 +115,33 @@ describe("FeedbackView (#198)", () => {
     wrapper.unmount();
   });
 
+  it("keeps a report opened meanwhile apart from slow answers about the one before", async () => {
+    const other = { ...report, id: "r3", summary: "Another one", answers: [{ question: "Did" as const, text: "Second report" }] };
+    vi.mocked(feedbackService.list).mockResolvedValue({ open: 2, total: 2, reports: [report, other] });
+    let failFirst!: (e: unknown) => void, finishDone!: () => void;
+    vi.mocked(feedbackService.get).mockImplementation((id) => (id === "r1" ? new Promise((_, reject) => (failFirst = reject)) : Promise.resolve(other)));
+    const { wrapper } = await mountView();
+    const openRow = async (i: number) => {
+      wrapper.findAll<HTMLElement>("[data-testid=feedback-row]")[i]!.element.click();
+      await flushPromises();
+    };
+    await openRow(0);
+    await openRow(1);
+    failFirst(gone);
+    await flushPromises();
+    expect(el("feedback-dialog").textContent).toContain("Second report");
+    expect(el("feedback-dialog").querySelector("[role=alert]")).toBeNull();
+
+    vi.mocked(feedbackService.get).mockResolvedValue(report);
+    vi.mocked(feedbackService.setDone).mockReturnValue(new Promise((resolve) => (finishDone = resolve)));
+    await click("feedback-done"); // the second one
+    await openRow(0);
+    finishDone();
+    await flushPromises();
+    expect(el("feedback-dialog").textContent).toContain("Filter stays empty");
+    wrapper.unmount();
+  });
+
   it("keeps the report open when marking it fails, and can try again when a list doesn't load", async () => {
     vi.mocked(feedbackService.setDone).mockRejectedValue({ isAxiosError: true });
     vi.mocked(feedbackService.list).mockRejectedValueOnce({ isAxiosError: true });

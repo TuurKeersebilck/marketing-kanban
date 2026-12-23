@@ -80,7 +80,7 @@ async function answer(approve: boolean) {
         </label>
         <label class="flex cursor-pointer gap-3 rounded-lg border p-3 has-checked:border-ring has-checked:bg-accent/40">
           <input v-model="canWrite" type="radio" name="access" :value="true" class="mt-1 self-start accent-primary" data-testid="connect-write" />
-          <span class="text-sm"><span class="block font-medium">Read and make changes</span><span class="text-muted-foreground">Also create, edit, move and assign tickets, and comment. It can't delete anything.</span></span>
+          <span class="text-sm"><span class="block font-medium">Read and make changes</span><span class="text-muted-foreground">Also create, edit, move and assign tickets, comment, and send feedback about the app to your Workspace Admins. It can't delete anything.</span></span>
         </label>
       </fieldset>
 

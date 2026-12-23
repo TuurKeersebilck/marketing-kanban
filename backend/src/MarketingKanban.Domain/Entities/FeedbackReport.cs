@@ -49,21 +49,38 @@ public class FeedbackReport
 
     /// <summary>
     /// Plain text as it can be read: without control characters and invisible ones, so a copy to an issue or an AI
-    /// assistant holds nothing the admin didn't see. Only line breaks, tabs and the joiners that emoji and some scripts need stay.
+    /// assistant holds nothing the admin didn't see. Only line breaks and tabs stay, and what emoji and some scripts are
+    /// built with: one joiner after a character outside ASCII, one emoji style after something that isn't a letter.
     /// </summary>
     public static string Clean(string? text, bool singleLine = false)
     {
         var clean = new StringBuilder();
+        var last = new Rune(' ');
         foreach (var rune in (text ?? "").ReplaceLineEndings("\n").EnumerateRunes())
         {
-            if (rune.Value is '\n' or '\t')
-                clean.Append(singleLine ? ' ' : (char)rune.Value);
-            else if (rune.Value is 0x200C or 0x200D
-                     || Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned))
-                clean.Append(rune.ToString());
+            var keep = rune.Value switch
+            {
+                '\n' or '\t' => true,
+                0x200C or 0x200D => !last.IsAscii && !IsJoiner(last),
+                0xFE0E or 0xFE0F => !Rune.IsLetter(last) && !Rune.IsWhiteSpace(last) && !IsJoiner(last) && !IsStyle(last),
+                _ => !IsInvisible(rune),
+            };
+            if (!keep)
+                continue;
+            clean.Append(singleLine && (rune.Value is '\n' or '\t') ? " " : rune.ToString());
+            last = rune;
         }
         return clean.ToString().Trim();
     }
+
+    private static bool IsJoiner(Rune rune) => rune.Value is 0x200C or 0x200D;
+    private static bool IsStyle(Rune rune) => rune.Value is 0xFE0E or 0xFE0F;
+
+    /// <summary>Also the ones Unicode calls letters or marks but nothing draws: fillers and variation selectors, which can hide any text.</summary>
+    private static bool IsInvisible(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned
+        || rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x3164 or 0xFFA0
+            or (>= 0xFE00 and <= 0xFE0D) or (>= 0xE0000 and <= 0xE0FFF);
 }
 
 public class FeedbackAnswer

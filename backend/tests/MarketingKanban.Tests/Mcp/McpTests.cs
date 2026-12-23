@@ -879,6 +879,19 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal("A hint", saved.Answers.Single(a => a.Question == FeedbackQuestion.Idea).Text);
     }
 
+    [Theory]
+    [InlineData("a\uFE00\uFE01\uFE0Fb", "ab")] // variation selectors: a byte each, drawn as nothing
+    [InlineData("a\U000E0100\U000E01EFb", "ab")]
+    [InlineData("\u3164\u115F\u034F\uFFA0\u180B", "")] // letters and marks that nothing draws
+    [InlineData("a\u200Db\u200C\u200Cc", "abc")]
+    [InlineData("\u2764\uFE0F\u200D\U0001F525 1\uFE0F\u20E3 \u00A9\uFE0F\uFE0F", "\u2764\uFE0F\u200D\U0001F525 1\uFE0F\u20E3 \u00A9\uFE0F")] // emoji stay whole
+    [InlineData("\u0645\u06CC\u200C\u0634\u0648\u062F", "\u0645\u06CC\u200C\u0634\u0648\u062F")] // Persian
+    [InlineData("Caf\u00E9 e\u0301 \u65E5\u672C\n\tx", "Caf\u00E9 e\u0301 \u65E5\u672C\n\tx")]
+    public void Nothing_invisible_is_left_and_nothing_visible_is_lost(string typed, string kept)
+    {
+        Assert.Equal(kept, FeedbackReport.Clean(typed));
+    }
+
     [Fact]
     public async Task One_person_can_send_ten_a_day_also_when_they_come_at_once()
     {
