@@ -77,11 +77,13 @@ const editor = useEditor({
       onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
     }),
   ],
-  editorProps: { attributes: { class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description" } },
+  editorProps: { attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }) },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: () => emit("blur"),
 });
 
+/** Images on their way into the text. */
+const uploading = ref(0);
 /** Images go into the text where they were dropped (or at the cursor), one after the other; other files to the list. */
 async function insertFiles(editor: Editor, files: File[], pos: number | null) {
   if (!props.editable || !props.uploadImage) return;
@@ -90,7 +92,8 @@ async function insertFiles(editor: Editor, files: File[], pos: number | null) {
   if (others.length) emit("files", others);
   const revision = props.revision;
   for (const file of images) {
-    const src = await props.uploadImage(file);
+    uploading.value++;
+    const src = await props.uploadImage(file).finally(() => uploading.value--);
     // Another ticket (or a reload) is in the editor now: the image belongs to the one it was pasted into.
     if (!src || editor.isDestroyed || props.revision !== revision) continue;
     const image = { type: "image", attrs: { src, alt: file.name } };
@@ -110,8 +113,8 @@ watch(
 );
 onBeforeUnmount(() => editor.value?.destroy());
 
-/** Only while empty, so a template never replaces what someone wrote. */
-const offered = computed(() => (props.editable && editor.value?.isEmpty ? (props.templates ?? []) : []));
+/** Only while empty, and with no image on its way into it, so a template never replaces or mixes with what someone put in. */
+const offered = computed(() => (props.editable && !uploading.value && editor.value?.isEmpty ? (props.templates ?? []) : []));
 /** A copy in the editor, as if typed: it saves like any text, and undo brings the empty description back. */
 function startFrom(template: DescriptionTemplate) {
   if (!editor.value?.isEmpty) return;
@@ -190,18 +193,14 @@ const actions: Action[] = [
         </Button>
       </div>
     </div>
-    <form
-      v-if="linkOpen && editable"
-      class="flex items-center gap-2 border-t p-2"
-      data-testid="description-link-form"
-      @submit.prevent="applyLink"
-    >
-      <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.esc.prevent="linkOpen = false" />
-      <Button type="submit" size="sm">Apply</Button>
+    <!-- Not a form: the dialogs with this editor in them are one, and would be sent along with it. -->
+    <div v-if="linkOpen && editable" class="flex items-center gap-2 border-t p-2" role="group" aria-label="Link" data-testid="description-link-form">
+      <Input ref="linkInput" v-model="linkHref" type="text" inputmode="url" placeholder="https://…" class="h-8" aria-label="Link address" @keydown.enter.prevent="applyLink" @keydown.esc.prevent="linkOpen = false" />
+      <Button type="button" size="sm" @click="applyLink">Apply</Button>
       <Button v-if="editor?.isActive('link')" type="button" variant="ghost" size="icon" class="size-8" aria-label="Remove link" @click="removeLink">
         <Unlink class="size-4" />
       </Button>
-    </form>
+    </div>
     <div
       v-if="editable && editor"
       class="sticky bottom-0 flex flex-wrap items-center gap-0.5 rounded-b-xl bg-card/95 px-1.5 pt-0.5 pb-1.5 backdrop-blur-sm"

@@ -18,6 +18,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Watchers moved from the ticket's properties to an eye at the top: click it to watch, click the people next to it to see everyone and add or remove someone (#195)
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
+### Fixed
+- Adding a link to the description of a recurring ticket saved the ticket and closed the window (#192)
+
 ## 0.11.0 (2026-12-22)
 
 ### Added

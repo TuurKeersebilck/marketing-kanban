@@ -46,4 +46,54 @@ describe("description templates (#192)", () => {
       other.unmount();
     }
   });
+
+  it("isn't there while an image is on its way into the text", async () => {
+    let arrive!: (src: string | null) => void;
+    const w = await mountIt({ uploadImage: () => new Promise((resolve) => (arrive = resolve)) });
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(paste, { clipboardData: { files: [new File(["x"], "a.png", { type: "image/png" })], getData: () => "", types: ["Files"] } });
+    w.get(".ProseMirror").element.dispatchEvent(paste);
+    await flushPromises();
+    expect(row(w).exists()).toBe(false);
+    arrive(null); // it failed
+    await flushPromises();
+    expect(row(w).exists()).toBe(true);
+    w.unmount();
+  });
+});
+
+describe("DescriptionEditor", () => {
+  it("adds a link without sending the form it is in", async () => {
+    const submitted = vi.fn((e: Event) => e.preventDefault());
+    const form = document.body.appendChild(document.createElement("form"));
+    form.addEventListener("submit", submitted);
+    const w = mount(DescriptionEditor, { props: { content: "<p>Word</p>", revision: 1, editable: true, framed: true }, attachTo: form });
+    await flushPromises();
+    (w.vm as unknown as { editor: Editor }).editor.commands.selectAll();
+    for (const how of ["Enter", "click"]) {
+      await w.get("[aria-label=Link]").trigger("click");
+      const input = w.get("[data-testid=description-link-form] input");
+      await input.setValue(`${how.toLowerCase()}.example.test`);
+      if (how === "Enter") {
+        const key = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+        input.element.dispatchEvent(key);
+        expect(key.defaultPrevented).toBe(true); // what keeps the browser from sending the form
+      } else await w.get("[data-testid=description-link-form] button").trigger("click");
+      await flushPromises();
+      expect(w.emitted("update:content")!.at(-1)![0]).toContain(`https://${how.toLowerCase()}.example.test`);
+      expect(w.find("[data-testid=description-link-form]").exists()).toBe(false);
+    }
+    expect(submitted).not.toHaveBeenCalled();
+    w.unmount();
+    form.remove();
+  });
+
+  it("tells screen readers when it can't be changed", async () => {
+    const w = mount(DescriptionEditor, { props: { content: "<p>Text</p>", revision: 1, editable: false }, attachTo: document.body });
+    await flushPromises();
+    expect(w.get("[role=textbox]").attributes("aria-readonly")).toBe("true");
+    await w.setProps({ editable: true });
+    expect(w.get("[role=textbox]").attributes("aria-readonly")).toBe("false");
+    w.unmount();
+  });
 });

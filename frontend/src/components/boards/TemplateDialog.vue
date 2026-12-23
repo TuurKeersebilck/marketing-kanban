@@ -19,7 +19,11 @@ const props = defineProps<{
   template: DescriptionTemplate | null;
 }>();
 const open = defineModel<boolean>("open", { required: true });
-const emit = defineEmits<{ saved: [template: DescriptionTemplate] }>();
+const emit = defineEmits<{
+  saved: [template: DescriptionTemplate];
+  /** Someone else deleted it meanwhile: the list on screen is out of date. */
+  stale: [];
+}>();
 const toast = useAppToast();
 
 const name = ref("");
@@ -61,6 +65,8 @@ const formError = computed(() =>
   error.value && error.value.code !== "TEMPLATE_NAME_TAKEN" && !Object.keys(error.value.fieldErrors).length ? error.value.message : null,
 );
 
+const isGone = computed(() => error.value?.code === "TEMPLATE_NOT_FOUND");
+
 async function submit() {
   if (loading.value) return;
   touched.value = true;
@@ -68,7 +74,10 @@ async function submit() {
   if (nameError.value || bodyError.value || !body.value) return;
   const isNew = !props.template;
   const saved = await save(name.value.trim(), body.value);
-  if (!saved) return;
+  if (!saved) {
+    if (isGone.value) emit("stale");
+    return;
+  }
   emit("saved", saved);
   open.value = false;
   toast.success(`Template ${saved.name} ${isNew ? "added" : "saved"}`);

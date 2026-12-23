@@ -103,7 +103,7 @@ async function remove() {
       <p v-if="full" class="text-xs text-muted-foreground">A board can have {{ TEMPLATE_MAX_PER_BOARD }} templates.</p>
     </div>
 
-    <TemplateDialog v-model:open="dialogOpen" :board-id="boardId" :template="editing" @saved="load" />
+    <TemplateDialog v-model:open="dialogOpen" :board-id="boardId" :template="editing" @saved="load" @stale="load" />
     <AlertDialog v-model:open="confirmOpen">
       <AlertDialogContent>
         <AlertDialogHeader>

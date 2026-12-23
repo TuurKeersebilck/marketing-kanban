@@ -99,6 +99,19 @@ describe("BoardTemplatesSection (#192)", () => {
     w.unmount();
   });
 
+  it("reads the list again when someone else deleted the one being changed", async () => {
+    vi.mocked(descriptionTemplateService.update).mockRejectedValue({
+      isAxiosError: true, response: { status: 404, data: { code: "TEMPLATE_NOT_FOUND", message: "This description template doesn't exist anymore." } },
+    });
+    const w = await mountIt();
+    await click("template-edit");
+    vi.mocked(descriptionTemplateService.list).mockResolvedValue([]);
+    await submit();
+    expect(document.querySelector("form [role=alert]")!.textContent).toContain("doesn't exist anymore");
+    expect(el("templates-none")).not.toBeNull();
+    w.unmount();
+  });
+
   it("deletes one after a confirm", async () => {
     vi.mocked(descriptionTemplateService.remove).mockResolvedValue();
     const w = await mountIt();
