@@ -10,6 +10,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Open invitations** are listed in Settings → Users, with the time left: change what they give, send again, or withdraw. Board Admins see those for their own board in Board settings → Members (#199)
 
 ### Changed
+- A ticket opens at two thirds of the window, with a button for full screen that is remembered. When there is room, its properties sit on the right of the description, and the description box starts taller (#191)
 - There is one open invitation per person. An invitation from another board adds that board to it and sends a new link; existing open invitations are merged when you update: only the newest link each person got keeps working (#190)
 
 ## 0.11.0 (2026-12-22)

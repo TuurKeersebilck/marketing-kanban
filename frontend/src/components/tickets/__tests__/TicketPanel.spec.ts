@@ -70,6 +70,42 @@ async function typeTitle(value: string) {
   return input;
 }
 
+describe("ticket panel size (#191)", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.mocked(ticketService.getByNumber).mockReset().mockResolvedValue(ticket());
+  });
+  const size = () => inBody("[data-testid=ticket-panel]")!.dataset.size;
+
+  it("opens at two thirds, and remembers full screen for the next ticket", async () => {
+    let wrapper = await mountPanel();
+    expect(size()).toBe("wide");
+    const button = inBody("[data-testid=panel-size]")!;
+    expect(button.getAttribute("aria-label")).toBe("Show the ticket full screen");
+    expect(button.className).toContain("max-sm:hidden"); // a phone always has the full screen
+
+    button.click();
+    await flushPromises();
+    expect(size()).toBe("full");
+    expect(button.getAttribute("aria-label")).toBe("Make the ticket smaller");
+    wrapper.unmount();
+
+    wrapper = await mountPanel();
+    expect(size()).toBe("full");
+    inBody("[data-testid=panel-size]")!.click();
+    await flushPromises();
+    expect(size()).toBe("wide");
+    wrapper.unmount();
+  });
+
+  it("falls back to two thirds for a stored value it doesn't know", async () => {
+    localStorage.setItem("mk.ticketPanelSize", "huge");
+    const wrapper = await mountPanel();
+    expect(size()).toBe("wide");
+    wrapper.unmount();
+  });
+});
+
 describe("TicketPanel", () => {
   beforeEach(() => {
     // reset, not clear: queued mockImplementationOnce answers from a failed test must not leak into the next

@@ -15,6 +15,8 @@ import {
   Flag,
   Link,
   Loader2,
+  Maximize2,
+  Minimize2,
   OctagonAlert,
   Repeat,
   Tag,
@@ -40,6 +42,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppToast } from "@/composables/useAppToast";
+import { useTicketPanelSize } from "@/composables/useTicketPanelSize";
 import { useAuthStore } from "@/stores/auth";
 import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
 import { copyText, ticketUrl } from "@/lib/ticketLink";
@@ -93,6 +96,7 @@ const emit = defineEmits<{
 
 const toast = useAppToast();
 const auth = useAuthStore();
+const { fullScreen } = useTicketPanelSize();
 const ticket = ref<Ticket | null>(null);
 const loading = ref(false);
 const draft = reactive<TicketFields>({ title: "", description: null, dueDate: null, priority: null });
@@ -847,7 +851,8 @@ async function copyLink() {
 <template>
   <Sheet :open="number !== null" @update:open="(open) => !open && emit('close')">
     <SheetContent
-      class="w-full gap-0 sm:max-w-xl xl:max-w-2xl"
+      :class="['w-full gap-0 sm:max-w-none', fullScreen ? 'border-l-0' : 'sm:w-[max(36rem,66.667vw)]']"
+      :data-size="fullScreen ? 'full' : 'wide'"
       :show-close="false"
       data-testid="ticket-panel"
       @interact-outside="keepOpenForToasts"
@@ -881,6 +886,17 @@ async function copyLink() {
             >
               <Link class="size-4" aria-hidden="true" /><span class="max-sm:hidden" aria-hidden="true">Copy link</span>
             </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-8 text-muted-foreground hover:text-foreground max-sm:hidden"
+              :aria-label="fullScreen ? 'Make the ticket smaller' : 'Show the ticket full screen'"
+              :title="fullScreen ? 'Make smaller' : 'Full screen'"
+              data-testid="panel-size"
+              @click="fullScreen = !fullScreen"
+            >
+              <component :is="fullScreen ? Minimize2 : Maximize2" class="size-4" aria-hidden="true" />
+            </Button>
             <SheetClose as-child>
               <Button variant="ghost" size="icon" class="size-8 text-muted-foreground hover:text-foreground max-sm:size-10">
                 <X class="size-4.5" aria-hidden="true" />
@@ -890,9 +906,13 @@ async function copyLink() {
           </div>
         </div>
 
-        <div class="flex-1 overflow-y-auto overscroll-contain">
-          <div class="flex flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6">
-            <header class="flex flex-col gap-3">
+        <!--
+          The panel's own width decides the layout, not the window's: from 64rem the properties sit in a column on
+          the right (below that they would leave the description too narrow). Lines never get wider than is easy to read.
+        -->
+        <div class="@container flex-1 overflow-y-auto overscroll-contain">
+          <div class="mx-auto flex max-w-3xl flex-col gap-8 px-4 pt-5 pb-8 sm:px-6 sm:pt-6 @5xl:grid @5xl:max-w-6xl @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-x-10">
+            <header class="flex flex-col gap-3 @5xl:col-span-2">
               <SheetTitle class="sr-only">{{ ticket.key }} {{ ticket.title }}</SheetTitle>
               <SheetDescription class="sr-only">Ticket details. Changes save by themselves.</SheetDescription>
               <textarea
@@ -945,7 +965,7 @@ async function copyLink() {
             </header>
 
             <!-- Properties: values read as text, and show they can be changed on hover and focus. -->
-            <dl class="grid grid-cols-[6.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
+            <dl class="grid grid-cols-[6.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] @5xl:col-start-2 @5xl:row-start-2 @5xl:grid-cols-[6.75rem_minmax(0,1fr)] @5xl:self-start" data-testid="ticket-properties">
               <dt class="flex h-9 items-center gap-2 text-muted-foreground">
                 <Users class="size-4 opacity-70" aria-hidden="true" />Assignees
               </dt>
@@ -1098,43 +1118,45 @@ async function copyLink() {
               </dd>
             </dl>
 
-            <section class="flex flex-col gap-2" data-testid="ticket-description">
-              <h3 class="flex items-center gap-3 font-display text-[15px] font-semibold tracking-tight after:h-px after:flex-1 after:bg-border">Description</h3>
-              <DescriptionEditor
-                v-if="editable || draft.description"
-                :content="draft.description"
-                :revision="editorRevision"
+            <div class="flex min-w-0 flex-col gap-8 @5xl:col-start-1 @5xl:row-start-2">
+              <section class="flex flex-col gap-2" data-testid="ticket-description">
+                <h3 class="flex items-center gap-3 font-display text-[15px] font-semibold tracking-tight after:h-px after:flex-1 after:bg-border">Description</h3>
+                <DescriptionEditor
+                  v-if="editable || draft.description"
+                  :content="draft.description"
+                  :revision="editorRevision"
+                  :editable="editable"
+                  :upload-image="uploadImage"
+                  @update:content="onDescription"
+                  @blur="flushDescription"
+                  @files="(files) => attachmentsSection?.upload(files)"
+                />
+                <p v-else class="text-sm text-muted-foreground" data-testid="description-none">None</p>
+                <p v-if="descriptionTooLong && editable" class="text-sm text-destructive" data-testid="description-too-long">
+                  Too long to save. Shorten the description; your other changes still save.
+                </p>
+              </section>
+
+              <TicketAttachments
+                ref="attachmentsSection"
+                :board-id="ticket.boardId"
+                :ticket-id="ticket.id"
                 :editable="editable"
-                :upload-image="uploadImage"
-                @update:content="onDescription"
-                @blur="flushDescription"
-                @files="(files) => attachmentsSection?.upload(files)"
+                @changed="refresh(ticket)"
               />
-              <p v-else class="text-sm text-muted-foreground" data-testid="description-none">None</p>
-              <p v-if="descriptionTooLong && editable" class="text-sm text-destructive" data-testid="description-too-long">
-                Too long to save. Shorten the description; your other changes still save.
-              </p>
-            </section>
 
-            <TicketAttachments
-              ref="attachmentsSection"
-              :board-id="ticket.boardId"
-              :ticket-id="ticket.id"
-              :editable="editable"
-              @changed="refresh(ticket)"
-            />
+              <!-- Keyed: another ticket is a new list, not one whose every entry animates out and in (#174). -->
+              <TicketTimeline
+                :key="ticket.id"
+                :people="assignable ?? []"
+                :board-id="ticket.boardId"
+                :ticket-id="ticket.id"
+                :can-comment="!ticket.isArchived && can('TicketComment')"
+                :revision="`${ticket.version}:${ticket.updatedAt}`"
+              />
 
-            <!-- Keyed: another ticket is a new list, not one whose every entry animates out and in (#174). -->
-            <TicketTimeline
-              :key="ticket.id"
-              :people="assignable ?? []"
-              :board-id="ticket.boardId"
-              :ticket-id="ticket.id"
-              :can-comment="!ticket.isArchived && can('TicketComment')"
-              :revision="`${ticket.version}:${ticket.updatedAt}`"
-            />
-
-            <p class="-mt-4 pl-10 text-xs text-muted-foreground">{{ created }}</p>
+              <p class="-mt-4 pl-10 text-xs text-muted-foreground">{{ created }}</p>
+            </div>
           </div>
         </div>
 
