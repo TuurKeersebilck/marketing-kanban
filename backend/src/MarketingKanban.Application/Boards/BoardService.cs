@@ -33,7 +33,7 @@ public sealed record BoardDto(
     IReadOnlyList<BoardFieldDto> Fields);
 
 public sealed class BoardService(IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time,
-    Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock, IAttachmentStorage storage, ILogger<BoardService> logger)
+    Activity.BoardLog log, Realtime.IBoardEvents events, Workspaces.WorkspaceClock clock, IAttachmentStorage storage, ILogger<BoardService> logger)
 {
     public async Task<IReadOnlyList<BoardSummaryDto>> ListAsync(CancellationToken ct)
     {
@@ -84,6 +84,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         // shows up as a member, and keeps Board Admin rights if their workspace role changes later.
         board.Members.Add(new BoardMember { UserId = currentUser.UserId!.Value, Role = BoardRole.Admin, AddedAt = now });
         db.Boards.Add(board);
+        log.Add(board.Id, BoardSubject.Board, BoardAction.Added, name);
 
         await PrefixRaceAsync(prefix, () => db.SaveChangesAsync(ct));
         return await ReadAsync(board.Id, ct);
@@ -99,27 +100,23 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         (name, prefix) = Validate(name, prefix);
-        var current = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
-            .Select(b => new { b.Prefix, b.TicketCounter }).SingleAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct); // creating a ticket takes it too, so the prefix can't get used meanwhile
+        var board = await db.Boards.SingleAsync(b => b.Id == boardId, ct);
 
-        if (prefix != current.Prefix && !await access.HasAsync(Permission.BoardChangePrefix, boardId, ct))
-            prefix = current.Prefix;
-
-        if (prefix == current.Prefix)
+        if (prefix != board.Prefix && !await access.HasAsync(Permission.BoardChangePrefix, boardId, ct))
+            prefix = board.Prefix;
+        if (prefix != board.Prefix)
         {
-            await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, name), ct);
-        }
-        else
-        {
-            if (current.TicketCounter > 0)
+            if (board.TicketCounter > 0)
                 throw PrefixLocked();
             await EnsurePrefixFreeAsync(prefix, boardId, ct);
-            // The lock is re-checked in the statement itself: a ticket created since we read the board still wins.
-            var changed = await PrefixRaceAsync(prefix, () => db.Boards.Where(b => b.Id == boardId && b.TicketCounter == 0)
-                .ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, name).SetProperty(b => b.Prefix, prefix), ct));
-            if (changed == 0)
-                throw PrefixLocked();
         }
+        log.Renamed(boardId, BoardSubject.Board, board.Name, name);
+        log.Changed(boardId, BoardSubject.Board, name, BoardDetail.Prefix, board.Prefix, prefix);
+        (board.Name, board.Prefix) = (name, prefix);
+        await PrefixRaceAsync(prefix, () => db.SaveChangesAsync(ct));
+        await tx.CommitAsync(ct);
 
         await events.BoardChangedAsync(boardId, ct); // a new name or prefix: every key changes
         return await ReadAsync(boardId, ct);
@@ -129,7 +126,14 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     public async Task<BoardDto> SetArchivedAsync(Guid boardId, bool archived, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardArchive, boardId, ct);
-        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, archived), ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockBoardAsync(boardId, ct);
+        var board = await db.Boards.SingleAsync(b => b.Id == boardId, ct);
+        if (board.IsArchived != archived)
+            log.Add(boardId, BoardSubject.Board, archived ? BoardAction.Archived : BoardAction.Unarchived, board.Name);
+        board.IsArchived = archived;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         await events.BoardChangedAsync(boardId, ct); // read-only now (or again editable)
         return await ReadAsync(boardId, ct);
     }
@@ -137,6 +141,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     /// <summary>
     /// Deletes an archived board for good (#172, business-rules#Boards): its tickets with their comments, history,
     /// attachments and notifications, its recurring tickets, columns, labels, members and the invites that were only for it. People stay.
+    /// What was deleted on it before goes too: nothing of a deleted board can be put back.
     /// <list type="bullet">
     /// <item>One transaction. The first statement locks the board row and checks it is still archived, so a
     /// restore at the same moment either happens first (then this refuses) or waits and finds nothing.</item>
@@ -159,10 +164,10 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
                     .ExecuteUpdateAsync(s => s.SetProperty(b => b.IsArchived, true), ct) == 0)
                 throw new ConflictException("BOARD_NOT_ARCHIVED", "Only an archived board can be deleted. Archive it first.");
             prefix = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Prefix).SingleAsync(ct);
-            files = await db.Attachments.Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
-            await db.Tickets.Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
-            await db.Attachments.Where(a => a.BoardId == boardId).ExecuteDeleteAsync(ct); // images without a ticket (#217)
-            await db.RecurringTasks.Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
+            files = await db.Attachments.WithDeleted().Where(a => a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
+            await db.Tickets.WithDeleted().Where(t => t.BoardId == boardId).ExecuteDeleteAsync(ct);
+            await db.Attachments.WithDeleted().Where(a => a.BoardId == boardId).ExecuteDeleteAsync(ct); // images without a ticket (#217)
+            await db.RecurringTasks.WithDeleted().Where(r => r.BoardId == boardId).ExecuteDeleteAsync(ct);
             // An invite that was only about this board has no reason left (#190). One a Workspace Admin made, or with other
             // boards on it, only loses this board (cascade).
             await db.Invites.Where(i => i.AcceptedAt == null && !i.ByWorkspaceAdmin
@@ -240,6 +245,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not DomainException)
         {
+            // In UpdateAsync this is inside a transaction: SaveChanges went back to its own savepoint, so it can still ask.
             if (await db.Boards.AsNoTracking().AnyAsync(b => b.Prefix == prefix))
                 throw PrefixTaken(prefix);
             throw;

@@ -35,10 +35,19 @@ import HelpLink from "../HelpLink.vue";
   <h3>Fields of your own</h3>
   <p>Does the team need something else on every ticket, like a budget, a channel or a campaign? <strong>Add field</strong> in the same place gives every ticket on that board an extra field. Choose what goes in it: text, a number, a date, a dropdown with your own options, or a checkbox. That choice is final; the name and the options can change later, and tickets keep what is filled in.</p>
   <p>Anyone who can edit tickets fills them in, and it is never required. They are in the ticket itself, not on the cards, in search or in filters. A date field is only a date: for reminders, use the due date. A board can have 20.</p>
-  <p>The pencil opens a field to rename it, change its options or delete it. Deleting a field or an option also deletes it from the tickets that have it, and says first how many those are. To keep it, hide the field instead.</p>
+  <p>The pencil opens a field to rename it, change its options or delete it. Deleting a field or an option also deletes it from the tickets that have it, and says first how many those are. A deleted field can be restored for 30 days (see <HelpLink to="archive">Archive or delete</HelpLink>), a removed option can't. To keep it, hide the field instead.</p>
 
   <h3>Description templates</h3>
   <p>Do you type the same headings or checklist in every newsletter ticket? In <strong>Board settings → Description templates</strong>, <strong>Add template</strong> saves such a text under a name. Everyone who can edit tickets on the board can then start an empty description from it. A template has text, lists and links, but no images, and a board can have 20. Changing or deleting a template never changes tickets that started from it.</p>
 
   <p>Who can change board settings is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
+
+  <h3>What happened on the board</h3>
+  <p>The <strong>Activity</strong> tab shows every change on the board, newest first: who did what and when, with the old and the new value, and a link to the ticket. Only Board Admins and Workspace Admins see it.</p>
+  <ul>
+    <li>It has the history of all tickets, and the changes to the board itself: columns, labels, fields, description templates, recurring tickets, members and their roles, and the board's settings.</li>
+    <li>Look for a <strong>person</strong>, a <strong>ticket</strong> (its key or just the number) or a <strong>kind of change</strong>. They work together. What the app did itself, like auto-archive, is under <strong>Automation</strong>.</li>
+    <li>A deletion has <strong>Restore</strong> next to it for 30 days, and <strong>Only deletions</strong> shows everything that can still come back (see <HelpLink to="archive">Archive or delete</HelpLink>). Anything else you change back yourself: the old value is there. Of a description it only says that it changed.</li>
+    <li>Deleting a label or taking someone off the board is one line, however many tickets it touches. Look for one ticket to see what it did there.</li>
+  </ul>
 </template>

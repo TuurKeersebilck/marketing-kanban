@@ -227,6 +227,7 @@ public class TicketWatcherTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         await Watch(ticket, _colleague);
 
         await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{ticket}");
+        await DeleteForGoodAsync(As(_boardAdmin), ticket);
 
         Assert.Empty(NewContext().TicketWatchers);
     }

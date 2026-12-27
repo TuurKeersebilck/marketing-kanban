@@ -98,7 +98,7 @@ describe("UsersView", () => {
     inBody("[data-testid=confirm-disable]")!.click();
     await flushPromises();
 
-    expect(userService.disable).toHaveBeenCalledWith("2");
+    expect(userService.disable).toHaveBeenCalledWith("2", false);
     expect(wrapper.find("[data-testid='user-row-bob@example.test'] [data-testid=disabled-badge]").exists()).toBe(true);
     expect(success).toHaveBeenCalledWith("Bob is disabled");
     wrapper.unmount();
@@ -183,7 +183,7 @@ describe("UsersView", () => {
   describe("open invitations (#199)", () => {
     const day = 86_400_000;
     const invite = (email: string, days: number, extra: Partial<OpenInvite> = {}): OpenInvite => ({
-      id: email, email, workspaceRole: "Member", boards: [], invitedBy: "Ann", invitedAt: new Date(Date.now() - day).toISOString(),
+      id: email, email, workspaceRole: "Member", boards: [], invitedById: "1", invitedBy: "Ann", invitedAt: new Date(Date.now() - day).toISOString(),
       expiresAt: new Date(Date.now() + days * day).toISOString(), version: "v1", ...extra,
     });
     const choose = async (wrapper: Awaited<ReturnType<typeof mountAs>>, email: string, action: string) => {
@@ -211,6 +211,137 @@ describe("UsersView", () => {
       expect(row("new@x.test")).toMatch(/Social\s*admin/);
       expect(row("boss@x.test")).toContain("Workspace Admin");
       wrapper.unmount();
+    });
+
+    describe("of someone who is being disabled (#233)", () => {
+      const byBob = { invitedById: "2", invitedBy: "Bob" };
+      const askToDisable = async (wrapper: Awaited<ReturnType<typeof mountAs>>) => {
+        await wrapper.get("[data-testid='user-row-bob@example.test'] [data-testid=user-actions]").trigger("keydown", { key: "Enter" });
+        await flushPromises();
+        inBody("[data-testid=disable-user]")!.click();
+        await flushPromises();
+      };
+      const confirm = async () => {
+        inBody("[data-testid=confirm-disable]")!.click();
+        await flushPromises();
+      };
+      beforeEach(() => void vi.mocked(userService.disable).mockResolvedValue({ ...member, isDisabled: true }));
+
+      it("lists the ones they sent that still work, and leaves them unless asked", async () => {
+        vi.mocked(inviteService.list).mockResolvedValue([
+          invite("old@x.test", -1, byBob),
+          invite("new@x.test", 5, { ...byBob, boards: [{ boardId: "b", name: "Social", role: "Admin" }, { boardId: "c", name: "Web", role: "Member" }] }),
+          invite("boss@x.test", 5, { ...byBob, workspaceRole: "Admin" }),
+          invite("same-name@x.test", 5, { invitedById: "3", invitedBy: "Bob" }), // another Bob
+        ]);
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        await askToDisable(wrapper);
+
+        const items = [...inBody("[data-testid=sent-invites]")!.querySelectorAll("li")].map((li) => [...li.children].map((c) => c.textContent));
+        expect(items).toEqual([["new@x.test", "Social (admin), Web"], ["boss@x.test", "Workspace Admin"]]);
+        expect(inBody("[role=alertdialog]")!.textContent).toMatch(/2 invitations they sent still work,\s+also after you disable them/);
+        expect(inBody("[data-testid=withdraw-invites]")!.getAttribute("aria-checked")).toBe("false");
+
+        await confirm();
+        expect(userService.disable).toHaveBeenCalledWith("2", false);
+        expect(success).toHaveBeenCalledWith("Bob is disabled");
+        wrapper.unmount();
+      });
+
+      it("withdraws them when that is chosen, and shows the list without them", async () => {
+        vi.mocked(inviteService.list).mockResolvedValue([invite("new@x.test", 5, byBob), invite("anns@x.test", 5)]);
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        await askToDisable(wrapper);
+        inBody("[data-testid=withdraw-invites]")!.click();
+        await flushPromises();
+        vi.mocked(inviteService.list).mockResolvedValue([invite("anns@x.test", 5)]);
+        await confirm();
+
+        expect(userService.disable).toHaveBeenCalledWith("2", true);
+        expect(success).toHaveBeenCalledWith("Bob is disabled, and the invitations they sent are withdrawn");
+        expect(wrapper.find("[data-testid='invite-row-new@x.test']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='invite-row-anns@x.test']").exists()).toBe(true);
+        wrapper.unmount();
+      });
+
+      it("names the checkbox after how many there are, also when more come in while it is open", async () => {
+        vi.mocked(inviteService.list).mockResolvedValue([invite("new@x.test", 5, byBob)]);
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        let answer!: (v: OpenInvite[]) => void;
+        vi.mocked(inviteService.list).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+        await askToDisable(wrapper);
+        const name = () => inBody("[data-testid=withdraw-invites]")!.getAttribute("aria-label");
+        expect(name()).toBe("Withdraw this invitation too");
+        answer([invite("new@x.test", 5, byBob), invite("two@x.test", 5, byBob)]);
+        await flushPromises();
+        expect(name()).toBe("Withdraw these invitations too");
+        wrapper.unmount();
+      });
+
+      it("starts unticked every time", async () => {
+        vi.mocked(inviteService.list).mockResolvedValue([invite("new@x.test", 5, byBob)]);
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        await askToDisable(wrapper);
+        inBody("[data-testid=withdraw-invites]")!.click();
+        await flushPromises();
+        [...document.querySelectorAll<HTMLElement>("[role=alertdialog] button")].find((b) => b.textContent!.trim() === "Cancel")!.click();
+        await flushPromises();
+        expect(userService.disable).not.toHaveBeenCalled();
+
+        await askToDisable(wrapper);
+        expect(inBody("[data-testid=withdraw-invites]")!.getAttribute("aria-checked")).toBe("false");
+        wrapper.unmount();
+      });
+
+      it("waits for the answer before it lets you disable, and only the newest answer counts", async () => {
+        const answers: { resolve: (v: OpenInvite[]) => void; reject: (e: Error) => void }[] = [];
+        vi.mocked(inviteService.list).mockImplementation(() => new Promise((resolve, reject) => answers.push({ resolve, reject })));
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        await askToDisable(wrapper);
+        expect(inBody("[data-testid=sent-invites-loading]")).not.toBeNull();
+        await confirm();
+        expect(userService.disable).not.toHaveBeenCalled();
+
+        answers[1]!.resolve([invite("new@x.test", 5, byBob)]);
+        await flushPromises();
+        answers[0]!.reject(new Error("down")); // the page's own first question, answered last
+        await flushPromises();
+        expect(inBody("[data-testid=sent-invites]")!.textContent).toContain("new@x.test");
+        expect(inBody("[data-testid=sent-invites-unknown]")).toBeNull();
+        await confirm();
+        expect(userService.disable).toHaveBeenCalledWith("2", false);
+        wrapper.unmount();
+      });
+
+      it("takes the withdrawn ones out of the list, also when reading it again fails", async () => {
+        vi.mocked(inviteService.list).mockResolvedValue([invite("old@x.test", -1, byBob), invite("new@x.test", 5, byBob)]);
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        await askToDisable(wrapper);
+        inBody("[data-testid=withdraw-invites]")!.click();
+        await flushPromises();
+        vi.mocked(inviteService.list).mockRejectedValue(new Error("down"));
+        await confirm();
+        expect(wrapper.find("[data-testid='invite-row-new@x.test']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='invite-row-old@x.test']").exists()).toBe(true); // expired: not withdrawn
+        wrapper.unmount();
+      });
+
+      it("reads them again when it asks, and says so when that isn't possible", async () => {
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        vi.mocked(inviteService.list).mockResolvedValue([invite("just-now@x.test", 7, byBob)]);
+        await askToDisable(wrapper);
+        expect(inBody("[data-testid=sent-invites]")!.textContent).toContain("just-now@x.test");
+        wrapper.unmount();
+
+        vi.mocked(inviteService.list).mockRejectedValue(new Error("down"));
+        const offline = await mountAs(["WorkspaceManageUsers"]);
+        await askToDisable(offline);
+        expect(inBody("[data-testid=sent-invites]")).toBeNull();
+        expect(inBody("[data-testid=sent-invites-unknown]")!.textContent).toContain("keep working");
+        await confirm();
+        expect(userService.disable).toHaveBeenCalledWith("2", false);
+        offline.unmount();
+      });
     });
 
     it("sends again, and withdraws only after confirming", async () => {

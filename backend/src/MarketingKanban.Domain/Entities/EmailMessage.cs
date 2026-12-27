@@ -23,6 +23,8 @@ public class EmailMessage
 
     public string To { get; set; } = "";
     public string Subject { get; set; } = "";
+
+    /// <summary>Both bodies are empty once the status isn't Pending anymore: they hold links that let someone in (#233).</summary>
     public string HtmlBody { get; set; } = "";
     public string TextBody { get; set; } = "";
 

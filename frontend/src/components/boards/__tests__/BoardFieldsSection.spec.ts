@@ -137,7 +137,7 @@ describe("BoardFieldsSection (#196)", () => {
 
     answer({ tickets: 12, options: [] });
     await flushPromises();
-    expect(document.querySelector("[data-testid=field-delete-text]")!.textContent).toContain("12 tickets have something in it. That is deleted too, and can't be undone.");
+    expect(document.querySelector("[data-testid=field-delete-text]")!.textContent).toContain("12 tickets have something in it. That is deleted too. A Board Admin can restore it for 30 days");
     confirm().click();
     await flushPromises();
     expect(customFieldService.remove).toHaveBeenCalledWith("b1", "f1");

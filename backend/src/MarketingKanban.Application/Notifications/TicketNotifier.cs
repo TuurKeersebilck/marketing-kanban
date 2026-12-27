@@ -130,8 +130,21 @@ public sealed partial class TicketNotifier(IAppDbContext db, ICurrentUser curren
         signals.Add(userIds);
     }
 
+    /// <summary>
+    /// A deleted ticket, or one deleted comment on it: what it notified leaves the bell and the mail that still has to go
+    /// out. For good: when it is put back (#231), old news doesn't come up again.
+    /// </summary>
+    public async Task WithdrawAsync(Guid ticketId, Guid? commentId, CancellationToken ct)
+    {
+        var bell = db.InboxItems.WithDeleted().Where(i => i.TicketId == ticketId && (commentId == null || i.CommentId == commentId));
+        var people = await bell.Select(i => i.RecipientId).Distinct().ToListAsync(ct);
+        await bell.ExecuteDeleteAsync(ct);
+        await db.PendingNotifications.Where(n => n.TicketId == ticketId && (commentId == null || n.CommentId == commentId)).ExecuteDeleteAsync(ct);
+        signals.Add(people);
+    }
+
     /// <summary>Whose bell shows something about this comment.</summary>
-    public Task<List<Guid>> InBellOfAsync(Guid commentId, CancellationToken ct) =>
+    private Task<List<Guid>> InBellOfAsync(Guid commentId, CancellationToken ct) =>
         db.InboxItems.Where(i => i.CommentId == commentId).Select(i => i.RecipientId).Distinct().ToListAsync(ct);
 
     public static string CommentText(NotificationEvent notificationEvent, string body) =>

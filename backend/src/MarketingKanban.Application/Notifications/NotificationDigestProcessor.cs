@@ -87,7 +87,14 @@ public sealed class NotificationDigestProcessor(
         var actors = await db.Users.Where(u => rows.Select(r => r.ActorId).Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         var ticket = await db.Tickets.Where(t => t.Id == ticketId)
-            .Select(t => new { t.BoardId, t.Board.Prefix, t.Number, t.Title }).SingleAsync(ct);
+            .Select(t => new { t.BoardId, t.Board.Prefix, t.Number, t.Title }).SingleOrDefaultAsync(ct);
+        if (ticket is null)
+        {
+            // Deleted (#231). Deleting takes its notifications along, but one saved at that same moment can be left.
+            db.PendingNotifications.RemoveRange(rows);
+            await db.SaveChangesAsync(ct);
+            return false;
+        }
         var recipient = await db.Users.Where(u => u.Id == recipientId)
             .Select(u => new
             {

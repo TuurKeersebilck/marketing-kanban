@@ -16,7 +16,7 @@ public enum LabelColor
 }
 
 /// <summary>A board's label. Names are unique on the board, case-insensitive (through NormalizedName).</summary>
-public class Label
+public class Label : IDeletable
 {
     public const int MaxNameLength = 30;
 
@@ -33,6 +33,7 @@ public class Label
     public string NormalizedName { get; set; } = "";
     public LabelColor Color { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
 
     public Board Board { get; set; } = null!;
 

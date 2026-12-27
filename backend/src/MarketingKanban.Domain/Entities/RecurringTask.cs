@@ -4,7 +4,7 @@ namespace MarketingKanban.Domain.Entities;
 /// A template that creates a ticket on a rhythm (business-rules#Recurring tickets). Not a ticket: editing it
 /// never changes the tickets it already created. Removed with its board.
 /// </summary>
-public class RecurringTask
+public class RecurringTask : IDeletable
 {
     public Guid Id { get; set; }
     public Guid BoardId { get; set; }
@@ -38,6 +38,7 @@ public class RecurringTask
     public Guid CreatedById { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
 
     public Board Board { get; set; } = null!;
     public Column Column { get; set; } = null!;

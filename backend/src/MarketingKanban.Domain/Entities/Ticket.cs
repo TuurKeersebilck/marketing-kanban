@@ -12,7 +12,7 @@ public enum TicketPriority
 /// A card on a board (business-rules#Tickets). The id is internal; people use the key
 /// <c>PREFIX-001</c>, built from the board's prefix and <see cref="Number"/>.
 /// </summary>
-public class Ticket
+public class Ticket : IDeletable
 {
     public const int MaxTitleLength = 200;
 
@@ -71,6 +71,7 @@ public class Ticket
     public Guid ReporterId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
 
     /// <summary>Optimistic concurrency token: PostgreSQL's xmin, changed by every write to the row.</summary>
     public uint Version { get; set; }

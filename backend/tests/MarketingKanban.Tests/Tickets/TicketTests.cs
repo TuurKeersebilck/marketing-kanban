@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
@@ -151,6 +152,12 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         Assert.Equal("MKT-003", third.GetProperty("key").GetString());
         Assert.False(await NewContext().Tickets.AnyAsync(t => t.Id == Id(second)));
+
+        await DeleteForGoodAsync(As(await TestUsers.AddAsync(NewContext(), "owner@example.test", WorkspaceRole.Admin)), Id(second));
+        var fourth = await CreateOk(As(member), board);
+
+        Assert.Equal("MKT-004", fourth.GetProperty("key").GetString());
+        Assert.False(await NewContext().Tickets.WithDeleted().AnyAsync(t => t.Id == Id(second)));
         Assert.False(await NewContext().TicketActivity.AnyAsync(a => a.TicketId == Id(second)));
     }
 

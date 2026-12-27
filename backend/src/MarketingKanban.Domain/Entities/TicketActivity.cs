@@ -38,6 +38,14 @@ public enum TicketActivityType
     ReporterChanged,
     /// <summary>A custom field (#197): its name is in <see cref="TicketActivity.FieldName"/>, the values as people read them.</summary>
     FieldChanged,
+    /// <summary>Deleted, and shown again once it is restored (#231). No values.</summary>
+    Deleted,
+    /// <summary>Put back after it was deleted. New value: the column it is in now, none in the archive. (Restored is out of the archive.)</summary>
+    RestoredFromDeleted,
+    /// <summary>New value: the comment author's display name.</summary>
+    CommentRestored,
+    /// <summary>New value: the file name.</summary>
+    AttachmentRestored,
 }
 
 /// <summary>
@@ -52,6 +60,13 @@ public class TicketActivity
     public int Step { get; set; }
 
     public Guid TicketId { get; set; }
+    /// <summary>The ticket's board, so the board's Activity tab (#232) can read a page of it from an index.</summary>
+    public Guid BoardId { get; set; }
+    /// <summary>
+    /// Follows from a change to the board: its label was deleted, someone left it. The Activity tab shows that change once
+    /// (<see cref="BoardActivity"/>) instead of a line for every ticket.
+    /// </summary>
+    public bool FromBoardChange { get; set; }
     /// <summary>Who did it; null for changes made by the app itself (recurrence, auto-archive), shown as "Automation".</summary>
     public Guid? ActorId { get; set; }
     public TicketActivityType Type { get; set; }

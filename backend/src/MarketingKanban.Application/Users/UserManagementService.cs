@@ -26,7 +26,7 @@ public sealed record UserDto(
 /// manage the workspace again. Who that is comes from the permission table, not a role name.
 /// </summary>
 public sealed class UserManagementService(IAppDbContext db, IAccessService access, ICurrentUser currentUser,
-    TimeProvider time, Realtime.IBoardEvents events)
+    TimeProvider time, Realtime.IBoardEvents events, Invites.InviteService invites)
 {
     public async Task<IReadOnlyList<UserDto>> ListAsync(CancellationToken ct)
     {
@@ -64,7 +64,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
             if (sawEveryBoard)
             {
                 // Gone for them, as if they were taken off (#221).
-                await BoardLeaver.UnassignAsync(db, others, user, currentUser.UserId!.Value, time.GetUtcNow(), ct);
+                await BoardLeaver.UnassignAsync(db, others, user, currentUser.UserId!.Value, time.GetUtcNow(), logged: false, ct);
                 await db.SaveChangesAsync(ct);
             }
         }
@@ -75,8 +75,15 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         return await GetAsync(userId, ct);
     }
 
-    /// <summary>Disabled users can't sign in (their sessions end now), get no email and can't be picked, but stay on old assignments.</summary>
-    public async Task<UserDto> SetDisabledAsync(Guid userId, bool disabled, CancellationToken ct)
+    /// <summary>
+    /// Disabled users can't sign in (their sessions end now), get no email and can't be picked, but stay on old
+    /// assignments. The invites they sent keep working, they may still be wanted, unless the admin chose to withdraw them (#233).
+    /// </summary>
+    public Task<UserDto> DisableAsync(Guid userId, bool withdrawInvites, CancellationToken ct) => SetDisabledAsync(userId, true, withdrawInvites, ct);
+
+    public Task<UserDto> EnableAsync(Guid userId, CancellationToken ct) => SetDisabledAsync(userId, false, false, ct);
+
+    private async Task<UserDto> SetDisabledAsync(Guid userId, bool disabled, bool withdrawInvites, CancellationToken ct)
     {
         await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
         if (disabled && userId == currentUser.UserId)
@@ -86,7 +93,13 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct) ?? throw UserNotFound();
 
         if (user.IsDisabled == disabled)
+        {
+            // Another admin just disabled them: this one still chose to withdraw.
+            if (withdrawInvites)
+                await invites.WithdrawSentByAsync(userId, ct);
+            await tx.CommitAsync(ct);
             return await GetAsync(userId, ct);
+        }
         if (disabled)
         {
             await EnsureAnotherActiveManagerAsync(user.Id, ct);
@@ -97,6 +110,9 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
 
         user.IsDisabled = disabled;
         await db.SaveChangesAsync(ct);
+        // After the save: that waits for an invite they are sending right now, and lets no new one start.
+        if (withdrawInvites)
+            await invites.WithdrawSentByAsync(userId, ct);
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct); // a demoted or disabled user leaves boards they no longer see
         if (disabled)

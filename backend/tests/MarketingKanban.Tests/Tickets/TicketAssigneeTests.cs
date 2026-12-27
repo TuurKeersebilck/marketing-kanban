@@ -179,6 +179,7 @@ public class TicketAssigneeTests(PostgresFixture fixture) : DatabaseTestBase(fix
         await Assign(t, _bob);
 
         await As(_ann).DeleteAsync(Url(t));
+        await DeleteForGoodAsync(As(_ann), t);
 
         Assert.Empty(await AssigneesOf(t));
     }

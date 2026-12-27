@@ -29,8 +29,9 @@ export const userService = {
   async changeRole(id: string, role: WorkspaceRole): Promise<WorkspaceUser> {
     return (await api.put<WorkspaceUser>(`/users/${id}/role`, { role })).data;
   },
-  async disable(id: string): Promise<WorkspaceUser> {
-    return (await api.post<WorkspaceUser>(`/users/${id}/disable`)).data;
+  /** withdrawInvites: the invitations this person sent that still work stop working too (#233). */
+  async disable(id: string, withdrawInvites: boolean): Promise<WorkspaceUser> {
+    return (await api.post<WorkspaceUser>(`/users/${id}/disable`, { withdrawInvites })).data;
   },
   async enable(id: string): Promise<WorkspaceUser> {
     return (await api.post<WorkspaceUser>(`/users/${id}/enable`)).data;

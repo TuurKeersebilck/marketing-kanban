@@ -99,13 +99,21 @@ public sealed class PasswordResetService(
 
         // Only the newest link works. Expiring the old ones and saving the new one commit together.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.PasswordResetTokens.Where(t => t.UserId == user.Id && t.UsedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.ExpiresAt, now), ct);
+        await EndOpenLinksAsync(db, user.Id, now, ct);
         db.PasswordResetTokens.Add(reset);
         await outbox.EnqueueAsync($"reset:{reset.Id}", user.Email!, content, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }
+
+    /// <summary>
+    /// The links this account still has open stop working: a newer one replaces them, or the password was changed in
+    /// the app (#233). Inside the caller's transaction. Marked as used, not only expired: a request that is using the
+    /// link right now compares the expiry with the time it started.
+    /// </summary>
+    public static Task EndOpenLinksAsync(IAppDbContext db, Guid userId, DateTimeOffset now, CancellationToken ct) =>
+        db.PasswordResetTokens.Where(t => t.UserId == userId && t.UsedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now), ct);
 
     /// <summary>Sets the new password, uses up the token and ends every session of the account.</summary>
     /// <returns>How many connected AI assistants it disconnected, for the confirmation (#178).</returns>

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAppToast } from "@/composables/useAppToast";
+import { RESTORABLE } from "@/lib/deletions";
 import { toApiError } from "@/lib/apiError";
 import {
   LABEL_CHIP_CLASSES,
@@ -235,7 +236,7 @@ function remove() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ deleteTarget?.name }}?</AlertDialogTitle>
-          <AlertDialogDescription>It is removed from every ticket that has it. This can't be undone.</AlertDialogDescription>
+          <AlertDialogDescription>It is removed from every ticket that has it. {{ RESTORABLE }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

@@ -6,6 +6,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import OpenInvites from "@/components/settings/OpenInvites.vue";
+import DisableUserDialog from "@/components/settings/DisableUserDialog.vue";
 import InviteUserDialog from "@/components/settings/InviteUserDialog.vue";
 import SettingsLayout from "@/components/settings/SettingsLayout.vue";
 import BoardMark from "@/components/common/BoardMark.vue";
@@ -34,6 +35,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { useAuthStore } from "@/stores/auth";
+import { isExpired } from "@/lib/inviteTime";
 import { inviteService, type OpenInvite } from "@/services/invites";
 import { userService, type WorkspaceRole, type WorkspaceUser } from "@/services/users";
 
@@ -67,11 +69,17 @@ async function load() {
 const invites = ref<OpenInvite[]>([]);
 /** The one the dialog changes, or null for a new one. */
 const changing = ref<OpenInvite | null>(null);
-const { execute: fetchInvites, error: invitesError } = useApiCall(() => inviteService.list());
+const { execute: fetchInvites } = useApiCall(() => inviteService.list());
+const invitesState = ref<"loading" | "ready" | "failed">("loading");
 
+let latest = 0;
 async function loadInvites() {
+  const call = ++latest;
+  invitesState.value = "loading";
   const result = await fetchInvites();
+  if (call !== latest) return; // only the newest counts: an older answer can be from before a change
   if (result) invites.value = result;
+  invitesState.value = result ? "ready" : "failed";
 }
 
 function openInvite(invite: OpenInvite | null) {
@@ -136,17 +144,22 @@ async function demoteSelf() {
 function askDisable(user: WorkspaceUser) {
   disableTarget.value = user;
   confirmDisableOpen.value = true;
+  void loadInvites(); // the dialog says which ones they sent still work: this page can have been open for a while
 }
 
-async function disable() {
+async function disable(withdrawInvites: boolean) {
   const user = disableTarget.value;
   confirmDisableOpen.value = false;
   if (!user) return;
-  const updated = await run(user, () => userService.disable(user.id));
-  if (updated) {
-    replace(updated);
-    toast.success(`${updated.displayName} is disabled`);
-  }
+  const updated = await run(user, () => userService.disable(user.id, withdrawInvites));
+  if (!updated) return;
+  replace(updated);
+  toast.success(withdrawInvites
+    ? `${updated.displayName} is disabled, and the invitations they sent are withdrawn`
+    : `${updated.displayName} is disabled`);
+  if (!withdrawInvites) return;
+  invites.value = invites.value.filter((i) => i.invitedById !== user.id || isExpired(i.expiresAt));
+  await loadInvites(); // someone else can have sent one of them again
 }
 
 async function enable(user: WorkspaceUser) {
@@ -186,7 +199,7 @@ function boardsLabel(user: WorkspaceUser) {
 
     <div v-else class="flex flex-col gap-10 pt-2">
       <OpenInvites v-if="invites.length" v-model="invites" @change="openInvite" @stale="reload" />
-      <ErrorState v-else-if="invitesError" message="The open invitations can't be shown right now." @retry="loadInvites" />
+      <ErrorState v-else-if="invitesState === 'failed'" message="The open invitations can't be shown right now." @retry="loadInvites" />
       <section class="flex flex-col gap-5">
         <div class="flex flex-col gap-1">
           <h3 class="font-display text-[1.0625rem] font-semibold tracking-tight">
@@ -303,27 +316,13 @@ function boardsLabel(user: WorkspaceUser) {
 
     <InviteUserDialog v-model:open="inviteOpen" :invite="changing" :invites="invites" @saved="reload" @change="openInvite" />
 
-    <AlertDialog v-model:open="confirmDisableOpen">
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Disable {{ disableTarget?.displayName }}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            They are signed out everywhere, can't sign in and get no more email. Their tickets keep showing them as
-            assignee. You can enable them again later.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            class="bg-destructive text-white hover:bg-destructive/90"
-            data-testid="confirm-disable"
-            @click="disable"
-          >
-            Disable
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <DisableUserDialog
+      v-model:open="confirmDisableOpen"
+      :user="disableTarget"
+      :invites="invites"
+      :invites-state="invitesState"
+      @confirm="disable"
+    />
 
     <AlertDialog v-model:open="confirmSelfDemote">
       <AlertDialogContent>

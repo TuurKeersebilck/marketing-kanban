@@ -10,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MAX_QUERY_LENGTH, ME, NONE, NO_FILTERS, activeFilterCount, toggleFilter, type Filters, type Key as FilterKey } from "@/lib/filters";
+import { MAX_QUERY_LENGTH, ME, NONE, NO_FILTERS, activeFilterCount, filterChip, toggleFilter, type Filters, type Key as FilterKey } from "@/lib/filters";
 import { LABEL_SWATCH_CLASSES, type Label } from "@/services/labels";
 import { TICKET_PRIORITIES, type UserRef } from "@/services/tickets";
 
@@ -64,13 +64,6 @@ const set = (key: Key, value: string, on: boolean) => emit("change", toggleFilte
 const countIn = (key: Key) => (props.filters[key] as string[]).filter((v) => !(key === "assignee" && v === ME)).length;
 const count = computed(() => activeFilterCount(props.filters));
 const mine = computed(() => has("assignee", ME));
-/** A filter chip: quiet text at rest, the highlighter when it is on. */
-const chip = (on: boolean) => [
-  "h-8 rounded-lg px-2.5 font-medium",
-  on
-    ? "bg-highlight text-highlight-foreground hover:bg-highlight/85 hover:text-highlight-foreground dark:hover:bg-highlight/85"
-    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]",
-];
 
 /** The search box: the address follows a moment after typing stops; a change from outside (Clear) shows at once. */
 const text = ref(props.filters.q);
@@ -119,7 +112,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       <Button
         size="sm"
         variant="ghost"
-        :class="chip(mine)"
+        :class="filterChip(mine)"
         :aria-pressed="mine"
         data-testid="filter-mine"
         @click="set('assignee', ME, !mine)"
@@ -128,7 +121,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       </Button>
       <DropdownMenu v-for="m in menus" :key="m.key">
         <DropdownMenuTrigger as-child>
-          <Button size="sm" variant="ghost" :class="chip(countIn(m.key) > 0)" :data-testid="`filter-${m.key}`">
+          <Button size="sm" variant="ghost" :class="filterChip(countIn(m.key) > 0)" :data-testid="`filter-${m.key}`">
             {{ m.title }}
             <span
               v-if="countIn(m.key)"

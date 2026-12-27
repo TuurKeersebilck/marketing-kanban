@@ -45,10 +45,11 @@ import { useAppToast } from "@/composables/useAppToast";
 import { oneLine, useGrowingText } from "@/composables/useGrowingText";
 import { useTicketPanelSize } from "@/composables/useTicketPanelSize";
 import { useAuthStore } from "@/stores/auth";
+import { RESTORABLE } from "@/lib/deletions";
 import { NETWORK_ERROR, toApiError, type ApiError } from "@/lib/apiError";
 import { selectValueClass, valueClass } from "@/lib/propertyClasses";
 import { fieldIcon } from "@/lib/ticketFields";
-import { copyText, ticketUrl } from "@/lib/ticketLink";
+import { copyText, ticketKey, ticketUrl } from "@/lib/ticketLink";
 import { COLUMN_CATEGORY_LABELS, type Board, type BoardPermission } from "@/services/boards";
 import {
   TICKET_MAX_DESCRIPTION,
@@ -312,7 +313,8 @@ async function load(number: number) {
   } catch (err) {
     if (request !== latest) return;
     const error = toApiError(err);
-    toast.error(error.status === 404 ? "Ticket not found." : error.message);
+    if (error.code === "TICKET_DELETED") toast.info(`${ticketKey(props.board.prefix, number)} was deleted.`, RESTORABLE);
+    else toast.error(error.status === 404 ? "Ticket not found." : error.message);
     emit("close", true);
   } finally {
     if (request === latest) loading.value = false;
@@ -1483,7 +1485,7 @@ async function copyLink() {
       <AlertDialogHeader>
         <AlertDialogTitle>Delete {{ ticket?.key }}?</AlertDialogTitle>
         <AlertDialogDescription>
-          The ticket and its history are removed for good. Archive it instead to keep it out of sight.
+          It disappears for everyone, with its comments and files. {{ RESTORABLE }} To only keep it out of sight, archive it instead.
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>

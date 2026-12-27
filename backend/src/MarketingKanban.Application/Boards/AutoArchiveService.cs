@@ -19,7 +19,7 @@ public sealed record AutoArchiveDto(int? Days, int WouldArchive);
 /// not a rule builder.
 /// </summary>
 public sealed class AutoArchiveService(IAppDbContext db, IAccessService access, WorkspaceClock clock, TimeProvider time,
-    Realtime.IBoardEvents events, ILogger<AutoArchiveService> logger)
+    Activity.BoardLog log, Realtime.IBoardEvents events, ILogger<AutoArchiveService> logger)
 {
     /// <param name="previewDays">Count for this many days instead of the saved setting (the form, before saving).</param>
     public async Task<AutoArchiveDto> GetAsync(Guid boardId, int? previewDays, CancellationToken ct)
@@ -36,7 +36,16 @@ public sealed class AutoArchiveService(IAppDbContext db, IAccessService access, 
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         if (days is { } n)
             Valid(n);
-        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.AutoArchiveDays, days), ct);
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await db.LockBoardAsync(boardId, ct);
+            var board = await db.Boards.SingleAsync(b => b.Id == boardId, ct);
+            log.Changed(boardId, BoardSubject.Board, board.Name, BoardDetail.AutoArchive, board.AutoArchiveDays?.ToString(), days?.ToString());
+            board.AutoArchiveDays = days;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
         return new AutoArchiveDto(days, days is { } d ? await Due(boardId, await CutoffAsync(d, ct)).CountAsync(ct) : 0);
     }
 
@@ -81,7 +90,7 @@ public sealed class AutoArchiveService(IAppDbContext db, IAccessService access, 
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsArchived, true).SetProperty(t => t.ArchivedAt, now).SetProperty(t => t.UpdatedAt, now), ct);
         if (changed == 0)
             return false;
-        db.TicketActivity.Add(new TicketActivity { Id = Guid.NewGuid(), TicketId = ticketId, ActorId = null, Type = TicketActivityType.Archived, CreatedAt = now });
+        db.TicketActivity.Add(new TicketActivity { Id = Guid.NewGuid(), TicketId = ticketId, BoardId = boardId, ActorId = null, Type = TicketActivityType.Archived, CreatedAt = now });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return true;

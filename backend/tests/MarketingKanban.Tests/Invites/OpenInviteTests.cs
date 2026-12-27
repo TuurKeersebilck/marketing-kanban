@@ -217,4 +217,141 @@ public class OpenInviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixtur
         Assert.True(await NewContext().Invites.AnyAsync(i => i.Id == id));
         Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(await TokenFromMailAsync("new@example.test", "invite"))).StatusCode);
     }
+
+    // Disabling the person who sent them (#233)
+
+    private Task<HttpResponseMessage> DisableAsync(User user, object? body) => As(_admin).PostAsJsonAsync($"/api/users/{user.Id}/disable", body);
+
+    private async Task LeadInvitesAsync(params string[] emails)
+    {
+        foreach (var email in emails)
+            Assert.Equal(HttpStatusCode.OK, (await As(_lead).PostAsJsonAsync($"/api/boards/{_mkt.Id}/invites", new { email, role = "Member" })).StatusCode);
+    }
+
+    private async Task<List<string>> InvitedAsync() => await NewContext().Invites.OrderBy(i => i.Email).Select(i => i.Email).ToListAsync();
+
+    [Fact]
+    public async Task Disabling_someone_can_withdraw_the_invites_they_sent_that_still_work()
+    {
+        await SetUpAsync();
+        await LeadInvitesAsync("expired@example.test");
+        await ExpireAsync();
+        await LeadInvitesAsync("accepted@example.test", "again@example.test", "new@example.test", "other@example.test");
+        await AcceptAsync(await TokenFromMailAsync("accepted@example.test", "invite"));
+        var again = (await NewContext().Invites.SingleAsync(i => i.Email == "again@example.test")).Id;
+        Assert.Equal(HttpStatusCode.OK, (await As(_admin).PostAsync($"/api/invites/{again}/resend", null)).StatusCode); // the admin's now
+        await InviteAsync("admins@example.test", (_mkt, "Member"));
+        // The page picks them out by who sent them, not by a name that two people can have.
+        var listed = (await Json(await As(_admin).GetAsync("/api/invites"))).EnumerateArray();
+        Assert.Equal(["expired@example.test", "new@example.test", "other@example.test"],
+            listed.Where(i => i.GetProperty("invitedById").GetGuid() == _lead.Id).Select(i => i.GetProperty("email").GetString()).Order());
+
+        var response = await DisableAsync(_lead, new { withdrawInvites = true });
+
+        Assert.True((await Json(response)).GetProperty("isDisabled").GetBoolean());
+        Assert.Equal(["accepted@example.test", "admins@example.test", "again@example.test", "expired@example.test"], await InvitedAsync());
+        Assert.Equal("INVITE_INVALID", await Code(await AcceptAsync(await TokenFromMailAsync("new@example.test", "invite"))));
+        Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(await TokenFromMailAsync("again@example.test", "invite"))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    [InlineData("""{"withdrawInvites":false}""")]
+    public async Task Disabling_leaves_the_invites_when_nobody_chose_to_withdraw_them(string? body)
+    {
+        await SetUpAsync();
+        await LeadInvitesAsync("new@example.test");
+
+        // Without a body is also how a tab that was open during the update still asks it.
+        var response = await As(_admin).PostAsync($"/api/users/{_lead.Id}/disable", body is null ? null : new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True((await NewContext().Users.SingleAsync(u => u.Id == _lead.Id)).IsDisabled);
+        Assert.Equal(HttpStatusCode.OK, (await AcceptAsync(await TokenFromMailAsync("new@example.test", "invite"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Withdrawing_also_happens_when_another_admin_disabled_them_first()
+    {
+        await SetUpAsync();
+        await LeadInvitesAsync("new@example.test");
+        await DisableAsync(_lead, null);
+
+        Assert.Equal(HttpStatusCode.OK, (await DisableAsync(_lead, new { withdrawInvites = true })).StatusCode);
+
+        Assert.Empty(await InvitedAsync());
+        Assert.True((await NewContext().Users.SingleAsync(u => u.Id == _lead.Id)).IsDisabled);
+    }
+
+    [Fact]
+    public async Task A_refused_disable_withdraws_nothing()
+    {
+        await SetUpAsync();
+        await InviteAsync("admins@example.test");
+        await LeadInvitesAsync("new@example.test");
+
+        Assert.Equal("CANNOT_DISABLE_SELF", await Code(await DisableAsync(_admin, new { withdrawInvites = true })));
+        Assert.Equal(HttpStatusCode.Forbidden, (await As(_lead).PostAsJsonAsync($"/api/users/{_admin.Id}/disable", new { withdrawInvites = true })).StatusCode);
+
+        Assert.Equal(["admins@example.test", "new@example.test"], await InvitedAsync());
+    }
+
+    [Fact]
+    public async Task An_invite_they_are_sending_at_that_moment_is_withdrawn_too()
+    {
+        await SetUpAsync();
+        await LeadInvitesAsync("before@example.test");
+
+        // What sending does: hold on to the own account, then add the invite. Disabling waits for it.
+        var response = await WhileWaitingAsync(
+            db => db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Users" WHERE "Id" = {_lead.Id} FOR SHARE"""),
+            () => DisableAsync(_lead, new { withdrawInvites = true }),
+            async db =>
+            {
+                db.Invites.Add(new Invite { Id = Guid.NewGuid(), Email = "during@example.test", NormalizedEmail = "DURING@EXAMPLE.TEST", InvitedByUserId = _lead.Id, TokenHash = "x", CreatedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddDays(7) });
+                await db.SaveChangesAsync();
+            });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(await InvitedAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_invite_that_starts_while_they_are_disabled_is_refused(bool resend)
+    {
+        await SetUpAsync();
+        await InviteAsync("open@example.test");
+        var id = (await NewContext().Invites.SingleAsync()).Id;
+        var second = await TestUsers.AddAsync(Db, "second@example.test", WorkspaceRole.Admin);
+        var before = await NewContext().EmailMessages.CountAsync();
+
+        // Past the sign-in check, then waiting for the account that is being disabled.
+        var response = await WhileWaitingAsync(
+            db => db.Users.Where(u => u.Id == second.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, true)),
+            () => resend ? As(second).PostAsync($"/api/invites/{id}/resend", null) : As(second).PostAsJsonAsync("/api/invites", new { email = "late@example.test" }),
+            _ => Task.CompletedTask);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(["open@example.test"], await InvitedAsync());
+        Assert.Equal(before, await NewContext().EmailMessages.CountAsync());
+    }
+
+    [Fact]
+    public async Task An_invite_accepted_at_that_moment_is_an_account_and_stays_one()
+    {
+        await SetUpAsync();
+        await LeadInvitesAsync("new@example.test", "other@example.test");
+
+        // What accepting does: the lock on the address, then the claim.
+        var response = await WhileWaitingAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"invite:NEW@EXAMPLE.TEST"}, 0))"),
+            () => DisableAsync(_lead, new { withdrawInvites = true }),
+            db => db.Invites.Where(i => i.Email == "new@example.test").ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, DateTimeOffset.UtcNow)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["new@example.test"], await InvitedAsync());
+    }
 }

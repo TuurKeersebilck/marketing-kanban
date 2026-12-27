@@ -86,7 +86,7 @@ public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnly
 /// </summary>
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    IAttachmentStorage storage, TicketNotifier notifier, Realtime.IBoardEvents events, ILogger<TicketService> logger)
+    TicketNotifier notifier, Realtime.IBoardEvents events, ILogger<TicketService> logger)
 {
     /// <summary>
     /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
@@ -173,7 +173,18 @@ public sealed class TicketService(
     public async Task<TicketDto> GetByNumberAsync(Guid boardId, int number, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
-        return await ReadOneAsync(db.Tickets.Where(t => t.BoardId == boardId && t.Number == number), ct);
+        var one = db.Tickets.Where(t => t.BoardId == boardId && t.Number == number);
+        try
+        {
+            return await ReadOneAsync(one, ct);
+        }
+        catch (NotFoundException)
+        {
+            // An old link or bookmark: say what happened instead of "not found".
+            if (await one.OnlyDeleted().AnyAsync(ct))
+                throw new NotFoundException("TICKET_DELETED", "This ticket was deleted.");
+            throw;
+        }
     }
 
     /// <summary>Newest first; rows of one edit in the order they were written (title, due date, priority).</summary>
@@ -223,7 +234,7 @@ public sealed class TicketService(
         };
         db.Tickets.Add(ticket);
         db.TicketWatchers.Add(new TicketWatcher { TicketId = ticket.Id, UserId = ticket.CreatedById, AddedAt = now });
-        Log(ticket.Id, TicketActivityType.Created, null, title, now);
+        Log(boardId, ticket.Id, TicketActivityType.Created, null, title, now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticket.Id, ct);
@@ -254,19 +265,19 @@ public sealed class TicketService(
 
         var now = time.GetUtcNow();
         if (ticket.Title != title)
-            Log(ticket.Id, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
+            Log(boardId, ticket.Id, TicketActivityType.TitleChanged, ticket.Title, ticket.Title = title, now);
         if (ticket.Description != description)
         {
             ticket.SetDescription(description, sanitizer);
-            await LogDescriptionChangeAsync(ticket.Id, now, ct);
+            await LogDescriptionChangeAsync(boardId, ticket.Id, now, ct);
         }
         if (ticket.DueDate != dueDate)
         {
             await notifier.QueueAsync(ticket.Id, NotificationEvent.DueDateChanged, TicketNotifier.DueDateText(ticket.DueDate, dueDate), ct);
-            Log(ticket.Id, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
+            Log(boardId, ticket.Id, TicketActivityType.DueDateChanged, Text(ticket.DueDate), Text(ticket.DueDate = dueDate), now);
         }
         if (ticket.Priority != priority)
-            Log(ticket.Id, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
+            Log(boardId, ticket.Id, TicketActivityType.PriorityChanged, ticket.Priority?.ToString(), (ticket.Priority = priority)?.ToString(), now);
 
         if (db.Entry(ticket).State == EntityState.Modified)
         {
@@ -316,7 +327,7 @@ public sealed class TicketService(
                     .SetProperty(t => t.Position, position).SetProperty(t => t.UpdatedAt, now), ct);
             if (changed == 1)
             {
-                Log(ticketId, archived ? TicketActivityType.Archived : TicketActivityType.Restored, null, null, now);
+                Log(boardId, ticketId, archived ? TicketActivityType.Archived : TicketActivityType.Restored, null, null, now);
                 await db.SaveChangesAsync(ct);
             }
         }
@@ -424,7 +435,7 @@ public sealed class TicketService(
 
         if (from.Id != to.Id)
         {
-            Log(ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
+            Log(boardId, ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
             await notifier.QueueAsync(ticketId, NotificationEvent.StatusChanged, $"moved it from {from.Name} to {to.Name}", ct);
         }
         if (lane is not null && lane.From != lane.To)
@@ -452,13 +463,13 @@ public sealed class TicketService(
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = to, AssignedAt = now });
             await WatchAsync(ticketId, to, now, ct);
-            Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now);
             await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: to);
         }
         if (current.SingleOrDefault() is { } old)
         {
             await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == old.UserId).ExecuteDeleteAsync(ct);
-            Log(ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
     }
@@ -507,14 +518,14 @@ public sealed class TicketService(
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
             await WatchAsync(ticketId, userId, now, ct);
-            Log(ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now);
             await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: userId);
         }
         else
         {
             var name = await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName).SingleAsync(ct);
             await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == userId).ExecuteDeleteAsync(ct);
-            Log(ticketId, TicketActivityType.AssigneeRemoved, name, null, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, name, null, now);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
@@ -544,7 +555,7 @@ public sealed class TicketService(
         await db.Tickets.Where(t => t.Id == ticketId)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.ReporterId, userId).SetProperty(t => t.UpdatedAt, now), ct);
         await WatchAsync(ticketId, userId, now, ct);
-        Log(ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now);
+        Log(boardId, ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticketId, ct);
@@ -598,7 +609,7 @@ public sealed class TicketService(
         return await ReadAsync(boardId, ticketId, ct);
     }
 
-    /// <summary>A ticket deleted meanwhile (deletes don't take the board lock) fails the new rows' FK: 404, not 500.</summary>
+    /// <summary>A ticket deleted for good meanwhile fails the new rows' FK: 404, not 500.</summary>
     private async Task SaveOrNotFoundAsync(Guid ticketId, CancellationToken ct)
     {
         try
@@ -655,7 +666,7 @@ public sealed class TicketService(
             row.Value = field.Type == CustomFieldType.Dropdown ? null : stored;
         }
         var now = time.GetUtcNow();
-        Log(ticketId, TicketActivityType.FieldChanged, Short(field.Show(before)), Short(field.Show(stored)), now, field.Name);
+        Log(boardId, ticketId, TicketActivityType.FieldChanged, Short(field.Show(before)), Short(field.Show(stored)), now, field.Name);
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
@@ -696,12 +707,12 @@ public sealed class TicketService(
         if (add)
         {
             db.TicketLabels.Add(new TicketLabel { TicketId = ticketId, LabelId = labelId });
-            Log(ticketId, TicketActivityType.LabelAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.LabelAdded, null, name, now);
         }
         else
         {
             await db.TicketLabels.Where(tl => tl.TicketId == ticketId && tl.LabelId == labelId).ExecuteDeleteAsync(ct);
-            Log(ticketId, TicketActivityType.LabelRemoved, name, null, now);
+            Log(boardId, ticketId, TicketActivityType.LabelRemoved, name, null, now);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
@@ -715,28 +726,67 @@ public sealed class TicketService(
         new("ASSIGNEE_NOT_ALLOWED", "Only members of this board and Workspace Admins can be assigned.");
 
     /// <summary>
-    /// Permanent. Its activity goes with it (cascade). The number is not reused: the board counter
-    /// never goes down. Its attachment files are deleted too (#22),
-    /// except images another description still shows; comments go by the cascade (#25).
+    /// Gone for everyone at once, with its comments and files, but a Board Admin can put it back for 30 days (#231,
+    /// <see cref="Deletions.DeletionService"/>). Its notifications do go for good. The number is not reused.
     /// </summary>
     public async Task DeleteAsync(Guid boardId, Guid ticketId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketDelete, boardId, ct);
-        // Without the xmin condition: an edit saved at the same moment can't make it fail,
-        // and of two deletes at once the second finds nothing (404). Activity, assignments, labels and
-        // attachment rows go by the FK cascade; the files after it. A file uploaded while this runs is
-        // left without a row, and the daily sweep removes it.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Images that a copy of its description still shows stay, without a ticket (#217).
-        await InlineImages.Shown(db, besides: ticketId).Where(a => a.TicketId == ticketId && a.BoardId == boardId)
-            .ExecuteUpdateAsync(s => s.SetProperty(a => a.TicketId, (Guid?)null), ct);
-        var files = await db.Attachments.Where(a => a.TicketId == ticketId && a.BoardId == boardId).Select(a => a.Id).ToListAsync(ct);
-        if (await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId).ExecuteDeleteAsync(ct) == 0)
-            throw NotFound();
+        // Of two deletes at once the second waits here and then finds nothing (404). Without the xmin condition: an edit
+        // saved at the same moment can't make it fail.
+        await LockBoardAsync(boardId, ct);
+        var ticket = db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId);
+        var title = await ticket.Select(t => t.Title).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        await DetachSharedImagesAsync(ticketId, ct);
+        await notifier.WithdrawAsync(ticketId, null, ct);
+        var now = time.GetUtcNow();
+        await ticket.MarkDeletedAsync(now, ct);
+        var line = Log(boardId, ticketId, TicketActivityType.Deleted, null, null, now);
+        db.Deletions.Record(DeletedKind.Ticket, boardId, ticketId, title, currentUser.UserId!.Value, now, line.Id, ticketId);
+        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        foreach (var id in files)
-            storage.Delete(id);
         await events.TicketDeletedAsync(boardId, ticketId, currentUser.UserId!.Value, ct);
+    }
+
+    /// <summary>Images that a copy of its description still shows stay, without a ticket (#217): a deleted ticket's own files don't open.</summary>
+    private Task DetachSharedImagesAsync(Guid ticketId, CancellationToken ct) =>
+        InlineImages.Shown(db, besides: ticketId).Where(a => a.TicketId == ticketId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.TicketId, (Guid?)null), ct);
+
+    /// <summary>
+    /// Puts a deleted ticket back (#231), with its number: at the bottom of its column, or in the archive if it was there.
+    /// The board can have changed meanwhile, so whether it is completed follows from what the column is now. Auto-archive
+    /// counts from now. In the caller's transaction, which holds the board lock; the caller saves.
+    /// </summary>
+    internal async Task<(string Key, string? Column)> PutBackAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        var one = db.Tickets.OnlyDeleted().Where(t => t.Id == ticketId && t.BoardId == boardId);
+        var ticket = await one.Select(t => new
+        {
+            t.ColumnId, Column = t.Column.Name, t.Column.Category, t.CompletedAt, t.IsArchived, Key = Ticket.FormatKey(t.Board.Prefix, t.Number),
+        }).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        var now = time.GetUtcNow();
+        var position = await BottomOfAsync(ticket.ColumnId, ticketId, ct);
+        var completedAt = ticket.Category == ColumnCategory.Done ? ticket.CompletedAt ?? now : (DateTimeOffset?)null;
+        await one.ExecuteUpdateAsync(s => s.SetProperty(t => t.DeletedAt, (DateTimeOffset?)null).SetProperty(t => t.Position, position)
+            .SetProperty(t => t.CompletedAt, completedAt).SetProperty(t => t.RestoredAt, now).SetProperty(t => t.UpdatedAt, now), ct);
+        // With the column: it can be another one than the ticket was deleted from (the backlog, when that one is gone).
+        var column = ticket.IsArchived ? null : ticket.Column;
+        Log(boardId, ticketId, TicketActivityType.RestoredFromDeleted, null, column, now);
+        return (ticket.Key, column);
+    }
+
+    /// <summary>
+    /// Deletes a deleted ticket for good: what belongs to it goes by the FK cascades. In the caller's transaction, which
+    /// holds the board lock. Gives the files to delete once that is committed.
+    /// </summary>
+    internal async Task<IReadOnlyList<Guid>> RemoveForGoodAsync(Guid ticketId, CancellationToken ct)
+    {
+        await DetachSharedImagesAsync(ticketId, ct);
+        var files = await db.Attachments.WithDeleted().Where(a => a.TicketId == ticketId).Select(a => a.Id).ToListAsync(ct);
+        await db.Tickets.OnlyDeleted().Where(t => t.Id == ticketId).ExecuteDeleteAsync(ct);
+        return files;
     }
 
     /// <summary>
@@ -822,19 +872,23 @@ public sealed class TicketService(
     /// <summary>Numbers the rows of one change: EF doesn't insert them in the order they were added.</summary>
     private int _step;
 
-    private void Log(Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, string? fieldName = null) =>
-        db.TicketActivity.Add(new TicketActivity
+    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, string? fieldName = null)
+    {
+        var row = new TicketActivity
         {
-            Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, ActorId = currentUser.UserId!.Value, Type = type,
+            Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = type,
             OldValue = oldValue, NewValue = newValue, FieldName = fieldName, CreatedAt = now,
-        });
+        };
+        db.TicketActivity.Add(row);
+        return row;
+    }
 
     /// <summary>
     /// Autosave sends the description every few seconds while someone types. One row per spell: when this
     /// ticket's latest activity is the same person's description change from the last
     /// <see cref="DescriptionSpell"/>, that row moves to now instead of a new one being added.
     /// </summary>
-    private async Task LogDescriptionChangeAsync(Guid ticketId, DateTimeOffset now, CancellationToken ct)
+    private async Task LogDescriptionChangeAsync(Guid boardId, Guid ticketId, DateTimeOffset now, CancellationToken ct)
     {
         var last = await db.TicketActivity.Where(a => a.TicketId == ticketId)
             .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Step).FirstOrDefaultAsync(ct);
@@ -846,7 +900,7 @@ public sealed class TicketService(
         }
         else
         {
-            Log(ticketId, TicketActivityType.DescriptionChanged, null, null, now);
+            Log(boardId, ticketId, TicketActivityType.DescriptionChanged, null, null, now);
         }
     }
 

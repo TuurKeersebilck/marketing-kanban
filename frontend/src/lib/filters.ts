@@ -61,6 +61,14 @@ export function filtersToQuery(filters: Filters, query: LocationQuery = {}): Loc
   return next;
 }
 
+/** A filter chip's classes: quiet text at rest, the highlighter when it is on. */
+export const filterChip = (on: boolean) => [
+  "h-8 rounded-lg px-2.5 font-medium",
+  on
+    ? "bg-highlight text-highlight-foreground hover:bg-highlight/85 hover:text-highlight-foreground dark:hover:bg-highlight/85"
+    : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-white/[0.06]",
+];
+
 /** For "3 filters": each chosen value counts. */
 export function activeFilterCount(filters: Filters): number {
   return KEYS.reduce((n, key) => n + filters[key].length, filters.q ? 1 : 0);

@@ -30,7 +30,7 @@ public sealed record InviteBoardDto(Guid BoardId, string Name, BoardRole Role);
 
 /// <summary>An invite nobody has accepted yet, expired ones included (#199).</summary>
 public sealed record OpenInviteDto(Guid Id, string Email, WorkspaceRole WorkspaceRole, IReadOnlyList<InviteBoardDto> Boards,
-    string InvitedBy, DateTimeOffset InvitedAt, DateTimeOffset ExpiresAt)
+    Guid InvitedById, string InvitedBy, DateTimeOffset InvitedAt, DateTimeOffset ExpiresAt)
 {
     /// <summary>Changes with the role and boards. Sent back with a change, so nobody overwrites what they haven't seen.</summary>
     public string Version => VersionOf(WorkspaceRole, Boards.Select(b => (b.BoardId, b.Role)));
@@ -52,6 +52,7 @@ public sealed class InviteService(
     Branding branding,
     SignInSettings signIn,
     TimeProvider time,
+    Activity.BoardLog log,
     IBoardEvents events)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
@@ -65,7 +66,7 @@ public sealed class InviteService(
         email = email.Trim();
         var normalized = PasswordRules.Normalize(email);
 
-        await using var tx = await LockAsync(normalized, ct);
+        await using var tx = await LockToSendAsync(normalized, ct);
         if (await db.Users.AnyAsync(u => u.NormalizedEmail == normalized, ct))
             throw new ConflictException("USER_EXISTS", "This person already has an account.");
         var invite = await OpenInviteAsync(normalized, ct);
@@ -92,7 +93,7 @@ public sealed class InviteService(
         email = email.Trim();
         var normalized = PasswordRules.Normalize(email);
 
-        await using var tx = await LockAsync(normalized, ct);
+        await using var tx = await LockToSendAsync(normalized, ct);
         var result = await db.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalized, ct) is { } existing
             ? await AddExistingUserAsync(existing, boardId, role, ct)
             : await InviteNewToBoardAsync(boardId, email, normalized, role, ct);
@@ -135,7 +136,7 @@ public sealed class InviteService(
         invites.AsNoTracking().OrderBy(i => i.ExpiresAt).ThenBy(i => i.Email).Select(i => new OpenInviteDto(
             i.Id, i.Email, i.WorkspaceRole,
             i.Boards.OrderBy(b => b.Board.Name).Select(b => new InviteBoardDto(b.BoardId, b.Board.Name, b.Role)).ToList(),
-            db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).Single(), i.CreatedAt, i.ExpiresAt));
+            i.InvitedByUserId, db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).Single(), i.CreatedAt, i.ExpiresAt));
 
     /// <summary>Other rights on the same invite: the link and the time left stay, and no mail goes out.</summary>
     public async Task<OpenInviteDto> ChangeAsync(Guid id, string version, WorkspaceRole role, IReadOnlyList<InviteBoardInput> boards, CancellationToken ct)
@@ -157,7 +158,7 @@ public sealed class InviteService(
     public async Task<OpenInviteDto> ResendAsync(Guid id, CancellationToken ct)
     {
         await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
-        await using var tx = await LockAsync(id, ct);
+        await using var tx = await LockToSendAsync(await AddressOfAsync(id, ct), ct);
         var invite = await OpenInviteAsync(id, ct);
         await SendAsync(invite, invite.Email, ct);
         await db.SaveChangesAsync(ct);
@@ -173,6 +174,22 @@ public sealed class InviteService(
         db.Invites.Remove(await OpenInviteAsync(id, ct));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Every invite this person sent that still works, for an admin who disables them and chose so (#233). Inside the
+    /// caller's transaction, which also checked the permission and disabled them first. One that someone else sent again is theirs now, and stays.
+    /// </summary>
+    internal async Task WithdrawSentByAsync(Guid userId, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var sent = db.Invites.Where(i => i.InvitedByUserId == userId && i.AcceptedAt == null && i.ExpiresAt > now);
+        // In one order, so two admins doing this at once wait for each other instead of deadlocking.
+        var addresses = await sent.OrderBy(i => i.NormalizedEmail).Select(i => i.NormalizedEmail).ToListAsync(ct);
+        foreach (var address in addresses)
+            await LockAddressAsync(address, ct);
+        // Asked again under the locks: one accepted in the meantime is an account now.
+        await sent.Where(i => addresses.Contains(i.NormalizedEmail)).ExecuteDeleteAsync(ct);
     }
 
     /// <summary>Board settings → Members: who was invited to this board and hasn't accepted.</summary>
@@ -203,8 +220,10 @@ public sealed class InviteService(
     private static NotFoundException InviteNotFound() =>
         new("INVITE_NOT_FOUND", "This invitation isn't open anymore: it was accepted or withdrawn.");
 
-    private async Task<IDbContextTransaction> LockAsync(Guid id, CancellationToken ct) =>
-        await LockAsync(await db.Invites.Where(i => i.Id == id).Select(i => i.NormalizedEmail).SingleOrDefaultAsync(ct) ?? throw InviteNotFound(), ct);
+    private async Task<IDbContextTransaction> LockAsync(Guid id, CancellationToken ct) => await LockAsync(await AddressOfAsync(id, ct), ct);
+
+    private async Task<string> AddressOfAsync(Guid id, CancellationToken ct) =>
+        await db.Invites.Where(i => i.Id == id).Select(i => i.NormalizedEmail).SingleOrDefaultAsync(ct) ?? throw InviteNotFound();
 
     /// <summary>Read under the lock, so not one that was just accepted or withdrawn.</summary>
     private async Task<Invite> OpenInviteAsync(Guid id, CancellationToken ct) =>
@@ -217,9 +236,33 @@ public sealed class InviteService(
     private async Task<IDbContextTransaction> LockAsync(string normalizedEmail, CancellationToken ct)
     {
         var tx = await db.Database.BeginTransactionAsync(ct);
-        var key = "invite:" + normalizedEmail;
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        await LockAddressAsync(normalizedEmail, ct);
         return tx;
+    }
+
+    /// <summary>
+    /// The same, for a caller who sends an invite. Holds on to their own account first, so someone who is being disabled
+    /// at this moment (#233) either has this invite withdrawn too, or can't send it anymore. In this order: disabling
+    /// takes the account first and then the addresses.
+    /// </summary>
+    private async Task<IDbContextTransaction> LockToSendAsync(string normalizedEmail, CancellationToken ct)
+    {
+        var tx = await db.Database.BeginTransactionAsync(ct);
+        var enabled = await db.Database.SqlQuery<Guid>(
+            $"""SELECT "Id" AS "Value" FROM "Users" WHERE "Id" = {currentUser.UserId} AND NOT "IsDisabled" FOR SHARE""").ToListAsync(ct);
+        if (enabled.Count == 0)
+        {
+            await tx.DisposeAsync();
+            throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        }
+        await LockAddressAsync(normalizedEmail, ct);
+        return tx;
+    }
+
+    private Task LockAddressAsync(string normalizedEmail, CancellationToken ct)
+    {
+        var key = "invite:" + normalizedEmail;
+        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
     }
 
     /// <summary>The one not yet accepted invite of this address, expired or not.</summary>
@@ -304,6 +347,7 @@ public sealed class InviteService(
             throw new ConflictException("ALREADY_MEMBER", "This person is already on this board.");
 
         db.BoardMembers.Add(new BoardMember { BoardId = boardId, UserId = user.Id, Role = role, AddedAt = time.GetUtcNow() });
+        log.Add(boardId, BoardSubject.Member, BoardAction.Added, user.DisplayName, newValue: role.ToString());
 
         if (!user.IsDisabled)
         {
@@ -380,7 +424,9 @@ public sealed class InviteService(
         if (claimed != 1)
             throw InviteInvalid();
         // Read again under the lock: it may have changed since the page asked for it.
-        var workspaceRole = await db.Invites.Where(i => i.Id == invite.Id).Select(i => i.WorkspaceRole).SingleAsync(ct);
+        var (workspaceRole, inviter) = await db.Invites.Where(i => i.Id == invite.Id)
+            .Select(i => new ValueTuple<WorkspaceRole, string?>(i.WorkspaceRole, db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
+            .SingleAsync(ct);
 
         var user = new User
         {
@@ -409,7 +455,10 @@ public sealed class InviteService(
             """).ToListAsync(ct);
         var boards = await db.InviteBoards.AsNoTracking().Where(b => b.InviteId == invite.Id && boardIds.Contains(b.BoardId)).ToListAsync(ct);
         foreach (var b in boards)
+        {
             db.BoardMembers.Add(new BoardMember { BoardId = b.BoardId, UserId = user.Id, Role = b.Role, AddedAt = now });
+            log.Add(b.BoardId, BoardSubject.Member, BoardAction.Joined, displayName, inviter, b.Role.ToString(), actorId: user.Id);
+        }
 
         try
         {

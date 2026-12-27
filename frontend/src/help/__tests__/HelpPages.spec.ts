@@ -74,6 +74,8 @@ describe("in-app help (#65)", () => {
     expect(helpTitle()).toBe(title);
     expect(wrapper!.find("[data-testid=page-title]").text()).not.toBe("Not found");
     expect(wrapper!.find("article").text().length).toBeGreaterThan(200);
+    // A page that forgets to import HelpLink still shows its text, but as a dead link.
+    expect(wrapper!.find("article").element.querySelector("helplink")).toBeNull();
   });
 
   it("every link inside the help pages goes somewhere real", async () => {

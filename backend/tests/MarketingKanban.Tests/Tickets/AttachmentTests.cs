@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Attachments;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
@@ -207,7 +208,7 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
     }
 
     [Fact]
-    public async Task Deleting_an_attachment_removes_its_file_and_logs_it()
+    public async Task Deleting_an_attachment_hides_it_and_logs_it_and_for_good_removes_its_file()
     {
         await SetUpAsync();
         var id = await UploadId(Png, "chart.png", "image/png");
@@ -217,10 +218,14 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
 
         Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
-        Assert.False(File.Exists(FileOf(id)));
         Assert.Empty(NewContext().Attachments);
         Assert.Equal("chart.png", NewContext().TicketActivity.Single(a => a.Type == TicketActivityType.AttachmentRemoved).OldValue);
         Assert.Equal(HttpStatusCode.NotFound, (await Download(id)).StatusCode);
+        Assert.True(File.Exists(FileOf(id))); // it can be restored (#231)
+
+        await DeleteForGoodAsync(As(_admin), id);
+        Assert.False(File.Exists(FileOf(id)));
+        Assert.Empty(NewContext().Attachments.WithDeleted());
     }
 
     [Fact]
@@ -232,10 +237,10 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
         File.Delete(FileOf(id));
         Directory.CreateDirectory(FileOf(id));
 
-        var r = await As(_member).DeleteAsync($"/api/boards/{_board.Id}/attachments/{id}");
+        await As(_member).DeleteAsync($"/api/boards/{_board.Id}/attachments/{id}");
+        await DeleteForGoodAsync(As(_admin), id);
 
-        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
-        Assert.Empty(NewContext().Attachments);
+        Assert.Empty(NewContext().Attachments.WithDeleted());
         Directory.Delete(FileOf(id));
     }
 
@@ -250,10 +255,13 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
         var r = await As(_admin).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}");
 
         Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+        Assert.True(File.Exists(FileOf(file)) && File.Exists(FileOf(image))); // the ticket can be restored (#231)
+
+        await DeleteForGoodAsync(As(_admin), _ticket);
         Assert.False(File.Exists(FileOf(file)));
         Assert.False(File.Exists(FileOf(image)));
         Assert.True(File.Exists(FileOf(keep)));
-        Assert.Equal([keep], NewContext().Attachments.Select(a => a.Id).ToList());
+        Assert.Equal([keep], NewContext().Attachments.WithDeleted().Select(a => a.Id).ToList());
     }
 
     [Fact]
@@ -411,11 +419,15 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
 
         Assert.Equal(HttpStatusCode.NoContent, (await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, (await Download(copied)).StatusCode);
-        foreach (var gone in new[] { own, file })
+        foreach (var forGood in new[] { false, true })
         {
-            Assert.Equal(HttpStatusCode.NotFound, (await Download(gone)).StatusCode);
-            Assert.False(File.Exists(FileOf(gone)));
+            if (forGood) await DeleteForGoodAsync(As(_admin), _ticket);
+            Assert.Equal(HttpStatusCode.OK, (await Download(copied)).StatusCode);
+            foreach (var gone in new[] { own, file })
+            {
+                Assert.Equal(HttpStatusCode.NotFound, (await Download(gone)).StatusCode);
+                Assert.Equal(!forGood, File.Exists(FileOf(gone)));
+            }
         }
         // Still only for people on the board.
         Assert.Equal(HttpStatusCode.NotFound, (await Download(copied, _outsider)).StatusCode);

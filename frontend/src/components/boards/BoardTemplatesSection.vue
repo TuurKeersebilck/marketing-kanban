@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
+import { RESTORABLE } from "@/lib/deletions";
 import { htmlText } from "@/lib/htmlText";
 import { descriptionTemplateService, TEMPLATE_MAX_PER_BOARD, type DescriptionTemplate } from "@/services/descriptionTemplates";
 
@@ -108,7 +109,7 @@ async function remove() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete the template {{ deleteTarget?.name }}?</AlertDialogTitle>
-          <AlertDialogDescription>Tickets that started from it keep their text. This can't be undone.</AlertDialogDescription>
+          <AlertDialogDescription>Tickets that started from it keep their text. {{ RESTORABLE }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

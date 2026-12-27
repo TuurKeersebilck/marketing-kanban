@@ -20,6 +20,17 @@ public static class TicketFields
     public static readonly IReadOnlyList<string> ReservedNames =
         ["Title", "Status", "Description", "Assignees", "Assignee", "Reporter", "Labels", "Due date", "Priority", "Watchers"];
 
+    /// <summary>What the ticket calls a built-in field.</summary>
+    public static string NameOf(string key) => key switch
+    {
+        Assignees => "Assignees",
+        Reporter => "Reporter",
+        Labels => "Labels",
+        DueDate => "Due date",
+        Priority => "Priority",
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, null),
+    };
+
     /// <summary>
     /// The <paramref name="known"/> fields as the board arranged them. One the board has no place for (added in a later
     /// version of the app) comes last and shows; a stored one that no longer exists is left out.

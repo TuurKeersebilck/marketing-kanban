@@ -16,7 +16,7 @@ public enum CustomFieldType
 /// A property a board added to its tickets (business-rules#Custom fields, #197). The type never changes after creating,
 /// because the stored values belong to it. Names are unique on the board, case-insensitive.
 /// </summary>
-public class CustomField
+public class CustomField : IDeletable
 {
     public const int MaxNameLength = 50;
     public const int MaxPerBoard = 20;
@@ -32,6 +32,7 @@ public class CustomField
     public string NormalizedName { get; set; } = "";
     public CustomFieldType Type { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
 
     public Board Board { get; set; } = null!;
     /// <summary>Only for a <see cref="CustomFieldType.Dropdown"/>.</summary>

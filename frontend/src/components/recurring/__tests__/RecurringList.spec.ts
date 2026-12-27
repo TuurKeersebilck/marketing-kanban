@@ -52,6 +52,33 @@ describe("RecurringList", () => {
     wrapper.unmount();
   });
 
+  it("reads the list again without a skeleton or an error, and an older answer never wins (#231)", async () => {
+    vi.mocked(recurringService.list).mockResolvedValueOnce([task(), task({ id: "r2", title: "Daily standup" })]);
+    const wrapper = await mountList();
+    const rows = () => wrapper.findAll("[data-testid^=recurring-row-]").length;
+
+    vi.mocked(recurringService.list).mockRejectedValueOnce(new Error("offline"));
+    void wrapper.vm.refresh();
+    await flushPromises();
+    expect(rows()).toBe(2);
+
+    let older!: (tasks: RecurringTask[]) => void;
+    vi.mocked(recurringService.list).mockReturnValueOnce(new Promise((resolve) => (older = resolve))).mockResolvedValueOnce([]);
+    void wrapper.vm.refresh();
+    void wrapper.vm.refresh();
+    await flushPromises();
+    expect(rows()).toBe(0);
+    older([task()]);
+    await flushPromises();
+    expect(rows()).toBe(0);
+
+    vi.mocked(recurringService.list).mockReturnValueOnce(new Promise(() => {}));
+    void wrapper.vm.refresh();
+    await flushPromises();
+    expect(wrapper.text()).toContain("No recurring tickets yet"); // no skeleton in its place
+    wrapper.unmount();
+  });
+
   it("pauses and reloads, and deletes after asking", async () => {
     vi.mocked(recurringService.list).mockResolvedValueOnce([task()]).mockResolvedValueOnce([task({ isPaused: true })]);
     vi.mocked(recurringService.setPaused).mockResolvedValue(task({ isPaused: true }));
