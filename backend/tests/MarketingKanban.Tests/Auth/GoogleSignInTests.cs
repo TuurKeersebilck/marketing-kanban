@@ -632,6 +632,23 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
     }
 
     [Fact]
+    public async Task Changing_the_password_ends_an_open_link_also_during_the_trip()
+    {
+        await AddUserAsync("ann@example.test");
+        var owner = Browser();
+        Assert.Equal(HttpStatusCode.OK, (await owner.SendAsync(HttpMethod.Post, "/api/auth/login", new { email = "ann@example.test", password = TestUsers.Password })).StatusCode);
+        var browser = Browser();
+        var token = await ConnectTokenAsync(browser, "ann@example.test");
+        var (code, state) = Google.Approve(await browser.StartUrlAsync("Connect", token), Ann);
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.SendAsync(HttpMethod.Post, "/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = "a brand new passphrase" })).StatusCode);
+
+        await AssertRefusedAsync(browser, $"/connect-account?error=CONNECT_LINK_INVALID#{token}", await browser.CallbackAsync($"?code={code}&state={Uri.EscapeDataString(state)}"));
+        Assert.Equal(0, await NewContext().UserLogins.CountAsync());
+        await AssertSignedInAsync(owner, "ann@example.test");
+    }
+
+    [Fact]
     public async Task Disabled_during_the_trip_is_refused()
     {
         await AddUserAsync("ann@example.test");

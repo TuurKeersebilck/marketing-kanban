@@ -23,7 +23,7 @@ import RolesTable from "../RolesTable.vue";
     <li>An invite link works once and for 7 days. Everyone has one invitation at a time: when someone is invited from another board too, that board is added to it, and they get a new link for everything. The older link stops working.</li>
     <li>Who still has to accept is listed above the people in <strong>Settings → Users</strong>, with the time left. There you change the role and boards, send the invitation again (also when it expired), or withdraw it. Board Admins see the invitations for their own board under its members.</li>
     <li>A board always keeps at least one Board Admin, and the workspace at least one Workspace Admin.</li>
-    <li>A disabled user can't sign in and gets no email, but stays visible on their old tickets. Enabling them restores everything.</li>
+    <li>A disabled user can't sign in and gets no email, but stays visible on their old tickets. Enabling them restores everything. Invitations they sent keep working, unless you choose to withdraw them too: you are asked when you disable them.</li>
   </ul>
 
   <h3>Your account</h3>
@@ -32,7 +32,7 @@ import RolesTable from "../RolesTable.vue";
   <h3>Signing in</h3>
   <p>You sign in with a password, or with Google when your workspace offers it. You choose when you accept your invitation, and can change it later: your account has one of the two at a time.</p>
   <ul>
-    <li><strong>With a password:</strong> you change it in Settings → Profile with your current one. That signs you out on every other device. The eye button in a password field shows what you typed. Forgot it? Use "Forgot password?" on the sign-in page.</li>
+    <li><strong>With a password:</strong> you change it in Settings → Profile with your current one. That signs you out on every other device, and a link you asked for by email earlier stops working. The eye button in a password field shows what you typed. Forgot it? Use "Forgot password?" on the sign-in page.</li>
     <li><strong>With Google:</strong> choose "Continue with Google" and pick the account with the address you were invited with. If Google says the app is only for people inside an organization, use a password instead.</li>
     <li><strong>From one to the other:</strong> in Settings → Profile, ask for a link by email. "Connect Google" replaces your password, "Use a password" replaces Google. It signs you out on every other device and disconnects your AI assistants. Your boards and tickets stay.</li>
     <li><strong>You can't get in, or you have a new Google account:</strong> "Connect Google" and "Forgot password?" on the sign-in page send the same links. If you never had an account, ask a Workspace Admin to invite you.</li>

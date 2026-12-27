@@ -61,17 +61,21 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
     /// For what may happen at the same moment: holds the board's lock, starts <paramref name="blocked"/>, and runs
     /// <paramref name="meanwhile"/> once that waits for the lock (fails when it never does). Then lets it go on.
     /// </summary>
-    protected async Task<T> WhileWaitingForBoardAsync<T>(Guid boardId, Func<Task<T>> blocked, Func<AppDbContext, Task> meanwhile)
+    protected Task<T> WhileWaitingForBoardAsync<T>(Guid boardId, Func<Task<T>> blocked, Func<AppDbContext, Task> meanwhile) =>
+        WhileWaitingAsync(db => db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name)), blocked, meanwhile);
+
+    /// <summary>The same for any lock: <paramref name="takeLock"/> takes the one the request will wait for.</summary>
+    protected async Task<T> WhileWaitingAsync<T>(Func<AppDbContext, Task> takeLock, Func<Task<T>> blocked, Func<AppDbContext, Task> meanwhile)
     {
         var db = NewContext();
         await using var tx = await db.Database.BeginTransactionAsync();
-        await db.Boards.Where(b => b.Id == boardId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name));
+        await takeLock(db);
         var running = Task.Run(blocked);
         var locks = NewContext();
         for (var i = 0; await locks.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync() == 0; i++)
         {
             if (running.IsCompleted || i == 200)
-                throw new InvalidOperationException("It didn't wait for the board's lock.");
+                throw new InvalidOperationException("It didn't wait for the lock.");
             await Task.Delay(25);
         }
         await meanwhile(db);

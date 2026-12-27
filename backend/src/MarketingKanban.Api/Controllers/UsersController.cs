@@ -3,10 +3,14 @@ using MarketingKanban.Api.Authorization;
 using MarketingKanban.Application.Users;
 using MarketingKanban.Domain.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace MarketingKanban.Api.Controllers;
 
 public sealed record ChangeWorkspaceRoleRequest([Required] WorkspaceRole? Role);
+
+/// <summary>WithdrawInvites: the invitations this person sent that still work, too (#233).</summary>
+public sealed record DisableUserRequest(bool WithdrawInvites = false);
 
 /// <summary>Settings → Users. Inviting goes through POST /api/invites.</summary>
 [Route("api/users")]
@@ -23,9 +27,10 @@ public sealed class UsersController(UserManagementService users) : ApiController
 
     [HttpPost("{userId:guid}/disable")]
     [RequiresPermission(Permission.WorkspaceManageUsers)]
-    public Task<UserDto> Disable(Guid userId, CancellationToken ct) => users.SetDisabledAsync(userId, true, ct);
+    public Task<UserDto> Disable(Guid userId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] DisableUserRequest? request, CancellationToken ct) =>
+        users.DisableAsync(userId, request?.WithdrawInvites ?? false, ct);
 
     [HttpPost("{userId:guid}/enable")]
     [RequiresPermission(Permission.WorkspaceManageUsers)]
-    public Task<UserDto> Enable(Guid userId, CancellationToken ct) => users.SetDisabledAsync(userId, false, ct);
+    public Task<UserDto> Enable(Guid userId, CancellationToken ct) => users.EnableAsync(userId, ct);
 }

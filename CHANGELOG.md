@@ -12,8 +12,14 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Files of deleted tickets, and deleted files, take up disk space until those 30 days are over. The backend removes them every hour; `DELETED_CLEANUP_WORKER_ENABLED=false` stops that (#231)
 - **Before you update:** make a backup, as always. An older version doesn't know about restoring: going back without that backup shows again what was deleted in the meantime (#231)
 
+- Disabling someone in Settings → Users shows which invitations they sent still work, with the choice to withdraw them too. Without that choice they keep working, as before (#233)
+
 ### Fixed
 - The help page about descriptions had a link that went nowhere (#231)
+
+### Security
+- Changing your password also ends a link you asked for by email earlier, to reset the password or to connect Google. It kept working until its hour was over (#233)
+- The text of an email is removed from the database once it is sent, with the invitation or password link in it. Only the address, subject and time stay for 30 days. The update clears what was sent before; a backup from before the update still has it, and the links in there stop working after 7 days at most (#233)
 
 ## 0.12.0 (2026-12-23)
 

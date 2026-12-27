@@ -21,6 +21,8 @@ export interface OpenInvite {
   email: string;
   workspaceRole: WorkspaceRole;
   boards: { boardId: string; name: string; role: BoardRole }[];
+  /** Who sent the newest email: two people can have the same name. */
+  invitedById: string;
   invitedBy: string;
   invitedAt: string;
   expiresAt: string;

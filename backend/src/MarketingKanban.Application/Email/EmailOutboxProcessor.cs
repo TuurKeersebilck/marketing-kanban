@@ -10,8 +10,9 @@ namespace MarketingKanban.Application.Email;
 /// One pass of the outbox worker: send what is due, back off on failure, give up after
 /// <see cref="MaxAttempts"/> (or at once on a <see cref="PermanentEmailFailure"/>), and delete sent
 /// and failed mail after <see cref="KeepFor"/>. Mail to a disabled account is never sent, also when it
-/// was queued before the account was disabled: it is marked Skipped. A failed or skipped message loses its bodies straight away:
-/// they can hold personal data and links with tokens. Assumes one API instance.
+/// was queued before the account was disabled: it is marked Skipped. A message that is sent, failed or skipped loses its
+/// bodies in the same save: they can hold personal data and links with tokens, which would end up in every backup (#233).
+/// The address, subject and time stay, to see whether something went out. Assumes one API instance.
 /// Delivery is at least once: if the database fails right after the SMTP server accepted a mail,
 /// the row stays Pending and the mail is sent again on a later pass.
 /// </summary>
@@ -66,13 +67,11 @@ public sealed class EmailOutboxProcessor(
         {
             if (disabled.Contains(PasswordRules.Normalize(message.To)))
             {
-                message.Status = EmailStatus.Skipped;
+                Finish(message, EmailStatus.Skipped);
+                logger.LogInformation("Skipped email {EmailId} ({DedupeKey}): recipient is disabled", message.Id, message.DedupeKey);
                 // Frees the dedupe key: once the account is enabled again, the same event can queue its mail.
                 message.DedupeKey = $"skipped:{message.Id}";
-                message.HtmlBody = "";
-                message.TextBody = "";
                 message.LastError = "The recipient's account is disabled.";
-                logger.LogInformation("Skipped email {EmailId} ({DedupeKey}): recipient is disabled", message.Id, message.DedupeKey);
                 await db.SaveChangesAsync(cancellationToken);
                 continue;
             }
@@ -81,7 +80,7 @@ public sealed class EmailOutboxProcessor(
             try
             {
                 await sender.SendAsync(message.To, message.Subject, message.HtmlBody, message.TextBody, cancellationToken);
-                message.Status = EmailStatus.Sent;
+                Finish(message, EmailStatus.Sent);
                 message.SentAt = time.GetUtcNow();
                 message.LastError = null;
                 sent++;
@@ -91,9 +90,7 @@ public sealed class EmailOutboxProcessor(
                 message.LastError = Truncate(ex.Message, 1000);
                 if (ex is PermanentEmailFailure || message.Attempts >= MaxAttempts)
                 {
-                    message.Status = EmailStatus.Failed;
-                    message.HtmlBody = "";
-                    message.TextBody = "";
+                    Finish(message, EmailStatus.Failed);
                     logger.LogError(ex, "Gave up on email {EmailId} ({DedupeKey}) after {Attempts} attempts",
                         message.Id, message.DedupeKey, message.Attempts);
                 }
@@ -110,6 +107,14 @@ public sealed class EmailOutboxProcessor(
         }
 
         return sent;
+    }
+
+    /// <summary>It will not be sent (again), so nothing needs the text anymore.</summary>
+    private static void Finish(EmailMessage message, EmailStatus status)
+    {
+        message.Status = status;
+        message.HtmlBody = "";
+        message.TextBody = "";
     }
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];

@@ -133,6 +133,73 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
     }
 
     [Fact]
+    public async Task Changing_the_password_in_the_app_ends_an_open_link()
+    {
+        await TestUsers.AddAsync(Db, "member@example.test");
+        await TestUsers.AddAsync(Db, "other@example.test");
+        await Forgot("member@example.test");
+        await Forgot("other@example.test");
+        var token = await TokenFromMailAsync("member@example.test", "reset-password");
+        var session = (await Login(TestUsers.Password)).Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(AuthCookie.Name)).Split(';')[0];
+        async Task<HttpResponseMessage> Change(string current)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password") { Content = JsonContent.Create(new { currentPassword = current, newPassword = NewPassword }) };
+            request.Headers.Add("Cookie", session);
+            return await Anonymous().SendAsync(request);
+        }
+
+        // Someone guessing at an unlocked computer doesn't take the owner's link away.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Change("not the password")).StatusCode);
+        Assert.Equal(2, await NewContext().PasswordResetTokens.CountAsync(t => t.ExpiresAt > DateTimeOffset.UtcNow));
+
+        Assert.Equal(HttpStatusCode.OK, (await Change(TestUsers.Password)).StatusCode);
+
+        Assert.Equal("RESET_TOKEN_INVALID", await Code(await Reset(token, "the password of a thief")));
+        Assert.Equal(HttpStatusCode.OK, (await Login(NewPassword)).StatusCode);
+        // Only theirs: the other person's link still works, and so does a new one.
+        Assert.Equal(HttpStatusCode.OK, (await Reset(await TokenFromMailAsync("other@example.test", "reset-password"))).StatusCode);
+        await Forgot("member@example.test");
+        Assert.Equal(HttpStatusCode.OK, (await Reset(await TokenFromMailAsync("member@example.test", "reset-password"), "yet another password")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_link_that_is_being_used_while_the_password_changes_is_refused()
+    {
+        var user = await TestUsers.AddAsync(Db, "member@example.test");
+        await Forgot("member@example.test");
+        var token = await TokenFromMailAsync("member@example.test", "reset-password");
+        var hash = (await NewContext().Users.SingleAsync()).PasswordHash;
+
+        // The reset has looked the link up and wants to use it, while the change has the link and isn't done yet.
+        var response = await WhileWaitingAsync(
+            db => db.PasswordResetTokens.Where(t => t.UserId == user.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.CreatedAt, t => t.CreatedAt)),
+            () => Reset(token, "the password of a thief"),
+            db => PasswordResetService.EndOpenLinksAsync(db, user.Id, DateTimeOffset.UtcNow, default));
+
+        Assert.Equal("RESET_TOKEN_INVALID", await Code(response));
+        Assert.Equal(hash, (await NewContext().Users.SingleAsync()).PasswordHash);
+    }
+
+    [Fact]
+    public async Task A_password_change_never_lands_on_top_of_a_link_that_was_used_first()
+    {
+        var user = await TestUsers.AddAsync(Db, "member@example.test");
+        await Forgot("member@example.test");
+        var session = (await Login(TestUsers.Password)).Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(AuthCookie.Name)).Split(';')[0];
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/change-password") { Content = JsonContent.Create(new { currentPassword = TestUsers.Password, newPassword = NewPassword }) };
+        request.Headers.Add("Cookie", session);
+
+        // The link connects a Google account: the password is gone. Another one next to it would be a second way in.
+        var response = await WhileWaitingAsync(
+            db => db.PasswordResetTokens.Where(t => t.UserId == user.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, DateTimeOffset.UtcNow)),
+            () => Anonymous().SendAsync(request),
+            db => db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.PasswordHash, (string?)null)));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null((await NewContext().Users.SingleAsync()).PasswordHash);
+    }
+
+    [Fact]
     public async Task At_most_three_mails_per_hour()
     {
         await TestUsers.AddAsync(Db, "member@example.test");
