@@ -8,5 +8,6 @@ public class PasswordResetToken
     public string TokenHash { get; set; } = "";
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>When it stopped working before its time: used, replaced by a newer one, or ended by a password change.</summary>
     public DateTimeOffset? UsedAt { get; set; }
 }

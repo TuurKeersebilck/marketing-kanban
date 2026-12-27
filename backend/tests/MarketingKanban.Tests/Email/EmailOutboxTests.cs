@@ -2,6 +2,7 @@ using MarketingKanban.Application.Email;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -15,6 +16,8 @@ public sealed class FakeEmailSender : IEmailSender
     /// <summary>Failures are permanent (bad address, 5xx) instead of an outage.</summary>
     public bool Permanent { get; set; }
     public List<(string To, string Subject)> Sent { get; } = [];
+    /// <summary>Both bodies of the last mail that was accepted.</summary>
+    public (string Html, string Text) LastBody { get; private set; }
 
     public Task SendAsync(string to, string subject, string htmlBody, string textBody, CancellationToken cancellationToken)
     {
@@ -25,6 +28,7 @@ public sealed class FakeEmailSender : IEmailSender
             throw new IOException("SMTP server unavailable");
         }
         Sent.Add((to, subject));
+        LastBody = (htmlBody, textBody);
         return Task.CompletedTask;
     }
 }
@@ -109,6 +113,39 @@ public class EmailOutboxTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
     }
 
     [Fact]
+    public async Task A_sent_mail_keeps_who_what_and_when_but_not_its_text()
+    {
+        await QueueAsync("k1");
+
+        await PassAsync();
+
+        Assert.Equal((Content.Html, Content.Text), _sender.LastBody); // it went out complete
+        var message = await Single();
+        Assert.Equal(("", ""), (message.HtmlBody, message.TextBody)); // its links would be in every backup (#233)
+        Assert.Equal(("a@example.test", "Hello"), (message.To, message.Subject));
+        Assert.NotNull(message.SentAt);
+    }
+
+    [Fact]
+    public async Task The_migration_clears_the_text_of_mail_sent_before_and_keeps_what_still_has_to_go_out()
+    {
+        await QueueAsync("sent");
+        await QueueAsync("pending");
+        await using var db = NewContext();
+        var migrator = db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+        await migrator.MigrateAsync("BoardActivityLog");
+        await db.EmailMessages.Where(m => m.DedupeKey == "sent").ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, EmailStatus.Sent).SetProperty(m => m.SentAt, _time.GetUtcNow()));
+
+        await migrator.MigrateAsync();
+
+        var mails = await NewContext().EmailMessages.ToDictionaryAsync(m => m.DedupeKey);
+        Assert.Equal(("", "", "Hello"), (mails["sent"].HtmlBody, mails["sent"].TextBody, mails["sent"].Subject));
+        Assert.Equal((Content.Html, Content.Text), (mails["pending"].HtmlBody, mails["pending"].TextBody));
+        await PassAsync();
+        Assert.Equal(Content.Text, _sender.LastBody.Text);
+    }
+
+    [Fact]
     public async Task The_same_dedupe_key_is_queued_once()
     {
         var db = NewContext();
@@ -170,6 +207,7 @@ public class EmailOutboxTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         Assert.Equal(4, final.Attempts);
         Assert.Null(final.LastError);
         Assert.Single(_sender.Sent);
+        Assert.Equal((Content.Html, Content.Text), _sender.LastBody); // kept until it was sent
     }
 
     [Fact]
