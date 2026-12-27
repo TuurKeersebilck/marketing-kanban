@@ -27,6 +27,7 @@ const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ confirm: [withdrawInvites: boolean] }>();
 
 const sent = computed(() => props.invites.filter((i) => i.invitedById === props.user?.id && !isExpired(i.expiresAt)));
+const withdrawText = computed(() => (sent.value.length === 1 ? "Withdraw this invitation too" : "Withdraw these invitations too"));
 /** Off every time: they may still be wanted, so withdrawing is always a choice. */
 const withdraw = ref(false);
 watch(open, (isOpen) => {
@@ -75,10 +76,9 @@ function gives(invite: OpenInvite) {
           </li>
         </ul>
         <div class="flex items-center gap-2.5">
-          <Checkbox id="withdraw-invites" v-model="withdraw" class="relative after:absolute after:-inset-2.5" data-testid="withdraw-invites" />
-          <Label for="withdraw-invites" class="leading-snug">
-            {{ sent.length === 1 ? "Withdraw this invitation too" : "Withdraw these invitations too" }}
-          </Label>
+          <!-- Its name for a screen reader: the checkbox reads its label only once, and the list can grow after that. -->
+          <Checkbox id="withdraw-invites" v-model="withdraw" :aria-label="withdrawText" class="relative after:absolute after:-inset-2.5" data-testid="withdraw-invites" />
+          <Label for="withdraw-invites" class="leading-snug">{{ withdrawText }}</Label>
         </div>
       </div>
       <AlertDialogFooter>

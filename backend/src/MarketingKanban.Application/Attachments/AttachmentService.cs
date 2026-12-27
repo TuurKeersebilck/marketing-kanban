@@ -106,6 +106,8 @@ public sealed class AttachmentService(
     {
         await access.RequireAsync(Permission.BoardView, boardId, ct);
         var attachment = await Visible(boardId, attachmentId).SingleOrDefaultAsync(ct) ?? throw NotFound();
+        if (attachment.TicketId is null && await InlineImages.OnlyInDeletedAsync(db, boardId, attachmentId, ct))
+            throw NotFound();
         var content = storage.OpenRead(attachment.Id) ?? throw NotFound();
         return new AttachmentContent(attachment.FileName, attachment.ContentType, attachment.Size, content);
     }

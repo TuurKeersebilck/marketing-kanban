@@ -412,7 +412,7 @@ public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         await Post($"deletions/{id}/restore");
         await Post($"tickets/{ticket}/comments", new { body = "<p>Again</p>" });
         Assert.Equal([("anna: SOC-001 CommentDeleted [anna > ]", false)], await Restorable());
-        Assert.Contains("anna: SOC-001 RestoredFromDeleted", await Texts());
+        Assert.Contains("anna: SOC-001 RestoredFromDeleted [ > To Do]", await Texts());
         _time.Advance(TimeSpan.FromMinutes(1));
         await Delete($"tickets/{ticket}"); // only the last time it was deleted
         Assert.Equal(1, (await Restorable()).Count(l => l.Item1 == "anna: SOC-001 Deleted"));

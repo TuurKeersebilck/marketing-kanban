@@ -156,8 +156,8 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: "Recurring tickets" },
       },
       {
-        // Same view again: what was deleted on the board, for Board Admins (#231).
-        path: "b/:prefix/activity",
+        // Same view again: what happened on the board, for Board Admins (#231, #232). Its tickets open over it.
+        path: "b/:prefix/activity/:ticketKey([A-Za-z]{2,6}-\\d+)?",
         name: "board-activity",
         component: () => import("@/views/BoardView.vue"),
         meta: { title: "Board activity" },

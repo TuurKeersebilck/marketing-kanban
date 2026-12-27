@@ -46,7 +46,7 @@ const page = { template: "<div />" };
 async function mountIt(query = "") {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: "/b/:prefix/activity", component: page }, { path: "/b/:prefix/:ticketKey?", name: "board", component: page }],
+    routes: [{ path: "/b/:prefix/activity/:ticketKey?", name: "board-activity", component: page }, { path: "/b/:prefix/:ticketKey?", name: "board", component: page }],
   });
   await router.push(`/b/SOC/activity${query}`);
   const wrapper = mount(BoardActivity, { props: { boardId: "b1", prefix: "SOC" }, attachTo: document.body, global: { plugins: [router] } });
@@ -90,13 +90,53 @@ describe("BoardActivity: only deletions (#231)", () => {
     vi.mocked(deletionService.restore).mockReturnValue(new Promise((resolve) => (done = resolve)));
     await mountIt("?deleted=1");
     await click(inRow("Ticket", "deletion-restore"));
-    expect(inRow("Ticket", "deletion-restore").disabled).toBe(true);
-    expect(inRow("Label", "deletion-restore").disabled).toBe(false);
+    // Not `disabled`: the button would lose the keyboard's focus.
+    expect(inRow("Ticket", "deletion-restore").getAttribute("aria-disabled")).toBe("true");
+    expect(inRow("Label", "deletion-restore").getAttribute("aria-disabled")).toBe("false");
     await click(inRow("Ticket", "deletion-restore"));
+    await click(inRow("Ticket", "deletion-remove"));
+    expect(document.querySelector("[role=alertdialog]")).toBeNull();
     done(restored());
     await flushPromises();
     expect(deletionService.restore).toHaveBeenCalledTimes(1);
-    expect(inRow("Ticket", "deletion-restore").disabled).toBe(false);
+    expect(inRow("Ticket", "deletion-restore").getAttribute("aria-disabled")).toBe("false");
+  });
+
+  it("keeps the keyboard's place when a row goes: the next one, the last one, or the tab when there are none left", async () => {
+    vi.mocked(deletionService.restore).mockResolvedValue(restored());
+    await mountIt("?deleted=1");
+    const restoreIt = async (kind: string, left: Deletion[]) => {
+      vi.mocked(deletionService.list).mockResolvedValue(left);
+      inRow(kind, "deletion-restore").focus();
+      await click(inRow(kind, "deletion-restore"));
+    };
+    await restoreIt("Ticket", [{ ...comment, ticketDeleted: false }, label]);
+    expect(document.activeElement).toBe(el("deletion-Comment"));
+    await restoreIt("Label", [{ ...comment, ticketDeleted: false }]);
+    expect(document.activeElement).toBe(el("deletion-Comment"));
+    await restoreIt("Comment", []);
+    expect(document.activeElement).toBe(el("activity"));
+  });
+
+  it("keeps the keyboard's place after the question before deleting for good", async () => {
+    await mountIt("?deleted=1");
+    vi.mocked(deletionService.list).mockResolvedValue([{ ...comment, ticketDeleted: false }, label]);
+    inRow("Ticket", "deletion-remove").focus();
+    await click(inRow("Ticket", "deletion-remove"));
+    el("deletion-remove-confirm").focus();
+    await click(el("deletion-remove-confirm"));
+    await vi.waitFor(() => expect(document.activeElement).toBe(el("deletion-Comment")));
+  });
+
+  it("leaves the focus alone when it is somewhere else by then", async () => {
+    vi.mocked(deletionService.restore).mockResolvedValue(restored());
+    await mountIt("?deleted=1");
+    vi.mocked(deletionService.list).mockResolvedValue([label]);
+    inRow("Ticket", "deletion-restore").click();
+    el("activity-ticket").focus();
+    await flushPromises();
+    expect(el("deletion-Ticket")).toBeNull();
+    expect(document.activeElement).toBe(el("activity-ticket"));
   });
 
   it("keeps a comment waiting for its deleted ticket, and says so", async () => {
@@ -115,6 +155,7 @@ describe("BoardActivity: only deletions (#231)", () => {
     expect(el("restore-name-dialog").textContent).toContain("This board has a new label called Video. Choose another name");
     const input = el<HTMLInputElement>("restore-name");
     expect(input.value).toBe("Video");
+    expect(input.maxLength).toBe(30); // a label's limit
 
     const submit = async (name: string) => {
       input.value = name;
@@ -160,10 +201,12 @@ describe("BoardActivity: only deletions (#231)", () => {
     vi.mocked(deletionService.list).mockImplementation(async (_, __, after) => (after ? [ticket] : page));
     await mountIt("?deleted=1");
     expect(el("deletion-Ticket")).toBeNull();
+    el("activity-more").focus();
     await click(el("activity-more"));
     expect(deletionService.list).toHaveBeenLastCalledWith("b1", none, page.at(-1));
     expect(document.querySelectorAll("[data-testid^=deletion-Label], [data-testid=deletion-Ticket]")).toHaveLength(DELETIONS_PAGE + 1);
     expect(el("activity-more")).toBeNull();
+    expect(document.activeElement).toBe(el("deletion-Ticket")); // the button is gone: the first one it brought
   });
 
   it("follows what others delete and restore", async () => {
@@ -205,15 +248,15 @@ describe("BoardActivity: everything (#232)", () => {
     vi.mocked(activityService.people).mockResolvedValue([user("6f0c1a34-0000-4000-8000-000000000001")]);
   });
 
-  it("says who did what, with a link to a ticket that is still there", async () => {
-    await mountIt();
+  it("says who did what, with a link that opens a ticket that is still there over this tab", async () => {
+    await mountIt("?kind=Tickets");
     const [first, second, third] = lines();
     expect(first).toMatch(/Ann moved this from To Do to Done.*SOC-012/);
     expect(second).toContain("Ann changed the colour of the label “Video” from Blue to Red");
     expect(third).toMatch(/Automation deleted this ticket.*SOC-013/);
     expect(third).toContain("Old <i>one</i>"); // as text
     const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-testid=activity-ticket-link]")];
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/b/SOC/SOC-012"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/b/SOC/activity/SOC-012?kind=Tickets"]);
     expect(deletionService.list).not.toHaveBeenCalled(); // only when asked for
   });
 
@@ -221,12 +264,14 @@ describe("BoardActivity: everything (#232)", () => {
     vi.mocked(deletionService.restore).mockResolvedValue(restored({ ticketKey: "SOC-013" }));
     const wrapper = await mountIt();
     expect(document.querySelectorAll("[data-testid=activity-restore]")).toHaveLength(1);
-    vi.mocked(activityService.list).mockResolvedValue([moved]);
+    vi.mocked(activityService.list).mockResolvedValue([moved, { ...deleted, deletion: null }]);
+    el("activity-restore").focus();
     await click(el("activity-restore"));
     expect(deletionService.restore).toHaveBeenCalledExactlyOnceWith("b1", "d1", undefined);
     expect(success).toHaveBeenCalledWith("SOC-013 restored to To Do");
     expect(wrapper.emitted("restored")).toHaveLength(1);
-    expect(lines()).toHaveLength(1);
+    expect(el("activity-restore")).toBeNull();
+    expect(document.activeElement).toBe(document.querySelectorAll("[data-testid=activity-line]")[1]); // the line it was on
   });
 
   it("offers no restore while the ticket of a comment is deleted too", async () => {

@@ -40,7 +40,7 @@ public enum TicketActivityType
     FieldChanged,
     /// <summary>Deleted, and shown again once it is restored (#231). No values.</summary>
     Deleted,
-    /// <summary>Put back after it was deleted. No values. (Restored is out of the archive.)</summary>
+    /// <summary>Put back after it was deleted. New value: the column it is in now, none in the archive. (Restored is out of the archive.)</summary>
     RestoredFromDeleted,
     /// <summary>New value: the comment author's display name.</summary>
     CommentRestored,

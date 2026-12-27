@@ -62,7 +62,8 @@ function describeBoardChange(a: ActivityLine): ActivityText {
       if (a.subject === "Member") return { text: `added ${a.name} as ${role(to)}` };
       if (a.subject === "Column" && to) return { text: `added ${it} (${category(to)})` };
       if (a.subject === "Field" && to) return { text: `added ${it} (${fieldType(to).toLowerCase()})` };
-      return { text: `added ${it}` };
+      // Not "added": that is what a ticket's line says when someone puts the label on it.
+      return { text: `${a.subject === "Label" ? "created" : "added"} ${it}` };
     case "Renamed":
       return { text: a.subject === "Board" ? `renamed the board from ${quoted(from)} to ${quoted(to)}` : `renamed the ${subject} ${quoted(from)} to ${quoted(to)}` };
     case "Moved":

@@ -123,6 +123,12 @@ public sealed class ReminderProcessor(
     private async Task<bool> SendAsync(Guid userId, List<Due> all, IReadOnlyDictionary<NotificationEvent, IReadOnlySet<Guid>> wants,
         DateOnly today, CancellationToken ct)
     {
+        // Deleted since this pass read them (#231): its row is still there, so no foreign key stops it.
+        var ids = all.Select(d => d.TicketId).ToList();
+        var there = await db.Tickets.Where(t => ids.Contains(t.Id)).Select(t => t.Id).ToListAsync(ct);
+        all = all.Where(d => there.Contains(d.TicketId)).ToList();
+        if (all.Count == 0)
+            return false;
         var now = time.GetUtcNow();
         foreach (var d in all)
         {

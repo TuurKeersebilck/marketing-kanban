@@ -240,4 +240,21 @@ public class ReminderTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Single(MailsTo(_ann));
         Assert.Empty(MailsTo(_bob));
     }
+
+    [Fact]
+    public async Task A_ticket_deleted_while_the_reminders_go_out_gets_none()
+    {
+        await SetUpAsync();
+        var (gone, forBob, stays) = (await TicketAsync("Gone", 11), await TicketAsync("Gone too", 11, _bob), await TicketAsync("Stays", 11));
+
+        // The pass has read the tickets, and waits for who wants which reminder.
+        var queued = await WhileWaitingAsync(db => db.Database.ExecuteSqlAsync($"LOCK TABLE \"NotificationDefaults\" IN ACCESS EXCLUSIVE MODE"), Run,
+            db => db.Tickets.Where(t => t.Id == gone || t.Id == forBob).ExecuteUpdateAsync(s => s.SetProperty(t => t.DeletedAt, _time.GetUtcNow())));
+
+        Assert.Equal(1, queued);
+        Assert.Equal("Due today: SOC-003 Stays", Assert.Single(MailsTo(_ann)).Subject);
+        Assert.Empty(MailsTo(_bob));
+        Assert.Equal([stays], NewContext().SentReminders.Select(r => r.TicketId).ToList());
+        Assert.DoesNotContain(NewContext().InboxItems.IgnoreQueryFilters().ToList(), i => i.Event == NotificationEvent.DueToday && i.TicketId != stays);
+    }
 }

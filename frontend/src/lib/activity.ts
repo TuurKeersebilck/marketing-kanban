@@ -111,7 +111,7 @@ export function describeActivity(a: TicketActivity): string | null {
     case "Deleted":
       return "deleted this ticket";
     case "RestoredFromDeleted":
-      return "restored this ticket after it was deleted";
+      return to ? `restored this deleted ticket to ${to}` : "restored this ticket after it was deleted";
     case "CommentRestored":
       return to && to !== a.actor?.displayName ? `restored a deleted comment by ${to}` : "restored a deleted comment";
     case "AttachmentRestored":

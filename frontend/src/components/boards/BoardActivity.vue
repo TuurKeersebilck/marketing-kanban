@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/vue-query";
 import { useDebounceFn } from "@vueuse/core";
@@ -31,7 +31,10 @@ import { toApiError } from "@/lib/apiError";
 import { DELETED_KINDS, deletionName, describeRestored, isNameTaken, lostForGood } from "@/lib/deletions";
 import { queryClient } from "@/lib/queryClient";
 import { activityKey, activityPeopleQuery, activityQuery, type ActivityFilters } from "@/services/activity";
-import { deletionService, deletionsKey, deletionsQuery, type Deletion } from "@/services/deletions";
+import { CUSTOM_FIELD_MAX_NAME } from "@/services/boards";
+import { deletionService, deletionsKey, deletionsQuery, type DeletedKind, type Deletion } from "@/services/deletions";
+import { TEMPLATE_MAX_NAME } from "@/services/descriptionTemplates";
+import { LABEL_MAX_NAME } from "@/services/labels";
 
 /**
  * The board's Activity tab, for Board Admins: everything that happened on it (#232), and with Only deletions what was
@@ -75,7 +78,37 @@ const list = computed(() => {
   };
 });
 const retry = () => (view.value.deleted ? deletions.refetch() : lines.refetch());
-const showOlder = () => (view.value.deleted ? deletions.fetchNextPage() : lines.fetchNextPage());
+
+/** For the keyboard: a button that goes away (restored, no older page) leaves the focus nowhere. Go on at this line. */
+const root = ref<HTMLElement | null>(null);
+const rowsShown = () => [...(root.value?.querySelectorAll("li") ?? [])];
+function keepFocus(line: HTMLElement | undefined) {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  line?.setAttribute("tabindex", "-1");
+  (line ?? root.value)?.focus({ preventScroll: true }); // it is where the button was, or the reader scrolled away meanwhile
+}
+const lineOf = (row: Deletion) => root.value?.querySelector(`[data-deletion="${row.id}"]`)?.closest("li") ?? null;
+/** The line of the last one restored or removed, or asked about, and where it was in the list. */
+let last: { line: HTMLElement | null; place: number } = { line: null, place: 0 };
+function remember(row: Deletion) {
+  const line = lineOf(row);
+  last = { line, place: line ? rowsShown().indexOf(line) : 0 };
+}
+const goOn = () => keepFocus(last.line?.isConnected ? last.line : (rowsShown()[last.place] ?? rowsShown().at(-1)));
+/** A dialog gives the focus back to the button that opened it, after its animation: that can be gone by then. */
+function onDialogClosed(event: Event, row: Deletion | null) {
+  if (row && lineOf(row)) return;
+  event.preventDefault();
+  setTimeout(goOn); // now the focus is still in the dialog, which goes away right after this
+}
+
+async function showOlder() {
+  if (list.value.fetching) return;
+  const shown = list.value.count ?? 0;
+  await (view.value.deleted ? deletions.fetchNextPage() : lines.fetchNextPage());
+  await nextTick();
+  keepFocus(rowsShown()[shown]);
+}
 const empty = computed(() => {
   if (filtered.value) return { icon: SearchX, title: "Nothing found", description: "Nothing on this board matches these filters." };
   return view.value.deleted
@@ -83,10 +116,10 @@ const empty = computed(() => {
     : { icon: History, title: "Nothing happened yet", description: "Every change on this board shows here: who did what, and when." };
 });
 
-const refresh = () => {
-  void queryClient.invalidateQueries({ queryKey: activityKey(props.boardId) });
-  void queryClient.invalidateQueries({ queryKey: deletionsKey(props.boardId) });
-};
+const refresh = () => Promise.all([
+  queryClient.invalidateQueries({ queryKey: activityKey(props.boardId) }),
+  queryClient.invalidateQueries({ queryKey: deletionsKey(props.boardId) }),
+]);
 // Someone else works on the board while this is open. A few changes at once are read once.
 const refreshSoon = useDebounceFn(refresh, 500, { maxWait: 3000 });
 useLiveBoard(computed(() => props.boardId), {
@@ -98,17 +131,21 @@ const busy = ref(new Set<string>());
 async function run(row: Deletion, action: () => Promise<void>, onError: (error: ReturnType<typeof toApiError>) => void) {
   if (busy.value.has(row.id)) return;
   busy.value.add(row.id);
+  remember(row);
   try {
     await action();
   } catch (err) {
-    onError(toApiError(err));
-  } finally {
     busy.value.delete(row.id);
-    refresh(); // also when someone else was first
+    onError(toApiError(err));
   }
+  await refresh(); // also when someone else was first
+  busy.value.delete(row.id); // not before that: until then its button is still there
+  await nextTick();
+  goOn();
 }
 
 /** A label, field or template whose name was given out again meanwhile: ask for another one. */
+const MAX_NAME: Partial<Record<DeletedKind, number>> = { Label: LABEL_MAX_NAME, Field: CUSTOM_FIELD_MAX_NAME, Template: TEMPLATE_MAX_NAME };
 const renaming = ref<Deletion | null>(null);
 const renameOpen = ref(false);
 const newName = ref("");
@@ -142,6 +179,8 @@ function submitName() {
 const removing = ref<Deletion | null>(null);
 const confirmOpen = ref(false);
 function askRemove(row: Deletion) {
+  if (busy.value.has(row.id)) return;
+  remember(row);
   removing.value = row;
   confirmOpen.value = true;
 }
@@ -154,7 +193,7 @@ const remove = (row: Deletion) =>
 
 <template>
   <!-- The list keeps to the page width; an empty state is centred in the whole tab (#180). -->
-  <div class="flex min-h-full flex-col gap-4" data-testid="activity">
+  <div ref="root" class="flex min-h-full flex-col gap-4 outline-none" tabindex="-1" data-testid="activity">
     <ActivityFilterBar :view="view" :people="people.data.value ?? []" :prefix="prefix" @change="setView" />
     <ErrorState v-if="list.failed && list.count === undefined" :message="list.failed" @retry="retry()" />
     <!-- Also while another filter loads after an empty one: "nothing" would be about the one before it. -->
@@ -176,14 +215,14 @@ const remove = (row: Deletion) =>
         <DeletionRows :rows="shownDeletions ?? []" :busy="busy" @restore="(row) => restore(row)" @remove="askRemove" />
       </template>
       <ActivityLines v-else :lines="shownLines ?? []" :prefix="prefix" :busy="busy" @restore="(row) => restore(row)" />
-      <Button v-if="list.more" variant="outline" class="self-center" :disabled="list.fetching" data-testid="activity-more" @click="showOlder()">
+      <Button v-if="list.more" variant="outline" class="self-center aria-disabled:opacity-50" :aria-disabled="list.fetching" data-testid="activity-more" @click="showOlder()">
         <Loader2 v-if="list.fetchingMore" class="size-4 animate-spin" />
         Show older
       </Button>
     </div>
 
     <Dialog v-model:open="renameOpen">
-      <DialogContent class="sm:max-w-md" data-testid="restore-name-dialog">
+      <DialogContent class="sm:max-w-md" data-testid="restore-name-dialog" @close-auto-focus="onDialogClosed($event, renaming)">
         <DialogHeader>
           <DialogTitle>Restore it under another name</DialogTitle>
           <DialogDescription>
@@ -197,6 +236,7 @@ const remove = (row: Deletion) =>
               id="restore-name"
               v-model="newName"
               autocomplete="off"
+              :maxlength="renaming ? MAX_NAME[renaming.kind] : undefined"
               :aria-invalid="!!renameError"
               :aria-describedby="renameError ? 'restore-name-error' : undefined"
               data-testid="restore-name"
@@ -216,7 +256,7 @@ const remove = (row: Deletion) =>
     </Dialog>
 
     <AlertDialog v-model:open="confirmOpen">
-      <AlertDialogContent>
+      <AlertDialogContent @close-auto-focus="onDialogClosed($event, removing)">
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ removing && deletionName(removing) }} for good?</AlertDialogTitle>
           <AlertDialogDescription>{{ removing && lostForGood(removing.kind) }} This can't be undone.</AlertDialogDescription>

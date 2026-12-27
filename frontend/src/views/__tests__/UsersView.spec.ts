@@ -264,6 +264,20 @@ describe("UsersView", () => {
         wrapper.unmount();
       });
 
+      it("names the checkbox after how many there are, also when more come in while it is open", async () => {
+        vi.mocked(inviteService.list).mockResolvedValue([invite("new@x.test", 5, byBob)]);
+        const wrapper = await mountAs(["WorkspaceManageUsers"]);
+        let answer!: (v: OpenInvite[]) => void;
+        vi.mocked(inviteService.list).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+        await askToDisable(wrapper);
+        const name = () => inBody("[data-testid=withdraw-invites]")!.getAttribute("aria-label");
+        expect(name()).toBe("Withdraw this invitation too");
+        answer([invite("new@x.test", 5, byBob), invite("two@x.test", 5, byBob)]);
+        await flushPromises();
+        expect(name()).toBe("Withdraw these invitations too");
+        wrapper.unmount();
+      });
+
       it("starts unticked every time", async () => {
         vi.mocked(inviteService.list).mockResolvedValue([invite("new@x.test", 5, byBob)]);
         const wrapper = await mountAs(["WorkspaceManageUsers"]);

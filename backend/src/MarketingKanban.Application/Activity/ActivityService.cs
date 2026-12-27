@@ -100,8 +100,10 @@ public sealed class ActivityService(IAppDbContext db, IAccessService access, Del
     public async Task<IReadOnlyList<UserRefDto>> PeopleAsync(Guid boardId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
+        // The first line of each person, not Any(): for that Postgres reads the whole table, once for everyone who did nothing here.
         return await db.Users.AsNoTracking()
-            .Where(u => db.TicketActivity.Any(a => a.BoardId == boardId && a.ActorId == u.Id) || db.BoardActivity.Any(a => a.BoardId == boardId && a.ActorId == u.Id))
+            .Where(u => db.TicketActivity.Where(a => a.BoardId == boardId && a.ActorId == u.Id).OrderBy(a => a.CreatedAt).Select(a => (Guid?)a.Id).FirstOrDefault() != null
+                || db.BoardActivity.Where(a => a.BoardId == boardId && a.ActorId == u.Id).OrderBy(a => a.CreatedAt).Select(a => (Guid?)a.Id).FirstOrDefault() != null)
             .OrderBy(u => u.DisplayName).ThenBy(u => u.Id)
             .Select(u => new UserRefDto(u.Id, u.DisplayName, User.AvatarUrlOf(u.Id, u.HasAvatar, u.AvatarVersion)))
             .ToListAsync(ct);

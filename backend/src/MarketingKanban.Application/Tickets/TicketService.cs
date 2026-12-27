@@ -771,8 +771,10 @@ public sealed class TicketService(
         var completedAt = ticket.Category == ColumnCategory.Done ? ticket.CompletedAt ?? now : (DateTimeOffset?)null;
         await one.ExecuteUpdateAsync(s => s.SetProperty(t => t.DeletedAt, (DateTimeOffset?)null).SetProperty(t => t.Position, position)
             .SetProperty(t => t.CompletedAt, completedAt).SetProperty(t => t.RestoredAt, now).SetProperty(t => t.UpdatedAt, now), ct);
-        Log(boardId, ticketId, TicketActivityType.RestoredFromDeleted, null, null, now);
-        return (ticket.Key, ticket.IsArchived ? null : ticket.Column);
+        // With the column: it can be another one than the ticket was deleted from (the backlog, when that one is gone).
+        var column = ticket.IsArchived ? null : ticket.Column;
+        Log(boardId, ticketId, TicketActivityType.RestoredFromDeleted, null, column, now);
+        return (ticket.Key, column);
     }
 
     /// <summary>
