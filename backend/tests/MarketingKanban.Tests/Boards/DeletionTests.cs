@@ -322,6 +322,7 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var restored = await Restored("Ticket");
 
         Assert.Equal(JsonValueKind.Null, restored.GetProperty("column").ValueKind);
+        Assert.Null(NewContext().TicketActivity.Single(a => a.Type == TicketActivityType.RestoredFromDeleted).NewValue);
         Assert.Single((await Ok(As(_admin).GetAsync($"{Url}/tickets?archived=true"))).EnumerateArray());
         Assert.Empty((await Ok(As(_admin).GetAsync($"{Url}/tickets"))).EnumerateArray());
     }
@@ -340,6 +341,8 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal("Backlog", (await Restored("Ticket")).GetProperty("column").GetString());
         Assert.Equal("Backlog", (await Restored("RecurringTicket")).GetProperty("column").GetString());
         Assert.Equal(ColumnId("Backlog"), NewContext().Tickets.Single(t => t.Id == ticket).ColumnId);
+        // The history says where it is now: its last move was to a column that is gone.
+        Assert.Equal("Backlog", NewContext().TicketActivity.Single(a => a.Type == TicketActivityType.RestoredFromDeleted).NewValue);
         Assert.Equal(ColumnId("Backlog"), NewContext().RecurringTasks.Single().ColumnId);
     }
 
@@ -660,6 +663,31 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         await Delete($"recurring/{recurring}");
         await Restored("RecurringTicket");
         Assert.Equal(0, await Run((RecurringTicketGenerator g) => g.ProcessDueAsync(CancellationToken.None)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_image_opens_as_long_as_something_that_isnt_deleted_shows_it(bool copyIsRecurring)
+    {
+        await SetUpAsync();
+        var ticket = await AddTicket("Launch");
+        var image = await Upload(ticket, "shared.png", inline: true);
+        await SetDescription(ticket, Image(image));
+        var copy = copyIsRecurring ? await AddRecurring("Copy") : await AddTicket("Copy");
+        if (copyIsRecurring)
+            await NewContext().RecurringTasks.Where(r => r.Id == copy).ExecuteUpdateAsync(s => s.SetProperty(r => r.Description, Image(image)));
+        else
+            await SetDescription(copy, Image(image));
+
+        await Delete($"tickets/{ticket}");
+        Assert.Equal(HttpStatusCode.OK, await Download(image)); // the copy shows it
+        await Delete(copyIsRecurring ? $"recurring/{copy}" : $"tickets/{copy}");
+        Assert.Equal(HttpStatusCode.NotFound, await Download(image));
+
+        // Either one brings it back.
+        await Ok(Restore((await Deletions()).Single(d => d.GetProperty("name").GetString() == "Copy").GetProperty("id").GetGuid()));
+        Assert.Equal(HttpStatusCode.OK, await Download(image));
     }
 
     // ---- for good

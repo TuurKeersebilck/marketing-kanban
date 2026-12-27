@@ -2,20 +2,21 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
-## Unreleased
+## 0.13.0 (2026-12-27)
 
 ### Added
 - **Restore what was deleted**: a deleted ticket, comment, file, label, field, recurring ticket or description template stays for 30 days. Board Admins find it in the board's new **Activity** tab: who deleted it, when, and how long it still stays. **Restore** puts it back as it was, a ticket with its comments, files, people and number. **Delete for good** removes it right away (#231)
 - **The Activity tab shows everything that happened on the board**, for Board Admins: who did what and when, with the old and the new value and a link to the ticket. Look for a person, a ticket or a kind of change, or show only deletions. New is that changes to the board itself are written down too: columns, labels, fields, description templates, recurring tickets, members and their roles, and the board's settings. Those start with this version; the history of tickets is there from the beginning (#232)
 
 ### Changed
+- **Before you update: make a backup of the database and the files.** It is the only way back: on the updated database an older version can't create, change, move or comment on tickets, and shows again what was deleted in the meantime. The README has the commands now, see "Back up and go back" (#231, #232)
 - Files of deleted tickets, and deleted files, take up disk space until those 30 days are over. The backend removes them every hour; `DELETED_CLEANUP_WORKER_ENABLED=false` stops that (#231)
-- **Before you update:** make a backup, as always. An older version doesn't know about restoring: going back without that backup shows again what was deleted in the meantime (#231)
-
+- With a lot of history the first start takes a little longer: about ten seconds for 200,000 changes on a Raspberry Pi 5 (#232)
 - Disabling someone in Settings → Users shows which invitations they sent still work, with the choice to withdraw them too. Without that choice they keep working, as before (#233)
 
 ### Fixed
 - The help page about descriptions had a link that went nowhere (#231)
+- A long file name without spaces pushed the buttons of the question before deleting it off the screen
 
 ### Security
 - Changing your password also ends a link you asked for by email earlier, to reset the password or to connect Google. It kept working until its hour was over (#233)

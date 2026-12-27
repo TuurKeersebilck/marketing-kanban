@@ -29,7 +29,7 @@ describe("the Activity tab in words (#232)", () => {
     [["Column", "Changed", "Category", "On hold", "Unstarted", "Started"], "changed the category of the column “On hold” from To do to In progress"],
     [["Column", "Moved", null, "On hold", "Done", "To Do"], "moved the column “On hold” to after “To Do” | after “Done”"],
     [["Column", "Deleted", null, "On hold", null, null], "deleted the column “On hold”"],
-    [["Label", "Added", null, "Video", null, "Blue"], "added the label “Video”"],
+    [["Label", "Added", null, "Video", null, "Blue"], "created the label “Video”"],
     [["Label", "Changed", "Color", "Video", "Blue", "Red"], "changed the colour of the label “Video” from Blue to Red"],
     [["Label", "Restored", null, "Film", "Video", null], "restored the deleted label “Film” | “Video”"],
     [["Label", "DeletedForGood", null, "Video", null, null], "deleted the label “Video” for good"],

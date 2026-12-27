@@ -48,7 +48,10 @@ const ICONS: Record<DeletedKind, typeof Tag> = {
         <Button
           variant="ghost"
           size="sm"
-          :disabled="busy.has(row.id) || row.ticketDeleted"
+          class="aria-disabled:opacity-50"
+          :disabled="row.ticketDeleted"
+          :aria-disabled="busy.has(row.id)"
+          :data-deletion="row.id"
           :aria-label="`Restore ${deletionName(row)}`"
           data-testid="deletion-restore"
           @click="$emit('restore', row)"
@@ -60,8 +63,8 @@ const ICONS: Record<DeletedKind, typeof Tag> = {
         <Button
           variant="ghost"
           size="icon-sm"
-          class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-          :disabled="busy.has(row.id)"
+          class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive aria-disabled:opacity-50"
+          :aria-disabled="busy.has(row.id)"
           :aria-label="`Delete ${deletionName(row)} for good`"
           data-testid="deletion-remove"
           @click="$emit('remove', row)"

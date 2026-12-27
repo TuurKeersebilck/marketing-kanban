@@ -51,7 +51,10 @@ vi.mock("@/services/recurring", async (orig) => ({
   ...(await orig<typeof import("@/services/recurring")>()),
   recurringService: { list: vi.fn().mockResolvedValue([]) },
 }));
-vi.mock("@/services/labels", () => ({ labelService: { list: vi.fn().mockResolvedValue([]) } }));
+vi.mock("@/services/labels", async (orig) => ({
+  ...(await orig<typeof import("@/services/labels")>()),
+  labelService: { list: vi.fn().mockResolvedValue([]) },
+}));
 // They share one board ref: a page left mounted would keep reacting to the next test.
 enableAutoUnmount(afterEach);
 const success = vi.fn();
@@ -79,7 +82,7 @@ async function mountView(permissions: BoardPermission[], isArchived = false) {
       { path: "/b/:prefix/backlog/:ticketKey?", name: "board-backlog", component: BoardView },
       { path: "/b/:prefix/archived/:ticketKey?", name: "board-archived", component: BoardView },
       { path: "/b/:prefix/recurring", name: "board-recurring", component: BoardView },
-      { path: "/b/:prefix/activity", name: "board-activity", component: BoardView },
+      { path: "/b/:prefix/activity/:ticketKey?", name: "board-activity", component: BoardView },
       { path: "/b/:prefix/settings", component: { template: "<div />" } },
     ],
   });
@@ -126,6 +129,19 @@ describe("BoardView: managing columns from the board (#91)", () => {
     expect(other.get("[data-testid=activity-not-allowed]").text()).toContain("Only for Board Admins");
     expect(activityService.list).not.toHaveBeenCalled();
     other.unmount();
+  });
+
+  it("opens a ticket over the Activity tab, and closing it goes back there with the same filters (#232)", async () => {
+    const wrapper = await mountView(admin);
+    await wrapper.vm.$router.push("/b/SOC/activity/SOC-001?kind=Files");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=activity]").exists()).toBe(true);
+    const panel = wrapper.getComponent({ name: "TicketPanel" });
+    expect(panel.props("number")).toBe(1);
+    panel.vm.$emit("close");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/activity?kind=Files");
+    wrapper.unmount();
   });
 
   it.each(["recurring", "activity"])("stays on the %s tab when the board gets another prefix", async (tab) => {

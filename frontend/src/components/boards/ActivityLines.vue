@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { Bot, Loader2, Undo2 } from "@lucide/vue";
 import UserAvatar from "@/components/common/UserAvatar.vue";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ const props = defineProps<{
 }>();
 defineEmits<{ restore: [deletion: Deletion] }>();
 
+const route = useRoute();
 const days = computed(() =>
   byDay(props.lines).map((day) => ({ ...day, lines: day.lines.map((line) => ({ line, ...describeLine(line) })) })));
 </script>
@@ -38,7 +39,7 @@ const days = computed(() =>
           <p v-if="line.ticket" class="mt-0.5 truncate text-xs">
             <RouterLink
               v-if="!line.ticket.isDeleted"
-              :to="{ name: 'board', params: { prefix, ticketKey: line.ticket.key } }"
+              :to="{ name: 'board-activity', params: { prefix, ticketKey: line.ticket.key }, query: route.query }"
               class="rounded-sm text-foreground underline-offset-4 hover:underline"
               data-testid="activity-ticket-link"
             >
@@ -56,8 +57,9 @@ const days = computed(() =>
             v-if="line.deletion && !line.deletion.ticketDeleted"
             variant="ghost"
             size="sm"
-            class="-my-1 max-sm:-mr-2.5"
-            :disabled="busy.has(line.deletion.id)"
+            class="-my-1 aria-disabled:opacity-50 max-sm:-mr-2.5"
+            :aria-disabled="busy.has(line.deletion.id)"
+            :data-deletion="line.deletion.id"
             :aria-label="`Restore ${deletionName(line.deletion)}`"
             data-testid="activity-restore"
             @click="$emit('restore', line.deletion)"

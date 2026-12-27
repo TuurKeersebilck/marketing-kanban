@@ -32,3 +32,6 @@ logs/
 # memory hooks, personal hook scripts) stays on the machine
 .claude/*
 !.claude/skills/
+
+# Backups made with the commands in the README: everything people wrote is in there
+backups/

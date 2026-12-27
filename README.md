@@ -13,7 +13,7 @@ docker compose up -d --build
 
 The app is served on `http://127.0.0.1:${FRONTEND_PORT}`. Put the host's reverse proxy (nginx, Caddy) in front of that port for the public domain, see [behind your reverse proxy](#behind-your-reverse-proxy).
 
-On a server, copy only `docker-compose.yml` and a filled-in `.env`: the builds live in `docker-compose.override.yml`, which stays behind, and the server runs the published images. Every merge into `main` with green tests publishes a new `:latest`; update the server (only there: in a checkout the override is loaded too, and this would replace your local build with the published one) with:
+On a server, copy only `docker-compose.yml` and a filled-in `.env`: the builds live in `docker-compose.override.yml`, which stays behind, and the server runs the published images. Every merge into `main` with green tests publishes a new `:latest`; update the server (only there: in a checkout the override is loaded too, and this would replace your local build with the published one) with the commands below, after [a backup](#back-up-and-go-back):
 
 ```bash
 docker compose pull && docker compose up -d   # database migrations run when the backend starts
@@ -21,7 +21,43 @@ docker compose pull && docker compose up -d   # database migrations run when the
 
 The images are public on GHCR, so the server needs no registry login.
 
-Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploaded files). Both survive restarts and image updates; back them up.
+Data lives in two named volumes, `db_data` (Postgres) and `attachments` (uploaded files). Both survive restarts and image updates.
+
+## Back up and go back
+
+Back up regularly, and before every update. The database and the files belong together, so stop the app while you copy them. In the folder with `docker-compose.yml`:
+
+```bash
+B=backups/$(date +%F-%H%M); mkdir -p "$B" && chmod 700 "$B"
+docker compose stop frontend backend
+docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null > "$B/db.dump" \
+  && docker compose cp backend:/data/attachments - > "$B/attachments.tar" \
+  && docker compose exec -T db pg_restore --list < "$B/db.dump" > /dev/null \
+  && echo "Backup is fine: $B"
+docker compose start backend frontend
+```
+
+Without "Backup is fine" there is no backup. Keep a copy on another machine, with your `.env`. Treat it like the app itself: everything people wrote and uploaded is in there.
+
+**Going back to an earlier version** always takes the backup from before the update: an older version can't work with a database that a newer one has changed. What people did since that backup is lost, so make a backup of now first if you may still need it.
+
+1. In `docker-compose.yml`, replace `:latest` by the version you had, like `:0.12.0`, for both the backend and the frontend. The profile menu in the app shows the version. Skip this step to only put back a backup of the version you run
+2. Put the backup back, with its folder in the first line. When a step fails, the ones after it don't run, and nothing is removed before the backup turns out to be readable:
+
+```bash
+B=backups/2026-12-27-0900
+tar tf "$B/attachments.tar" > /dev/null \
+  && docker compose exec -T db pg_restore --list < "$B/db.dump" > /dev/null \
+  && docker compose stop frontend backend \
+  && docker compose exec -T db sh -c 'dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"' < /dev/null \
+  && docker compose exec -T db sh -c 'pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$B/db.dump" \
+  && docker compose cp - backend:/data < "$B/attachments.tar" \
+  && docker compose up -d
+```
+
+3. To update again later, first put `:latest` back in `docker-compose.yml`: until then, `docker compose pull` stays on that version
+
+On a new server, start the app there once with your `.env`, then do the same.
 
 ## Behind your reverse proxy
 
