@@ -9,6 +9,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Erase the personal data of someone who left**: a Workspace Admin finds it in Settings → Users, in the menu of someone who is disabled. Their name becomes "Deleted user" everywhere, also in mentions and in the history, and their email address, picture, way to sign in, notifications and settings go. They are taken off their boards and tickets; the tickets, comments and files they made stay. It can't be undone, and the same email address can be invited again as a new person. A backup still has them: see "Back up and go back" in the README (#240)
 
 ### Changed
+- Someone who left stays a mention in a comment that is edited later. It became ordinary text, which erasing them couldn't find (#240)
 - Invitations that nobody accepted are removed 30 days after they expired. They stayed forever, with the email address of someone who may never have used the app (#240)
 
 ## 0.13.0 (2026-12-27)

@@ -79,8 +79,7 @@ public sealed class CommentService(
     public async Task<CommentDto> EditAsync(Guid boardId, Guid commentId, string body, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
-        var written = ValidBody(body);
-        body = await WithMentionsAsync(written, boardId, ct);
+        body = ValidBody(body);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockBoardAsync(boardId, ct); // neither it nor its ticket can be deleted before this is saved
         var comment = await db.Comments.Include(c => c.Ticket)
@@ -90,11 +89,10 @@ public sealed class CommentService(
         if (comment.Ticket.IsArchived)
             throw Archived();
 
+        body = await WithMentionsAsync(body, boardId, ct, before: comment.Body);
         if (comment.Body != body)
         {
-            // Taken out by the author. Compared with what they wrote: a mention of someone disabled or off the board turns
-            // into plain text in the body, but wasn't taken out.
-            var takenOut = sanitizer.MentionIds(comment.Body).Except(sanitizer.MentionIds(written)).Intersect(comment.NotifiedMentions).ToList();
+            var takenOut = sanitizer.MentionIds(comment.Body).Except(sanitizer.MentionIds(body)).Intersect(comment.NotifiedMentions).ToList();
             var untold = await notifier.NotToldYetAsync(commentId, takenOut, ct);
             comment.NotifiedMentions = comment.NotifiedMentions.Except(untold).ToList(); // put back later, they still hear of it
             comment.Body = body;
@@ -151,14 +149,17 @@ public sealed class CommentService(
 
     /// <summary>
     /// Mentions (#94) of people who can be on this board (enabled members and Workspace Admins, like
-    /// assignees) are written with their current name; any other mention becomes plain text.
+    /// assignees) are written with their current name; any other mention becomes plain text. In an edit, someone the
+    /// comment mentioned already stays a mention after they left: as plain text, erasing them wouldn't find the name (#240).
     /// </summary>
-    private async Task<string> WithMentionsAsync(string body, Guid boardId, CancellationToken ct)
+    private async Task<string> WithMentionsAsync(string body, Guid boardId, CancellationToken ct, string? before = null)
     {
         var ids = sanitizer.MentionIds(body);
         if (ids.Count == 0)
             return body;
-        var names = await Assignees.Assignable(db, boardId).Where(u => ids.Contains(u.Id))
+        var already = before is null ? [] : sanitizer.MentionIds(before);
+        var assignable = Assignees.Assignable(db, boardId).Select(u => u.Id);
+        var names = await db.Users.Where(u => ids.Contains(u.Id) && (already.Contains(u.Id) || assignable.Contains(u.Id)))
             .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         var resolved = sanitizer.ResolveMentions(body, names);
         if (resolved.Length > Comment.MaxBodyLength) // a long name can grow it

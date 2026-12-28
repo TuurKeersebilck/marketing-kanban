@@ -184,12 +184,25 @@ public sealed class InviteService(
     {
         var now = time.GetUtcNow();
         var sent = db.Invites.Where(i => i.InvitedByUserId == userId && i.AcceptedAt == null && i.ExpiresAt > now);
-        // In one order, so two admins doing this at once wait for each other instead of deadlocking.
+        var addresses = await LockAddressesAsync(sent, ct);
+        // Asked again under the locks: one accepted in the meantime is an account now.
+        await sent.Where(i => addresses.Contains(i.NormalizedEmail)).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>
+    /// For erasing someone (#240): waits for whoever is accepting an invite of theirs, which writes down who sent it. One
+    /// accepted after that reads the name under the same lock, so it finds the new one. Inside the caller's transaction.
+    /// </summary>
+    internal Task LockSentByAsync(Guid userId, CancellationToken ct) =>
+        LockAddressesAsync(db.Invites.Where(i => i.InvitedByUserId == userId && i.AcceptedAt == null), ct);
+
+    /// <summary>In one order, so two admins doing this at once wait for each other instead of deadlocking.</summary>
+    private async Task<List<string>> LockAddressesAsync(IQueryable<Invite> sent, CancellationToken ct)
+    {
         var addresses = await sent.OrderBy(i => i.NormalizedEmail).Select(i => i.NormalizedEmail).ToListAsync(ct);
         foreach (var address in addresses)
             await LockAddressAsync(address, ct);
-        // Asked again under the locks: one accepted in the meantime is an account now.
-        await sent.Where(i => addresses.Contains(i.NormalizedEmail)).ExecuteDeleteAsync(ct);
+        return addresses;
     }
 
     /// <summary>How long an invite nobody accepted is kept after it expired, to send it again (#240).</summary>
@@ -197,12 +210,21 @@ public sealed class InviteService(
 
     /// <summary>
     /// Removes what nobody accepted, <see cref="KeepExpiredFor"/> after it expired: the address of someone who may never
-    /// have used the app (#240). Returns how many.
+    /// have used the app (#240). Under the lock per address, so one that is sent again or gets another board at this moment
+    /// isn't taken away under it. Returns how many.
     /// </summary>
-    public Task<int> CleanupAsync(CancellationToken ct)
+    public async Task<int> CleanupAsync(CancellationToken ct)
     {
         var cutoff = time.GetUtcNow() - KeepExpiredFor;
-        return db.Invites.Where(i => i.AcceptedAt == null && i.ExpiresAt < cutoff).ExecuteDeleteAsync(ct);
+        var old = db.Invites.Where(i => i.AcceptedAt == null && i.ExpiresAt < cutoff);
+        var removed = 0;
+        foreach (var address in await old.Select(i => i.NormalizedEmail).ToListAsync(ct))
+        {
+            await using var tx = await LockAsync(address, ct);
+            removed += await old.Where(i => i.NormalizedEmail == address).ExecuteDeleteAsync(ct); // asked again under the lock
+            await tx.CommitAsync(ct);
+        }
+        return removed;
     }
 
     /// <summary>Board settings → Members: who was invited to this board and hasn't accepted.</summary>

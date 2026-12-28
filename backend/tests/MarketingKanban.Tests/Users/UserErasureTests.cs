@@ -6,6 +6,7 @@ using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Invites;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
+using MarketingKanban.Infrastructure.Persistence;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -68,6 +69,7 @@ public class UserErasureTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         _bob = await TestUsers.AddAsync(NewContext(), "bob@example.test");
         _zelda = await TestUsers.AddAsync(NewContext(), Email);
         await RenameAsync(name);
+        await NewContext().Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.CreatedAt, _time.GetUtcNow().AddDays(-1))); // not the real clock's
         var board = await Ok(As(_admin).PostAsJsonAsync("/api/boards", new { name = "Social", prefix = "SOC" }));
         _board = board.GetProperty("id").GetGuid();
         _column = board.GetProperty("columns").EnumerateArray().First(c => c.GetProperty("name").GetString() == "To Do").GetProperty("id").GetGuid();
@@ -162,6 +164,12 @@ public class UserErasureTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         await db.Users.Where(u => u.Id == _zelda.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.HasAvatar, true));
         await db.SaveChangesAsync();
         return (ticket, comment, deleted);
+    }
+
+    private async Task<int> CleanUpAsync()
+    {
+        using var scope = Api.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<InviteService>().CleanupAsync(default);
     }
 
     private static string SecureTokenOf(EmailMessage mail) => mail.TextBody.Split("/invite#")[1].Split([' ', '\r', '\n'])[0];
@@ -300,6 +308,133 @@ public class UserErasureTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         Assert.True((await NewContext().Users.SingleAsync(u => u.Id == _zelda.Id)).IsDisabled);
     }
 
+    /// <summary>Someone who can't be mentioned anymore stays a mention in a comment they were already in, or their name couldn't be found.</summary>
+    [Fact]
+    public async Task A_comment_that_was_edited_after_they_left_loses_the_name_too()
+    {
+        await SetUpAsync();
+        var ticket = await AddTicketAsync(_bob);
+        var comment = await AddCommentAsync(_bob, ticket, $"<p>{Mention(_zelda)} lok</p>");
+        await DisableAsync();
+        string Body(string text) => $"<p>{Mention(_zelda)} {text}</p>";
+        var edited = await Ok(As(_bob).PutAsJsonAsync($"{Url}/comments/{comment}", new { body = Body("look") }));
+        Assert.Equal($"<p><span data-type=\"mention\" data-id=\"{_zelda.Id}\">@{Name}</span> look</p>", edited.GetProperty("body").GetString());
+        Assert.Equal(1, await NewContext().InboxItems.CountAsync(i => i.RecipientId == _zelda.Id)); // told once, not again
+
+        await Ok(EraseAsync());
+
+        Assert.Empty(await PlacesOfAsync(Name));
+        edited = await Ok(As(_bob).PutAsJsonAsync($"{Url}/comments/{comment}", new { body = Body("look!") })); // a page from before still has the name
+        Assert.Equal($"<p><span data-type=\"mention\" data-id=\"{_zelda.Id}\">@Deleted user</span> look!</p>", edited.GetProperty("body").GetString());
+    }
+
+    private Task LockAddressAsync(AppDbContext db, string email)
+    {
+        var key = "invite:" + email.ToUpperInvariant();
+        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))");
+    }
+
+    /// <summary>Accepting an invitation writes down who sent it, under the lock of its address and not of the board.</summary>
+    [Fact]
+    public async Task An_invitation_of_theirs_that_is_being_accepted_is_waited_for()
+    {
+        await SetUpAsync();
+        await Ok(As(_zelda).PostAsJsonAsync($"{Url}/invites", new { email = "guest@example.test", role = "Member" }));
+        await DisableAsync();
+
+        var response = await WhileWaitingAsync(db => LockAddressAsync(db, "guest@example.test"), () => EraseAsync(), db =>
+        {
+            db.BoardActivity.Add(new BoardActivity
+            {
+                Id = Guid.NewGuid(), BoardId = _board, Subject = BoardSubject.Member, Action = BoardAction.Joined, Name = "Guest", OldValue = Name,
+                OldPeople = [_zelda.Id], NewValue = "Member", CreatedAt = _time.GetUtcNow(),
+            });
+            return db.SaveChangesAsync();
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(User.ErasedName, (await NewContext().BoardActivity.SingleAsync(a => a.Name == "Guest")).OldValue);
+    }
+
+    /// <summary>The other way around: accepting waits for the erase, and then reads who sent it.</summary>
+    [Fact]
+    public async Task An_invitation_of_theirs_accepted_right_after_has_the_new_name()
+    {
+        await SetUpAsync();
+        await Ok(As(_zelda).PostAsJsonAsync($"{Url}/invites", new { email = "guest@example.test", role = "Member" }));
+        var token = SecureTokenOf(await NewContext().EmailMessages.SingleAsync(m => m.To == "guest@example.test"));
+
+        var response = await WhileWaitingAsync(db => LockAddressAsync(db, "guest@example.test"),
+            () => Api.CreateClient().PostAsJsonAsync("/api/invites/accept", new { token, displayName = "Guest", password = TestUsers.Password }),
+            db => db.Users.Where(u => u.Id == _zelda.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.DisplayName, User.ErasedName)));
+
+        Assert.True(response.IsSuccessStatusCode);
+        Assert.Equal(User.ErasedName, (await NewContext().BoardActivity.SingleAsync(a => a.Name == "Guest")).OldValue);
+    }
+
+    [Fact]
+    public async Task An_invitation_that_still_has_to_go_out_doesnt_say_who_sent_it()
+    {
+        await SetUpAsync("Zelda & Co");
+        await Ok(As(_zelda).PostAsJsonAsync($"{Url}/invites", new { email = "guest@example.test", role = "Member" }));
+        await DisableAsync();
+
+        await Ok(EraseAsync());
+
+        var mail = await NewContext().EmailMessages.SingleAsync(m => m.To == "guest@example.test");
+        Assert.Equal((EmailStatus.Pending, "Deleted user invited you to Marketing Kanban"), (mail.Status, mail.Subject));
+        Assert.Contains("Deleted user invited you to join Marketing Kanban.", mail.TextBody);
+        Assert.Contains("Deleted user invited you to join Marketing Kanban.", mail.HtmlBody);
+        Assert.DoesNotContain("Zelda", mail.Subject + mail.TextBody + mail.HtmlBody);
+        Assert.Contains("/invite#", mail.HtmlBody); // the link still works
+    }
+
+    /// <summary>Someone else had this name before this account was made.</summary>
+    [Fact]
+    public async Task A_line_from_before_the_account_existed_isnt_about_them()
+    {
+        await SetUpAsync();
+        var ticket = await AddTicketAsync(_bob);
+        var made = (await NewContext().Users.SingleAsync(u => u.Id == _zelda.Id)).CreatedAt;
+        var db = NewContext();
+        foreach (var (at, step) in new[] { (made.AddMinutes(-1), 1), (made.AddMinutes(1), 2) })
+        {
+            db.TicketActivity.Add(new TicketActivity { Id = Guid.NewGuid(), Step = step, TicketId = ticket, BoardId = _board, Type = TicketActivityType.AssigneeAdded, NewValue = Name, CreatedAt = at });
+            db.BoardActivity.Add(new BoardActivity { Id = Guid.NewGuid(), Step = step, BoardId = _board, Subject = BoardSubject.Member, Action = BoardAction.Added, Name = Name, NewValue = "Member", CreatedAt = at });
+            db.BoardActivity.Add(new BoardActivity { Id = Guid.NewGuid(), Step = step, BoardId = _board, Subject = BoardSubject.RecurringTicket, Action = BoardAction.Changed, Detail = BoardDetail.Assignees, Name = "Weekly", OldValue = Name, CreatedAt = at });
+        }
+        await db.SaveChangesAsync();
+        await db.Users.Where(u => u.Id == _zelda.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.CreatedAt, made));
+        await using (var migrating = NewContext())
+        {
+            var migrator = migrating.GetService<IMigrator>();
+            await migrator.MigrateAsync("LegalTexts");
+            await migrator.MigrateAsync();
+        }
+        Assert.Equal([null, _zelda.Id], await NewContext().TicketActivity.Where(a => a.Type == TicketActivityType.AssigneeAdded).OrderBy(a => a.Step).Select(a => a.NewPersonId).ToListAsync());
+        await DisableAsync();
+
+        await Ok(EraseAsync());
+
+        Assert.Equal([Name, User.ErasedName], await NewContext().TicketActivity.Where(a => a.Type == TicketActivityType.AssigneeAdded).OrderBy(a => a.Step).Select(a => a.NewValue).ToListAsync());
+        Assert.Equal([Name, User.ErasedName], await NewContext().BoardActivity.Where(a => a.Name == "Weekly").OrderBy(a => a.Step).Select(a => a.OldValue).ToListAsync());
+        Assert.Equal(1, await NewContext().BoardActivity.CountAsync(a => a.Subject == BoardSubject.Member && a.Name == Name));
+    }
+
+    [Fact]
+    public async Task The_cleanup_leaves_an_invitation_that_is_sent_again_at_that_moment()
+    {
+        await SetUpAsync();
+        await Ok(As(_admin).PostAsJsonAsync("/api/invites", new { email = "never@example.test", workspaceRole = "Member" }));
+        _time.Advance(TimeSpan.FromDays(60));
+
+        var removed = await WhileWaitingAsync(db => LockAddressAsync(db, "never@example.test"), CleanUpAsync,
+            db => db.Invites.ExecuteUpdateAsync(s => s.SetProperty(i => i.ExpiresAt, _time.GetUtcNow().AddDays(7))));
+
+        Assert.Equal(0, removed);
+        Assert.Equal(1, await NewContext().Invites.CountAsync());
+    }
+
     [Fact]
     public async Task A_mention_in_a_comment_as_long_as_it_may_be_doesnt_stop_it()
     {
@@ -372,12 +507,6 @@ public class UserErasureTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         await Ok(As(_admin).PostAsJsonAsync("/api/invites", new { email = "never@example.test", workspaceRole = "Member" }));
         await Ok(As(_admin).PostAsJsonAsync("/api/invites", new { email = "joined@example.test", workspaceRole = "Member" }));
         await NewContext().Invites.Where(i => i.Email == "joined@example.test").ExecuteUpdateAsync(s => s.SetProperty(i => i.AcceptedAt, _time.GetUtcNow()));
-        async Task<int> CleanUpAsync()
-        {
-            using var scope = Api.Services.CreateScope();
-            return await scope.ServiceProvider.GetRequiredService<InviteService>().CleanupAsync(default);
-        }
-
         var expired = (await NewContext().Invites.SingleAsync(i => i.Email == "never@example.test")).ExpiresAt;
         _time.SetUtcNow(expired + TimeSpan.FromDays(30));
         Assert.Equal(0, await CleanUpAsync()); // not yet: it can still be sent again

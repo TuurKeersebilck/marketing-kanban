@@ -34,7 +34,8 @@ For someone who left and wants to be removed: disable them in **Settings → Use
 - **What goes:** their name (it becomes "Deleted user", also in mentions and in the history), email address, picture, password or Google connection, notifications and settings, their place on boards, and invitations and emails to their address
 - **What stays:** the tickets, comments, files and reports they made, under "Deleted user"
 - **What you have to look at yourself:** what people typed, such as a name in a description, a comment or a file; the logs of your server; and backups. An email that was already sent is in someone's mailbox
-- History from before version 0.14.0 doesn't always say who a name belongs to. Lines with the name they have now are changed. If they had another name in the app before that version, older lines can still show it
+- History from before version 0.14.0 doesn't always say who a name belongs to. Lines with the name they have now are changed, from when their account was made. If they had another name in the app before that version, older lines can still show it
+- A mention in a comment that was edited after they left, before version 0.14.0, is ordinary text by now: that name stays
 
 ### Cookies and storage in the browser
 

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Application.Activity;
@@ -46,7 +47,9 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
             var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && u.ErasedAt == null, ct) ?? throw UserManagementService.UserNotFound();
             if (!user.IsDisabled)
                 throw new ConflictException("USER_NOT_DISABLED", "Only someone who is disabled can be erased. Disable them first.");
-            // Every board (the lock of everything that writes on one), so no line or comment with the name is added meanwhile.
+            // Accepting an invite they sent writes their name on a board without that board's lock, only under this one.
+            await invites.LockSentByAsync(userId, ct);
+            // Every board (the lock of everything else that writes on one), so no line or comment with the name is added meanwhile.
             await db.Boards.ExecuteUpdateAsync(s => s.SetProperty(b => b.Name, b => b.Name), ct);
             boards = await db.Boards.Select(b => b.Id).ToListAsync(ct);
 
@@ -54,12 +57,9 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
             EraseAccount(user);
             await db.SaveChangesAsync(ct);
             await DeleteTheirsAsync(userId, address, email, ct);
-            // Mail to others stays, but an invitation has the name of who sent it in its subject. One that still has to go out keeps it.
-            var (invited, invitedByNobody) = (name + " invited you to ", User.ErasedName + " invited you to ");
-            await db.EmailMessages.Where(m => m.Status != EmailStatus.Pending && m.Subject.StartsWith(invited))
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.Subject, m => m.Subject.Replace(invited, invitedByNobody)), ct);
-            await RenameInTicketHistoryAsync(userId, name, ct);
-            await RenameInBoardHistoryAsync(userId, name, ct);
+            await RenameInInvitationsAsync(name, ct);
+            await RenameInTicketHistoryAsync(user, name, ct);
+            await RenameInBoardHistoryAsync(user, name, ct);
             await RenameMentionsAsync(userId, ct);
             await LeaveBoardsAsync(user, boards, ct);
             await db.SaveChangesAsync(ct);
@@ -100,26 +100,47 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
     }
 
     /// <summary>
-    /// Lines from before #240 don't always say whose name it is. Those with this name go too: if someone else has the same
-    /// one, that can be about them, but leaving it would leave the name of someone who asked to be erased.
+    /// Mail to others stays, but an invitation says who sent it: in its subject, and in its text until it went out (then the
+    /// text is emptied). Mail doesn't keep whose name it is, so one from someone else with this name changes too.
     /// </summary>
-    private async Task RenameInTicketHistoryAsync(Guid userId, string name, CancellationToken ct)
+    private async Task RenameInInvitationsAsync(string name, CancellationToken ct)
     {
-        await db.TicketActivity.Where(a => a.OldPersonId == userId || (a.OldPersonId == null && OldIsPerson.Contains(a.Type) && a.OldValue == name))
+        const string invites = " invited you to ";
+        var (old, now) = (name + invites, User.ErasedName + invites);
+        var oldHtml = WebUtility.HtmlEncode(name) + invites; // as EmailTemplate writes it
+        await db.EmailMessages.Where(m => m.Subject.StartsWith(old)).ExecuteUpdateAsync(s => s
+            .SetProperty(m => m.Subject, m => m.Subject.Replace(old, now))
+            .SetProperty(m => m.TextBody, m => m.TextBody.Replace(old, now))
+            .SetProperty(m => m.HtmlBody, m => m.HtmlBody.Replace(oldHtml, now)), ct);
+    }
+
+    /// <summary>
+    /// Lines from before #240 don't always say whose name it is. Those with this name go too, from when the account was made:
+    /// if someone else has the same one, that can be about them, but leaving it would leave the name of someone who asked to
+    /// be erased.
+    /// </summary>
+    private async Task RenameInTicketHistoryAsync(User user, string name, CancellationToken ct)
+    {
+        var (userId, since) = (user.Id, user.CreatedAt);
+        await db.TicketActivity
+            .Where(a => a.OldPersonId == userId || (a.OldPersonId == null && a.CreatedAt >= since && OldIsPerson.Contains(a.Type) && a.OldValue == name))
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.OldValue, User.ErasedName), ct);
-        await db.TicketActivity.Where(a => a.NewPersonId == userId || (a.NewPersonId == null && NewIsPerson.Contains(a.Type) && a.NewValue == name))
+        await db.TicketActivity
+            .Where(a => a.NewPersonId == userId || (a.NewPersonId == null && a.CreatedAt >= since && NewIsPerson.Contains(a.Type) && a.NewValue == name))
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.NewValue, User.ErasedName), ct);
     }
 
-    private async Task RenameInBoardHistoryAsync(Guid userId, string name, CancellationToken ct)
+    private async Task RenameInBoardHistoryAsync(User user, string name, CancellationToken ct)
     {
-        await db.BoardActivity.Where(a => a.PersonId == userId || (a.PersonId == null && a.Subject == BoardSubject.Member && a.Name == name))
+        var (userId, since) = (user.Id, user.CreatedAt);
+        await db.BoardActivity
+            .Where(a => a.PersonId == userId || (a.PersonId == null && a.CreatedAt >= since && a.Subject == BoardSubject.Member && a.Name == name))
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.Name, User.ErasedName), ct);
 
         // Who invited them, who had deleted it, and the assignees of a recurring ticket: one name or more.
         var lines = await db.BoardActivity
             .Where(a => a.OldPeople.Contains(userId) || a.NewPeople.Contains(userId)
-                || ((a.Action == BoardAction.Joined || a.Action == BoardAction.DeletedForGood || a.Detail == BoardDetail.Assignees)
+                || (a.CreatedAt >= since && (a.Action == BoardAction.Joined || a.Action == BoardAction.DeletedForGood || a.Detail == BoardDetail.Assignees)
                     && ((a.OldPeople.Count == 0 && a.OldValue!.Contains(name)) || (a.NewPeople.Count == 0 && a.NewValue!.Contains(name)))))
             .ToListAsync(ct);
         var ids = lines.SelectMany(a => a.OldPeople.Concat(a.NewPeople)).Distinct().ToList();

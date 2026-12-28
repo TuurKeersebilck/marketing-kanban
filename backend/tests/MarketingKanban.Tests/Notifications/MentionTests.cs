@@ -307,10 +307,16 @@ public class MentionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var id = (await Json(await Comment($"<p>{Mention(_carol)} frist</p>"))).GetProperty("id").GetGuid();
         await As(_admin).PostAsync($"/api/users/{_carol.Id}/disable", null);
 
-        await Edit(id, $"<p>{Mention(_carol)} first</p>"); // the mention becomes plain text now
-        await Edit(id, $"<p>@{_carol.DisplayName} first!</p>");
+        await Edit(id, $"<p>{Mention(_carol)} first</p>");
+        await Edit(id, $"<p>{Mention(_carol)} first!</p>"); // still a mention (#240), so the author sends it again
 
         Assert.StartsWith("mentioned you", Assert.Single(Bell(_carol)).Text);
+        Assert.Single(Pending(NotificationEvent.Mentioned));
+
+        // An edit from before #240 made it plain text: that isn't taking it out either.
+        await NewContext().Comments.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Body, $"<p>@{_carol.DisplayName} first!</p>"));
+        await Edit(id, $"<p>@{_carol.DisplayName} first.</p>");
+        Assert.Single(Bell(_carol));
         Assert.Single(Pending(NotificationEvent.Mentioned));
     }
 
