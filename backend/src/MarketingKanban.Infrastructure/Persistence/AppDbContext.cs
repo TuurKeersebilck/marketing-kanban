@@ -27,6 +27,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<InviteBoard> InviteBoards => Set<InviteBoard>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<Workspace> Workspaces => Set<Workspace>();
+    public DbSet<LegalText> LegalTexts => Set<LegalText>();
     public DbSet<Column> Columns => Set<Column>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
     public DbSet<TicketActivity> TicketActivity => Set<TicketActivity>();

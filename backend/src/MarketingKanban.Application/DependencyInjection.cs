@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<UserManagementService>();
         services.AddScoped<Branding>();
         services.AddScoped<WorkspaceService>();
+        services.AddScoped<LegalTextService>();
         services.AddScoped<Activity.BoardLog>();
         services.AddScoped<BoardService>();
         services.AddScoped<BoardMemberService>();

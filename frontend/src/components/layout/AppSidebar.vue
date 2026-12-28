@@ -2,7 +2,7 @@
 import { storeToRefs } from "pinia";
 import { ref } from "vue";
 import { useRoute } from "vue-router";
-import { Archive, Bell, CircleHelp, House, ListTodo, Laptop, LogOut, Moon, Plus, Settings, Sun, UserRound } from "@lucide/vue";
+import { Archive, Bell, CircleHelp, FileText, House, ListTodo, Laptop, LogOut, Moon, Plus, Settings, ShieldCheck, Sun, UserRound } from "@lucide/vue";
 import {
   Sidebar,
   SidebarContent,
@@ -40,7 +40,7 @@ import { browser } from "@/lib/browser";
 import { useTheme, type ThemePreference } from "@/composables/useTheme";
 
 const workspace = useWorkspaceStore();
-const { name, logoUrl, boards, archivedBoards, boardsLoading, boardsLoaded } = storeToRefs(workspace);
+const { name, logoUrl, hasPrivacyNotice, hasTerms, boards, archivedBoards, boardsLoading, boardsLoaded } = storeToRefs(workspace);
 const createOpen = ref(false);
 const { preference, setTheme } = useTheme();
 const route = useRoute();
@@ -195,6 +195,16 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
               <DropdownMenuItem as-child>
                 <RouterLink to="/settings/notifications" data-testid="profile-notifications"><Bell class="size-4" /> Notifications</RouterLink>
               </DropdownMenuItem>
+              <template v-if="hasPrivacyNotice || hasTerms">
+                <DropdownMenuSeparator />
+                <DropdownMenuItem v-if="hasPrivacyNotice" as-child>
+                  <a href="/privacy" target="_blank" rel="noopener" data-testid="profile-privacy"><ShieldCheck class="size-4" /> Privacy notice</a>
+                </DropdownMenuItem>
+                <DropdownMenuItem v-if="hasTerms" as-child>
+                  <a href="/terms" target="_blank" rel="noopener" data-testid="profile-terms"><FileText class="size-4" /> Terms of use</a>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </template>
               <DropdownMenuItem data-testid="sign-out" @select="signOut"><LogOut class="size-4" /> Sign out</DropdownMenuItem>
               <DropdownMenuSeparator />
               <!-- Which version this installation runs (#167). -->

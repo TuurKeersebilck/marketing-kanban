@@ -27,6 +27,12 @@ public interface IDescriptionSanitizer
     /// </summary>
     string? SanitizeComment(string? html);
 
+    /// <summary>
+    /// The privacy notice or the terms (#239): headings, text formatting, quotes, lists, links and rules. No images or
+    /// checklists. Null for no content.
+    /// </summary>
+    string? SanitizeLegalText(string? html);
+
     /// <summary>The user ids of the mentions in a sanitized comment (#94), each once, in order.</summary>
     IReadOnlyList<Guid> MentionIds(string html);
 

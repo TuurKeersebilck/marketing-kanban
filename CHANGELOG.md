@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Added
+- **Privacy notice and terms of use**: a Workspace Admin writes or pastes them in Settings → Workspace → General. Each gets its own page, `/privacy` and `/terms`, that anyone can read without an account, linked from the sign-in, invitation and password pages, the profile menu and the invitation email. Without a text nobody sees anything about it. `docs/privacy-notice.md` has an example to fill in, with what the app keeps and for how long (#239)
+
 ## 0.13.0 (2026-12-27)
 
 ### Added

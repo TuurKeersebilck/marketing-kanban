@@ -25,6 +25,7 @@ public interface IAppDbContext
     DbSet<InviteBoard> InviteBoards { get; }
     DbSet<PasswordResetToken> PasswordResetTokens { get; }
     DbSet<Workspace> Workspaces { get; }
+    DbSet<LegalText> LegalTexts { get; }
     DbSet<Column> Columns { get; }
     DbSet<Ticket> Tickets { get; }
     DbSet<TicketActivity> TicketActivity { get; }

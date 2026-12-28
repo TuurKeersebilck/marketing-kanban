@@ -123,7 +123,7 @@ describe("Google next to passwords (#214)", () => {
     vi.mocked(workspaceService.info).mockRejectedValueOnce(new Error("down"));
     await useWorkspaceStore().loadInfo();
     await flushPromises();
-    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, googleSignIn: true });
+    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, googleSignIn: true, hasPrivacyNotice: false, hasTerms: false });
     await wrapper.findAll("button").find((b) => /again|retry/i.test(b.text()))!.trigger("click");
     await flushPromises();
     expect(wrapper.find("[data-testid=google-button]").exists()).toBe(true);
@@ -203,7 +203,7 @@ describe("Google next to passwords (#214)", () => {
   });
 
   it("the profile asks again when it didn't load with the app", async () => {
-    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, googleSignIn: true });
+    vi.mocked(workspaceService.info).mockResolvedValue({ name: "W", logoUrl: null, googleSignIn: true, hasPrivacyNotice: false, hasTerms: false });
     const wrapper = await mountAt(AccountView, "/settings/account", null);
     expect(wrapper.find("[data-testid=account-google]").exists()).toBe(true);
   });

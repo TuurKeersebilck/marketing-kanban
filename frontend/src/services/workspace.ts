@@ -9,6 +9,9 @@ export interface WorkspaceInfo {
 export interface WorkspacePublicInfo extends WorkspaceInfo {
   /** Whether Google is there next to passwords: set on the server (#200, #214). */
   googleSignIn: boolean;
+  /** Whether there is a page at /privacy and /terms (#239). */
+  hasPrivacyNotice: boolean;
+  hasTerms: boolean;
 }
 
 export interface WorkspaceSettings extends WorkspaceInfo {

@@ -7,6 +7,7 @@ import { Placeholder } from "@tiptap/extensions";
 import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
 import type { Editor } from "@tiptap/core";
+import { tablesToLines } from "@/lib/pastedTables";
 import { INLINE_IMAGE_TYPES } from "@/services/attachments";
 import type { DescriptionTemplate } from "@/services/descriptionTemplates";
 import {
@@ -37,6 +38,8 @@ const props = defineProps<{
    * toolbar shown): an empty description must look like a field to click into. Read only, it is plain text.
    */
   framed?: boolean;
+  /** A text that isn't a ticket's (#239): no checklists or images, and a pasted table becomes lines of text. */
+  basic?: boolean;
   placeholder?: string;
   /** What it is, for screen readers. */
   label?: string;
@@ -67,17 +70,21 @@ const editor = useEditor({
         HTMLAttributes: { rel: "noopener noreferrer", target: "_blank", class: null },
       },
     }),
-    TaskList,
-    TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder: props.placeholder ?? "Add a description…" }),
-    // Only our own attachment URLs survive the server's sanitizer; anything else pasted disappears on save.
-    Image.configure({ allowBase64: false }),
-    FileHandler.configure({
-      onPaste: (editor, files) => void insertFiles(editor, files, null),
-      onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
-    }),
+    ...(props.basic
+      ? []
+      : [
+          TaskList,
+          TaskItem.configure({ nested: true }),
+          // Only our own attachment URLs survive the server's sanitizer; anything else pasted disappears on save.
+          Image.configure({ allowBase64: false }),
+          FileHandler.configure({
+            onPaste: (editor, files) => void insertFiles(editor, files, null),
+            onDrop: (editor, files, pos) => void insertFiles(editor, files, pos),
+          }),
+        ]),
   ],
-  editorProps: { attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }) },
+  editorProps: { transformPastedHTML: (html) => (props.basic ? tablesToLines(html) : html), attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }) },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: () => emit("blur"),
 });
@@ -155,7 +162,7 @@ const actions: Action[] = [
   { label: "Code", icon: Code, active: () => !!editor.value?.isActive("code"), run: () => editor.value?.chain().focus().toggleCode().run() },
   { label: "Bulleted list", icon: List, active: () => !!editor.value?.isActive("bulletList"), run: () => editor.value?.chain().focus().toggleBulletList().run() },
   { label: "Numbered list", icon: ListOrdered, active: () => !!editor.value?.isActive("orderedList"), run: () => editor.value?.chain().focus().toggleOrderedList().run() },
-  { label: "Checklist", icon: ListChecks, active: () => !!editor.value?.isActive("taskList"), run: () => editor.value?.chain().focus().toggleTaskList().run() },
+  ...(props.basic ? [] : [{ label: "Checklist", icon: ListChecks, active: () => !!editor.value?.isActive("taskList"), run: () => editor.value?.chain().focus().toggleTaskList().run() }]),
 ];
 </script>
 
