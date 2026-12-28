@@ -129,7 +129,7 @@ public sealed class CommentService(
         var now = time.GetUtcNow();
         await db.Comments.Where(c => c.Id == commentId).MarkDeletedAsync(now, ct);
         await notifier.WithdrawAsync(comment.TicketId, commentId, ct);
-        var line = Log(boardId, comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, now);
+        var line = Log(boardId, comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, now, comment.AuthorId);
         db.Deletions.Record(DeletedKind.Comment, boardId, commentId, TicketNotifier.Excerpt(comment.Body), currentUser.UserId!.Value, now,
             line.Id, comment.TicketId, comment.AuthorId);
         await db.SaveChangesAsync(ct);
@@ -145,7 +145,7 @@ public sealed class CommentService(
         db.TicketActivity.Add(new TicketActivity
         {
             Id = Guid.NewGuid(), TicketId = comment.TicketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = TicketActivityType.CommentRestored,
-            NewValue = comment.Author.DisplayName, CreatedAt = time.GetUtcNow(),
+            NewValue = comment.Author.DisplayName, NewPersonId = comment.AuthorId, CreatedAt = time.GetUtcNow(),
         });
     }
 
@@ -195,7 +195,7 @@ public sealed class CommentService(
 
     private static IQueryable<CommentDto> Project(IQueryable<Comment> comments, Rights rights) =>
         comments.Select(c => new CommentDto(
-            c.Id, c.TicketId, new AssigneeDto(c.AuthorId, c.Author.DisplayName, c.Author.IsDisabled, User.AvatarUrlOf(c.AuthorId, c.Author.HasAvatar, c.Author.AvatarVersion)), c.Body,
+            c.Id, c.TicketId, new AssigneeDto(c.AuthorId, c.Author.DisplayName, c.Author.IsDisabled && c.Author.ErasedAt == null, User.AvatarUrlOf(c.AuthorId, c.Author.HasAvatar, c.Author.AvatarVersion)), c.Body,
             c.CreatedAt, c.EditedAt,
             rights.Comment && !c.Ticket.IsArchived && c.AuthorId == rights.UserId,
             rights.Comment && !c.Ticket.IsArchived && (c.AuthorId == rights.UserId || rights.DeleteAny)));
@@ -208,12 +208,12 @@ public sealed class CommentService(
             .SingleOrDefaultAsync(ct) ?? throw NotFound();
     }
 
-    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now)
+    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now, Guid? oldPersonId = null)
     {
         var row = new TicketActivity
         {
             Id = Guid.NewGuid(), TicketId = ticketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = type,
-            OldValue = oldValue, CreatedAt = now,
+            OldValue = oldValue, OldPersonId = oldPersonId, CreatedAt = now,
         };
         db.TicketActivity.Add(row);
         return row;

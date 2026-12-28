@@ -33,7 +33,7 @@ internal static class BoardLeaver
             db.TicketActivity.Add(new TicketActivity
             {
                 Id = Guid.NewGuid(), TicketId = ticket.TicketId, BoardId = ticket.BoardId, FromBoardChange = logged, ActorId = actorId,
-                Type = TicketActivityType.AssigneeRemoved, OldValue = user.DisplayName, CreatedAt = now,
+                Type = TicketActivityType.AssigneeRemoved, OldValue = user.DisplayName, OldPersonId = user.Id, CreatedAt = now,
             });
     }
 }

@@ -463,13 +463,13 @@ public sealed class TicketService(
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = to, AssignedAt = now });
             await WatchAsync(ticketId, to, now, ct);
-            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now, newPersonId: to);
             await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: to);
         }
         if (current.SingleOrDefault() is { } old)
         {
             await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == old.UserId).ExecuteDeleteAsync(ct);
-            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, old.DisplayName, null, now, oldPersonId: old.UserId);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
     }
@@ -518,14 +518,14 @@ public sealed class TicketService(
                 ?? throw NotAssignable();
             db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
             await WatchAsync(ticketId, userId, now, ct);
-            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now, newPersonId: userId);
             await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: userId);
         }
         else
         {
             var name = await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName).SingleAsync(ct);
             await db.TicketAssignees.Where(a => a.TicketId == ticketId && a.UserId == userId).ExecuteDeleteAsync(ct);
-            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, name, null, now);
+            Log(boardId, ticketId, TicketActivityType.AssigneeRemoved, name, null, now, oldPersonId: userId);
         }
         await db.Tickets.Where(t => t.Id == ticketId).ExecuteUpdateAsync(u => u.SetProperty(t => t.UpdatedAt, now), ct);
         await SaveOrNotFoundAsync(ticketId, ct);
@@ -555,7 +555,7 @@ public sealed class TicketService(
         await db.Tickets.Where(t => t.Id == ticketId)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.ReporterId, userId).SetProperty(t => t.UpdatedAt, now), ct);
         await WatchAsync(ticketId, userId, now, ct);
-        Log(boardId, ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now);
+        Log(boardId, ticketId, TicketActivityType.ReporterChanged, ticket.Reporter, name, now, oldPersonId: ticket.ReporterId, newPersonId: userId);
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticketId, ct);
@@ -810,7 +810,7 @@ public sealed class TicketService(
                     .Select(w => new AssigneeDto(w.UserId, w.User.DisplayName, w.User.IsDisabled, User.AvatarUrlOf(w.UserId, w.User.HasAvatar, w.User.AvatarVersion))).ToList()
                 : null,
             withDescription
-                ? new AssigneeDto(t.ReporterId, t.Reporter.DisplayName, t.Reporter.IsDisabled, User.AvatarUrlOf(t.ReporterId, t.Reporter.HasAvatar, t.Reporter.AvatarVersion))
+                ? new AssigneeDto(t.ReporterId, t.Reporter.DisplayName, t.Reporter.IsDisabled && t.Reporter.ErasedAt == null, User.AvatarUrlOf(t.ReporterId, t.Reporter.HasAvatar, t.Reporter.AvatarVersion))
                 : null,
             withDescription
                 ? t.FieldValues.Select(v => new TicketFieldValueDto(v.FieldId, v.OptionId != null ? v.OptionId.ToString()! : v.Value!)).ToList()
@@ -872,12 +872,13 @@ public sealed class TicketService(
     /// <summary>Numbers the rows of one change: EF doesn't insert them in the order they were added.</summary>
     private int _step;
 
-    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, string? fieldName = null)
+    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, string? newValue, DateTimeOffset now, string? fieldName = null,
+        Guid? oldPersonId = null, Guid? newPersonId = null)
     {
         var row = new TicketActivity
         {
             Id = Guid.NewGuid(), Step = _step++, TicketId = ticketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = type,
-            OldValue = oldValue, NewValue = newValue, FieldName = fieldName, CreatedAt = now,
+            OldValue = oldValue, NewValue = newValue, OldPersonId = oldPersonId, NewPersonId = newPersonId, FieldName = fieldName, CreatedAt = now,
         };
         db.TicketActivity.Add(row);
         return row;

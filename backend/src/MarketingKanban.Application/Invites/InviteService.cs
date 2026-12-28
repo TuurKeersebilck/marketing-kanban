@@ -192,6 +192,19 @@ public sealed class InviteService(
         await sent.Where(i => addresses.Contains(i.NormalizedEmail)).ExecuteDeleteAsync(ct);
     }
 
+    /// <summary>How long an invite nobody accepted is kept after it expired, to send it again (#240).</summary>
+    public static readonly TimeSpan KeepExpiredFor = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Removes what nobody accepted, <see cref="KeepExpiredFor"/> after it expired: the address of someone who may never
+    /// have used the app (#240). Returns how many.
+    /// </summary>
+    public Task<int> CleanupAsync(CancellationToken ct)
+    {
+        var cutoff = time.GetUtcNow() - KeepExpiredFor;
+        return db.Invites.Where(i => i.AcceptedAt == null && i.ExpiresAt < cutoff).ExecuteDeleteAsync(ct);
+    }
+
     /// <summary>Board settings → Members: who was invited to this board and hasn't accepted.</summary>
     public async Task<IReadOnlyList<BoardInviteDto>> ListForBoardAsync(Guid boardId, CancellationToken ct)
     {
@@ -259,7 +272,7 @@ public sealed class InviteService(
         return tx;
     }
 
-    private Task LockAddressAsync(string normalizedEmail, CancellationToken ct)
+    internal Task LockAddressAsync(string normalizedEmail, CancellationToken ct)
     {
         var key = "invite:" + normalizedEmail;
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
@@ -357,7 +370,7 @@ public sealed class InviteService(
             throw new ConflictException("ALREADY_MEMBER", "This person is already on this board.");
 
         db.BoardMembers.Add(new BoardMember { BoardId = boardId, UserId = user.Id, Role = role, AddedAt = time.GetUtcNow() });
-        log.Add(boardId, BoardSubject.Member, BoardAction.Added, user.DisplayName, newValue: role.ToString());
+        log.Add(boardId, BoardSubject.Member, BoardAction.Added, user.DisplayName, newValue: role.ToString(), personId: user.Id);
 
         if (!user.IsDisabled)
         {
@@ -434,8 +447,9 @@ public sealed class InviteService(
         if (claimed != 1)
             throw InviteInvalid();
         // Read again under the lock: it may have changed since the page asked for it.
-        var (workspaceRole, inviter) = await db.Invites.Where(i => i.Id == invite.Id)
-            .Select(i => new ValueTuple<WorkspaceRole, string?>(i.WorkspaceRole, db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
+        var (workspaceRole, inviterId, inviter) = await db.Invites.Where(i => i.Id == invite.Id)
+            .Select(i => new ValueTuple<WorkspaceRole, Guid, string?>(i.WorkspaceRole, i.InvitedByUserId,
+                db.Users.Where(u => u.Id == i.InvitedByUserId).Select(u => u.DisplayName).FirstOrDefault()))
             .SingleAsync(ct);
 
         var user = new User
@@ -467,7 +481,8 @@ public sealed class InviteService(
         foreach (var b in boards)
         {
             db.BoardMembers.Add(new BoardMember { BoardId = b.BoardId, UserId = user.Id, Role = b.Role, AddedAt = now });
-            log.Add(b.BoardId, BoardSubject.Member, BoardAction.Joined, displayName, inviter, b.Role.ToString(), actorId: user.Id);
+            log.Add(b.BoardId, BoardSubject.Member, BoardAction.Joined, displayName, inviter, b.Role.ToString(), actorId: user.Id,
+                personId: user.Id, oldPeople: [inviterId]);
         }
 
         try

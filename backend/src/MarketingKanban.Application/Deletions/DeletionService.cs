@@ -195,7 +195,8 @@ public sealed class DeletionService(
                 return null;
             // Not what a ticket, comment or file was called: deleting for good is also for what nobody may see anymore.
             log.Add(boardId, BoardLog.SubjectOf(deletion.Kind), BoardAction.DeletedForGood, deletion.Ticket is null ? deletion.Name : "",
-                deletion.DeletedById == currentUser.UserId ? null : deletion.By, ticketNumber: deletion.Ticket);
+                deletion.DeletedById == currentUser.UserId ? null : deletion.By, ticketNumber: deletion.Ticket,
+                oldPeople: deletion.DeletedById == currentUser.UserId ? null : [deletion.DeletedById]);
             var itemId = deletion.ItemId;
             switch (kind = deletion.Kind)
             {

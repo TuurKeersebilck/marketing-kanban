@@ -19,7 +19,7 @@ import { Select } from "@/components/ui/select";
 vi.mock("@/services/auth", () => ({ authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() } }));
 vi.mock("@/services/feedback", () => ({ feedbackCountQuery: { queryKey: ["feedback", "count"], queryFn: () => 0 } }));
 vi.mock("@/services/users", () => ({
-  userService: { list: vi.fn(), changeRole: vi.fn(), disable: vi.fn(), enable: vi.fn() },
+  userService: { list: vi.fn(), changeRole: vi.fn(), disable: vi.fn(), enable: vi.fn(), erase: vi.fn() },
 }));
 vi.mock("@/services/invites", () => ({ inviteService: { inviteToWorkspace: vi.fn(), list: vi.fn(), change: vi.fn(), resend: vi.fn(), withdraw: vi.fn() } }));
 const success = vi.fn();
@@ -117,6 +117,70 @@ describe("UsersView", () => {
     expect(error).toHaveBeenCalled();
     expect(wrapper.find("[data-testid='user-row-bob@example.test'] [data-testid=disabled-badge]").exists()).toBe(true);
     wrapper.unmount();
+  });
+
+  describe("erasing personal data (#240)", () => {
+    const refused = (status: number, code: string, message: string) =>
+      new AxiosError("refused", undefined, undefined, undefined, { status, statusText: "", headers: {}, config: { headers: new AxiosHeaders() }, data: { code, message } });
+    const openMenu = async (wrapper: Awaited<ReturnType<typeof mountAs>>) => {
+      await wrapper.get("[data-testid='user-row-bob@example.test'] [data-testid=user-actions]").trigger("keydown", { key: "Enter" });
+      await flushPromises();
+    };
+    const type = async (name: string) => {
+      const input = inBody("[data-testid=erase-user-name]") as HTMLInputElement;
+      input.value = name;
+      input.dispatchEvent(new Event("input"));
+      await flushPromises();
+    };
+    const button = () => inBody("[data-testid=confirm-erase]") as HTMLButtonElement;
+
+    it("is only offered for someone who is disabled", async () => {
+      const wrapper = await mountAs(["WorkspaceManageUsers"]);
+      await openMenu(wrapper);
+      expect(inBody("[data-testid=disable-user]")).not.toBeNull();
+      expect(inBody("[data-testid=erase-user]")).toBeNull();
+      wrapper.unmount();
+    });
+
+    it("needs their name typed, and then they are gone from the list", async () => {
+      vi.mocked(userService.list).mockResolvedValue([admin, { ...member, displayName: "Bob  de Boer", isDisabled: true }]);
+      vi.mocked(userService.erase).mockResolvedValue();
+      const wrapper = await mountAs(["WorkspaceManageUsers"]);
+      await openMenu(wrapper);
+      inBody("[data-testid=erase-user]")!.click();
+      await flushPromises();
+
+      expect(button().disabled).toBe(true);
+      await type("Bob");
+      expect(button().disabled).toBe(true);
+      await type(" Bob de Boer "); // the page shows the two spaces as one
+      expect(button().disabled).toBe(false);
+      button().click();
+      await flushPromises();
+
+      expect(userService.erase).toHaveBeenCalledExactlyOnceWith("2");
+      expect(inBody("[data-testid=erase-dialog]")).toBeNull();
+      expect(wrapper.find("[data-testid='user-row-bob@example.test']").exists()).toBe(false);
+      expect(success).toHaveBeenCalledWith("Personal data erased");
+      wrapper.unmount();
+    });
+
+    it("stays open with the reason when it is refused, and reads the list again when that is out of date", async () => {
+      vi.mocked(userService.list).mockResolvedValue([admin, { ...member, isDisabled: true }]);
+      vi.mocked(userService.erase).mockRejectedValue(refused(409, "USER_NOT_DISABLED", "Disable them first."));
+      const wrapper = await mountAs(["WorkspaceManageUsers"]);
+      await openMenu(wrapper);
+      inBody("[data-testid=erase-user]")!.click();
+      await flushPromises();
+      await type("Bob");
+      button().click();
+      await flushPromises();
+
+      expect(inBody("[data-testid=erase-dialog] [role=alert]")!.textContent).toBe("Disable them first.");
+      expect(userService.list).toHaveBeenCalledTimes(2);
+      expect(success).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
   });
 
   it("invites by email from the dialog", async () => {

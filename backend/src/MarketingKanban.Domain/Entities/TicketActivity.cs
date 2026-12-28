@@ -72,6 +72,14 @@ public class TicketActivity
     public TicketActivityType Type { get; set; }
     public string? OldValue { get; set; }
     public string? NewValue { get; set; }
+
+    /// <summary>
+    /// Whose name the old and the new value are, for the types where they are one: to find it again when that person is
+    /// erased (#240), also after they changed their name. Null on lines from before #240 whose person wasn't clear. No foreign
+    /// key: nothing is read through it.
+    /// </summary>
+    public Guid? OldPersonId { get; set; }
+    public Guid? NewPersonId { get; set; }
     /// <summary>For <see cref="TicketActivityType.FieldChanged"/>: the custom field's name at the time.</summary>
     public string? FieldName { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

@@ -83,7 +83,7 @@ const prefixOf = (boardId: string) => workspace.allBoards.find((b) => b.id === b
         Invitations
         <span class="count-pill ml-1.5 align-[0.15em] font-sans">{{ invites.length }}</span>
       </h3>
-      <p class="max-w-2xl text-sm text-muted-foreground">People who still have to accept. An invitation works for 7 days.</p>
+      <p class="max-w-2xl text-sm text-muted-foreground">People who still have to accept. An invitation works for 7 days. One nobody accepted is removed 30 days after that.</p>
     </div>
 
     <div class="list-card">
