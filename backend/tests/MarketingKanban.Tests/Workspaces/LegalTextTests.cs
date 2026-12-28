@@ -15,8 +15,16 @@ public class LegalTextTests(PostgresFixture fixture) : EmailLinkTestBase(fixture
 {
     private Task<User> AdminAsync() => TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
 
-    private Task<HttpResponseMessage> SaveAsync(User user, string kind, string? body) =>
-        As(user).PutAsJsonAsync($"/api/settings/legal/{kind}", new { body });
+    /// <summary>As the dialog does: with the date of the text it started from, here the one there is now.</summary>
+    private async Task<HttpResponseMessage> SaveAsync(User user, string kind, string? body)
+    {
+        var current = await NewContext().LegalTexts.ToListAsync();
+        var changedAt = current.SingleOrDefault(t => t.Kind.ToString().Equals(kind, StringComparison.OrdinalIgnoreCase))?.ChangedAt;
+        return await SaveFromAsync(user, kind, body, changedAt);
+    }
+
+    private Task<HttpResponseMessage> SaveFromAsync(User user, string kind, string? body, DateTimeOffset? changedAt) =>
+        As(user).PutAsJsonAsync($"/api/settings/legal/{kind}", new { body, changedAt });
 
     [Fact]
     public async Task A_new_instance_has_neither_and_says_so()
@@ -88,6 +96,38 @@ public class LegalTextTests(PostgresFixture fixture) : EmailLinkTestBase(fixture
         var text = await NewContext().LegalTexts.SingleAsync();
         Assert.Equal("<p>Two</p>", text.Body);
         Assert.True(text.ChangedAt > old);
+    }
+
+    [Theory]
+    [InlineData("<p>A's typo fixed</p>")]
+    [InlineData(null)]
+    public async Task A_text_someone_else_changed_meanwhile_is_not_overwritten(string? late)
+    {
+        var admin = await AdminAsync();
+        await SaveAsync(admin, "privacy", "<p>Old</p>");
+        var started = (await NewContext().LegalTexts.SingleAsync()).ChangedAt;
+        await SaveAsync(admin, "privacy", "<p>Corrected by B</p>");
+
+        var response = await SaveFromAsync(admin, "privacy", late, started);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("LEGAL_TEXT_CHANGED", await Code(response));
+        Assert.Equal("<p>Corrected by B</p>", (await NewContext().LegalTexts.SingleAsync()).Body);
+    }
+
+    [Fact]
+    public async Task A_text_someone_else_added_or_removed_meanwhile_is_a_conflict_too()
+    {
+        var admin = await AdminAsync();
+        await SaveAsync(admin, "terms", "<p>By B</p>");
+        var added = await SaveFromAsync(admin, "terms", "<p>By A</p>", null);
+        Assert.Equal(HttpStatusCode.Conflict, added.StatusCode);
+
+        var started = (await NewContext().LegalTexts.SingleAsync()).ChangedAt;
+        await SaveAsync(admin, "terms", null);
+        var removed = await SaveFromAsync(admin, "terms", "<p>By A</p>", started);
+        Assert.Equal(HttpStatusCode.Conflict, removed.StatusCode);
+        Assert.Empty(await NewContext().LegalTexts.ToListAsync());
     }
 
     [Fact]

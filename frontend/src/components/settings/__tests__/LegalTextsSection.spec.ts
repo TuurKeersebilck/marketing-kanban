@@ -69,7 +69,7 @@ describe("LegalTextsSection (#239)", () => {
 
     await submit();
 
-    expect(legalService.save).toHaveBeenCalledWith("privacy", "<p>We keep your name.</p>");
+    expect(legalService.save).toHaveBeenCalledWith("privacy", "<p>We keep your name.</p>", null);
     expect(useWorkspaceStore().hasPrivacyNotice).toBe(true);
     expect(useWorkspaceStore().hasTerms).toBe(false);
     expect(success).toHaveBeenCalledWith("Privacy notice published");
@@ -96,8 +96,20 @@ describe("LegalTextsSection (#239)", () => {
 
     await submit();
 
-    expect(legalService.save).toHaveBeenCalledWith("privacy", null);
+    expect(legalService.save).toHaveBeenCalledWith("privacy", null, privacy.changedAt); // which text it started from
     expect(useWorkspaceStore().hasPrivacyNotice).toBe(false);
+    expect(success).toHaveBeenCalledWith("Privacy notice removed");
+  });
+
+  it("treats a text of only spaces as none, so it never says published when the page goes away", async () => {
+    await mountSection([privacy]);
+    vi.mocked(legalService.save).mockResolvedValue([]);
+    await openDialog("privacy");
+    editor().commands.setContent("<h2> </h2><p>&nbsp; </p><ul><li><p></p></li></ul>", { emitUpdate: true });
+    await flushPromises();
+    expect(inDialog("legal-submit")!.textContent).toContain("Remove");
+    await submit();
+    expect(legalService.save).toHaveBeenCalledWith("privacy", null, privacy.changedAt);
     expect(success).toHaveBeenCalledWith("Privacy notice removed");
   });
 

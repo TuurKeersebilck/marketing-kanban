@@ -18,8 +18,9 @@ Look at it again when you update the app or change something on your server.
 | Account: name, email address, role, boards, profile picture | Until you remove it from the database. An account can be disabled in the app, not erased yet ([#240](../../../issues/240)) |
 | Password, only as a hash, or the id of the connected Google account | As long as the account signs in that way |
 | Sign-ins: when each one started and was last used | 14 days after the last use, removed at that person's next sign-in |
-| Tickets, comments, files, and the history of who changed what | Until someone deletes them |
-| What was deleted on a board | 30 days, then it is gone for good. A Board Admin can do that earlier |
+| Tickets, comments and files | Until someone deletes them |
+| The history of a ticket or board: who changed what and when, with the old and new values, such as the names of people, labels and files | Until the ticket or the whole board is deleted. It can't be deleted on its own |
+| What was deleted on a board | 30 days, then it is gone for good. A Board Admin can do that earlier. The history can still name it |
 | Notifications in the app | 30 days |
 | Emails: the text until it is sent; address, subject and time after that | 30 days |
 | Invitations: the email address, who invited them and for which boards | Until they are withdrawn. Accepted and expired ones stay ([#240](../../../issues/240)) |
@@ -73,7 +74,8 @@ Our legal basis is [for example: our legitimate interest in organizing our work 
 ## How long we keep it
 
 - Your account: as long as you work with us, and [period] after that.
-- Tickets, comments and files: [period, or how you decide]. What is deleted in the app is gone after 30 days.
+- Tickets, comments and files: [period, or how you decide]. After someone deletes one, it can be put back for 30 days, and then it is gone.
+- The history of who changed what: as long as the ticket or board it belongs to. It can still show the name of something that was deleted.
 - Notifications and the list of sent emails: 30 days.
 - Server logs: [period].
 - Backups: [period].

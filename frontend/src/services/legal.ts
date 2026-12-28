@@ -24,8 +24,11 @@ export const legalService = {
   async all(): Promise<LegalText[]> {
     return (await api.get<LegalText[]>("/settings/legal")).data;
   },
-  /** Public at once; null takes the page away. Returns the ones that exist now. */
-  async save(kind: LegalKind, body: string | null): Promise<LegalText[]> {
-    return (await api.put<LegalText[]>(`/settings/legal/${kind}`, { body })).data;
+  /**
+   * Public at once; null takes the page away. Returns the ones that exist now. `changedAt` is that of the text this one
+   * started from (null: there was none): 409 LEGAL_TEXT_CHANGED when someone else saved another one meanwhile.
+   */
+  async save(kind: LegalKind, body: string | null, changedAt: string | null): Promise<LegalText[]> {
+    return (await api.put<LegalText[]>(`/settings/legal/${kind}`, { body, changedAt })).data;
   },
 };

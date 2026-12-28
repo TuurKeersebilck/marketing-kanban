@@ -8,8 +8,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MarketingKanban.Api.Controllers;
 
-/// <summary>Twice the limit, as for descriptions: the pasted text is measured after cleaning.</summary>
-public sealed record LegalTextRequest([MaxLength(LegalText.MaxLength * 2)] string? Body);
+/// <summary>
+/// Twice the limit, as for descriptions: the pasted text is measured after cleaning. ChangedAt is that of the text it
+/// started from, null when there was none.
+/// </summary>
+public sealed record LegalTextRequest([MaxLength(LegalText.MaxLength * 2)] string? Body, DateTimeOffset? ChangedAt);
 
 /// <summary>The privacy notice and the terms of use (#239). {kind} is "privacy" or "terms".</summary>
 public sealed class LegalTextsController(LegalTextService texts) : ApiControllerBase
@@ -26,5 +29,5 @@ public sealed class LegalTextsController(LegalTextService texts) : ApiController
     [HttpPut("api/settings/legal/{kind}")]
     [RequiresPermission(Permission.WorkspaceManageSettings)]
     public Task<IReadOnlyList<LegalTextDto>> Save(string kind, LegalTextRequest request, CancellationToken ct) =>
-        texts.SaveAsync(kind, request.Body, ct);
+        texts.SaveAsync(kind, request.Body, request.ChangedAt, ct);
 }

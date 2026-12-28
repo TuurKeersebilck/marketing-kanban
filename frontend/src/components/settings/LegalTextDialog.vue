@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollContent, DialogTitle } from "@/components/ui/dialog";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
+import { htmlText } from "@/lib/htmlText";
 import { lazyComponent } from "@/lib/lazyComponent";
 import { LEGAL_MAX_LENGTH, LEGAL_TITLES, legalService, type LegalKind, type LegalText } from "@/services/legal";
 
@@ -23,18 +24,28 @@ const toast = useAppToast();
 const body = ref<string | null>(null);
 const revision = ref(0);
 const touched = ref(false);
+/** When the text in the editor was last changed: the server refuses to overwrite a newer one. */
+let startedFrom: string | null = null;
 /** Something was typed or pasted: a click beside the dialog or Escape doesn't throw it away. */
 const changed = ref(false);
 
-const { execute: save, loading, error } = useApiCall((kind: LegalKind, html: string | null) => legalService.save(kind, html));
+const { execute: save, loading, error } = useApiCall((kind: LegalKind, html: string | null, changedAt: string | null) =>
+  legalService.save(kind, html, changedAt));
 
 watch(open, (isOpen) => {
   if (!isOpen) return;
   body.value = props.text?.body ?? null;
+  startedFrom = props.text?.changedAt ?? null;
   revision.value++;
   touched.value = changed.value = false;
   error.value = null;
 }, { immediate: true });
+
+/** Only spaces and empty lines is no text: the server sees it that way too, and would take the page away. */
+function onContent(html: string | null) {
+  body.value = html && (htmlText(html) || html.includes("<hr")) ? html : null;
+  changed.value = true;
+}
 
 function keepOpen(event: Event) {
   if (changed.value) event.preventDefault();
@@ -56,7 +67,7 @@ async function submit() {
   error.value = null;
   if (bodyError.value) return;
   const removed = removes.value;
-  const saved = await save(props.kind, body.value);
+  const saved = await save(props.kind, body.value, startedFrom);
   if (!saved) return;
   emit("saved", saved);
   open.value = false;
@@ -86,7 +97,7 @@ async function submit() {
             :content="body"
             :revision="revision"
             :editable="true"
-            @update:content="(html) => { body = html; changed = true; }"
+            @update:content="onContent"
           />
           <p v-if="bodyError" role="alert" class="text-xs text-destructive" data-testid="legal-error">{{ bodyError }}</p>
           <p v-else-if="removes" class="text-xs text-muted-foreground" data-testid="legal-removes">Without a text, the page and the links to it go away.</p>
