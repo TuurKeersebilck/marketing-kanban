@@ -23,6 +23,8 @@ public sealed class AppLinks(string? appUrl)
     public string ResetPassword(string token) => $"{Base()}/reset-password#{token}";
     public string ConnectAccount(string token) => $"{Base()}/connect-account#{token}";
     public string Home() => $"{Base()}/";
+    public string PrivacyNotice() => $"{Base()}/privacy";
+    public string Terms() => $"{Base()}/terms";
 
     /// <summary>An app path such as "/api/workspace/logo?v=2" as an absolute URL.</summary>
     public string Absolute(string path) => $"{Base()}/{path.TrimStart('/')}";

@@ -114,6 +114,12 @@ You can add or remove Google later. **[Set up Google sign-in, step by step](docs
 
 The first Workspace Admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the database has no users. With Google set up you can leave the password out: that address then gets a link to connect its Google account (so email has to work).
 
+## Privacy notice and terms
+
+Whoever runs an installation is responsible for the data in it, and for telling people how it is handled. The people who make this project have no access to your installation and get no data from it.
+
+A Workspace Admin can write or paste a privacy notice and terms of use in **Settings → Workspace → General**. Each gets a page that anyone can read (`/privacy` and `/terms`), linked where people sign in or accept an invitation. **[An example privacy notice to fill in](docs/privacy-notice.md)** lists what the app keeps, for how long, and who else can receive it. It is a starting point, not legal advice.
+
 ## AI assistants (MCP)
 
 People can connect Claude, or another assistant that supports the Model Context Protocol, to their own account. There is nothing to configure on the server:

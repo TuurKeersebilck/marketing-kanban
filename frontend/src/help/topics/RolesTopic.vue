@@ -26,6 +26,10 @@ import RolesTable from "../RolesTable.vue";
     <li>A disabled user can't sign in and gets no email, but stays visible on their old tickets. Enabling them restores everything. Invitations they sent keep working, unless you choose to withdraw them too: you are asked when you disable them.</li>
   </ul>
 
+  <h3>Privacy notice and terms</h3>
+  <p>Your workspace can have a privacy notice (how it handles your data) and terms of use. When they are there, you find them in your profile menu at the bottom of the sidebar, under the sign-in and invitation forms, and in the invitation email. Anyone can read them, also without an account.</p>
+  <p>Workspace Admins write or paste them in <strong>Settings → Workspace → General</strong>, under Privacy and terms. A text is public as soon as it is saved. Tables become a few lines per row when you paste them, and images are left out. Saving an empty text takes the page and the links to it away.</p>
+
   <h3>Your account</h3>
   <p>In <RouterLink to="/settings/account">Settings → Profile</RouterLink> you change your name and your profile picture. Your picture is shown instead of your initials on cards, tickets and comments; the middle square of the image is used, and removing it brings the initials back. Your email address can't be changed in the app.</p>
 

@@ -12,6 +12,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   /** Whether people can sign in with Google too (#214). Null until the server has answered: the sign-in pages wait for it. */
   const googleSignIn = ref<boolean | null>(null);
   const infoFailed = ref(false);
+  /** Whether there is a privacy notice, and terms (#239): their links only show then. */
+  const hasPrivacyNotice = ref(false);
+  const hasTerms = ref(false);
   /** Every board the user can see, archived ones included. */
   const allBoards = ref<BoardSummary[]>([]);
   const boardsLoading = ref(false);
@@ -27,6 +30,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       const info = await workspaceService.info();
       setInfo(info);
       googleSignIn.value = info.googleSignIn;
+      setLegal(info.hasPrivacyNotice, info.hasTerms);
     } catch {
       infoFailed.value = true;
     }
@@ -35,6 +39,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   function setInfo(info: WorkspaceInfo) {
     name.value = info.name;
     logoUrl.value = info.logoUrl;
+  }
+
+  function setLegal(privacyNotice: boolean, terms: boolean) {
+    hasPrivacyNotice.value = privacyNotice;
+    hasTerms.value = terms;
   }
 
   /** Counts changes made here (a new board, a rename), so an answer from before one never undoes it. */
@@ -84,7 +93,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const boardByPrefix = (prefix: string) => allBoards.value.find((b) => b.prefix === prefix.toUpperCase());
 
   return {
-    name, logoUrl, googleSignIn, infoFailed, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
+    name, logoUrl, googleSignIn, infoFailed, hasPrivacyNotice, hasTerms, setLegal, allBoards, boards, archivedBoards, boardsLoading, boardsLoaded, removeBoard,
     loadInfo, setInfo, loadBoards, resetBoards, upsertBoard, boardByPrefix,
   };
 });

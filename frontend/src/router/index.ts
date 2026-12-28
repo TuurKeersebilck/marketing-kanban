@@ -55,6 +55,9 @@ export const routes: RouteRecordRaw[] = [
     component: () => import("@/views/ConnectAccountView.vue"),
     meta: { title: "Connect Google", public: true },
   },
+  // The workspace's own texts (#239), for anyone. Without one the page says so.
+  { path: "/privacy", name: "privacy", component: () => import("@/views/LegalView.vue"), props: { kind: "privacy" }, meta: { title: "Privacy notice", public: true } },
+  { path: "/terms", name: "terms", component: () => import("@/views/LegalView.vue"), props: { kind: "terms" }, meta: { title: "Terms of use", public: true } },
   // Where an AI assistant sends the browser to ask for access (#156). Needs a session: signing in comes back here.
   { path: "/connect", name: "connect", component: () => import("@/views/ConnectView.vue"), meta: { title: "Connect an AI assistant" } },
   {

@@ -21,8 +21,10 @@ public static class EmailTemplate
         EmailAction? action = null, string? footer = null) =>
         Render(new EmailBranding(workspaceName, null), subject, paragraphs, action, footer);
 
+    /// <param name="footerLinks">Small links under the footer, such as the privacy notice (#239).</param>
+
     public static EmailContent Render(EmailBranding brand, string subject, IReadOnlyList<string> paragraphs,
-        EmailAction? action = null, string? footer = null)
+        EmailAction? action = null, string? footer = null, IReadOnlyList<EmailAction>? footerLinks = null)
     {
         static string E(string s) => WebUtility.HtmlEncode(s);
         static bool IsHttpUrl(string url) =>
@@ -31,8 +33,10 @@ public static class EmailTemplate
         if (brand.LogoUrl is not null && !IsHttpUrl(brand.LogoUrl))
             throw new ArgumentException($"The logo URL must be an absolute http(s) URL, got '{brand.LogoUrl}'.", nameof(brand));
 
-        if (action is not null && !IsHttpUrl(action.Url))
-            throw new ArgumentException($"Email links must be absolute http(s) URLs, got '{action.Url}'.", nameof(action));
+        footerLinks ??= [];
+        foreach (var link in action is null ? footerLinks : [action, .. footerLinks])
+            if (!IsHttpUrl(link.Url))
+                throw new ArgumentException($"Email links must be absolute http(s) URLs, got '{link.Url}'.", nameof(action));
 
         var html = new StringBuilder();
         html.Append("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">")
@@ -58,13 +62,18 @@ public static class EmailTemplate
 
         html.Append("</td></tr>")
             .Append("<tr><td style=\"padding:16px 28px;border-top:1px solid #e4e4e7;font-size:12px;color:#71717a;\">")
-            .Append(E(footer ?? $"Sent by {workspaceName}.")).Append("</td></tr></table></body></html>");
+            .Append(E(footer ?? $"Sent by {workspaceName}."));
+        for (var i = 0; i < footerLinks.Count; i++)
+            html.Append(i == 0 ? "<br>" : " &middot; ").Append("<a href=\"").Append(E(footerLinks[i].Url))
+                .Append("\" style=\"color:#71717a;\">").Append(E(footerLinks[i].Label)).Append("</a>");
+        html.Append("</td></tr></table></body></html>");
 
         var text = new StringBuilder();
         text.Append(workspaceName).Append("\n\n");
         foreach (var p in paragraphs) text.Append(p).Append("\n\n");
         if (action is not null) text.Append(action.Label).Append(": ").Append(action.Url).Append("\n\n");
         text.Append("--\n").Append(footer ?? $"Sent by {workspaceName}.").Append('\n');
+        foreach (var link in footerLinks) text.Append(link.Label).Append(": ").Append(link.Url).Append('\n');
 
         return new EmailContent(subject, html.ToString(), text.ToString());
     }

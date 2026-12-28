@@ -330,8 +330,18 @@ public sealed class InviteService(
                 : "Choose your name and a password to get started. This invitation is valid for 7 days.",
         ],
         new EmailAction("Accept invitation", links.Invite(token)),
-        "If you weren't expecting this, you can ignore this email.");
+        "If you weren't expecting this, you can ignore this email.",
+        await LegalLinksAsync(ct));
         await outbox.EnqueueAsync($"invite:{invite.Id}:{invite.TokenHash[..16]}", email, content, ct);
+    }
+
+    /// <summary>The privacy notice and terms, when there are any (#239): the first this person hears from us.</summary>
+    private async Task<List<EmailAction>> LegalLinksAsync(CancellationToken ct)
+    {
+        var kinds = await db.LegalTexts.OrderBy(t => t.Kind).Select(t => t.Kind).ToListAsync(ct);
+        return kinds.ConvertAll(k => k == LegalTextKind.Privacy
+            ? new EmailAction("Privacy notice", links.PrivacyNotice())
+            : new EmailAction("Terms of use", links.Terms()));
     }
 
     private static string AndList(List<string> names) =>
