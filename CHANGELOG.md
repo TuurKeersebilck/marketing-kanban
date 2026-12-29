@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## Unreleased
+
+### Changed
+- **One email for changes to several tickets**: what happens within five minutes now comes in one email per person, with each ticket and its changes under each other. Moving three tickets to Done sent every watcher three emails. A ticket you are mentioned on keeps an email of its own, so a question to you doesn't get lost in a list. The bell and the due-date reminders stay as they were (#262)
+
 ## 0.14.0 (2026-12-29)
 
 ### Added

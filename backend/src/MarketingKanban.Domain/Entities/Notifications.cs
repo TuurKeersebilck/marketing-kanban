@@ -66,8 +66,8 @@ public class UserNotificationPreference
 
 /// <summary>
 /// One change waiting to be emailed to one watcher (business-rules#Notifications), written in the same
-/// transaction as the change. The digest sends a recipient's rows for a ticket together, five minutes after
-/// the first of them, and deletes them. Removed with the ticket.
+/// transaction as the change. The digest sends a recipient's rows together, five minutes after the first of them
+/// (a ticket with a mention apart, #262), and deletes them. Removed with the ticket.
 /// </summary>
 public class PendingNotification
 {
@@ -87,7 +87,7 @@ public class PendingNotification
 
     public DateTimeOffset CreatedAt { get; set; }
 
-    /// <summary>Digest passes that failed on this row's group; the group is dropped at NotificationDigestProcessor.MaxAttempts.</summary>
+    /// <summary>Digest passes that failed on the email this row was in; dropped at NotificationDigestProcessor.MaxAttempts.</summary>
     public int Attempts { get; set; }
 
     public Ticket Ticket { get; set; } = null!;

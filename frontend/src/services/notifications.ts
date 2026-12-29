@@ -34,7 +34,7 @@ const REMINDERS: NotificationEvent[] = ["DueTomorrow", "DueToday", "Overdue", "R
 export const NOTIFICATION_GROUPS = [
   {
     title: "Ticket updates",
-    hint: "About tickets you watch: ones you created or are assigned to, and any you choose to watch. Changes you make yourself never email you.",
+    hint: "About tickets you watch: ones you created or are assigned to, and any you choose to watch. Changes within five minutes come in one email. Your own changes never email you.",
     events: NOTIFICATION_EVENTS.filter((e) => !REMINDERS.includes(e.event)),
   },
   {

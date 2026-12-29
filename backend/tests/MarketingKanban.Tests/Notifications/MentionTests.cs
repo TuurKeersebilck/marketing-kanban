@@ -118,6 +118,39 @@ public class MentionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_ticket_with_a_mention_keeps_an_email_and_five_minutes_of_its_own()
+    {
+        await SetUpAsync();
+        var (todo, done) = (_board.Columns.Single(c => c.Name == "To Do").Id, _board.Columns.Single(c => c.Name == "Done").Id);
+        var others = new List<Guid>();
+        foreach (var title in new[] { "Newsletter", "Poster" })
+        {
+            others.Add((await Json(await As(_author).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets", new { columnId = todo, title }))).GetProperty("id").GetGuid());
+            await As(_watcher).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{others[^1]}/watchers", new { userId = _watcher.Id });
+        }
+        foreach (var ticket in others)
+            await As(_author).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{ticket}/move", new { columnId = done });
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await As(_author).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/move", new { columnId = done });
+        await Comment($"<p>{Mention(_watcher)} can you check?</p>");
+
+        _time.Advance(TimeSpan.FromMinutes(-1) + NotificationDigestProcessor.Window);
+        using (var scope = Api.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<NotificationDigestProcessor>().ProcessDueAsync(CancellationToken.None);
+        var list = Assert.Single(MailsTo(_watcher));
+        Assert.Equal("2 tickets updated", list.Subject);
+        Assert.DoesNotContain("Launch campaign", list.TextBody); // still collecting
+
+        await Digest();
+        var own = Assert.Single(MailsTo(_watcher), m => m.Id != list.Id);
+        Assert.Equal("SOC-001 Launch campaign", own.Subject);
+        Assert.Contains("2 updates to SOC-001", own.TextBody); // with its other change, as before
+        Assert.Contains("author moved it from To Do to Done", own.TextBody);
+        Assert.Contains("author mentioned you", own.TextBody);
+        Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Fact]
     public async Task Someone_mentioned_gets_mentioned_you_watching_or_not_and_a_watcher_not_also_commented()
     {
         await SetUpAsync();
