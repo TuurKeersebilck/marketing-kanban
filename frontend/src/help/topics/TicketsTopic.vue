@@ -20,6 +20,14 @@ import HelpLink from "../HelpLink.vue";
   </ul>
   <p>The <strong>Activity</strong> section lists comments and every change to the ticket, newest first.</p>
 
+  <h3>Duplicating a ticket</h3>
+  <p>Is a new ticket almost the same as an earlier one? Choose <strong>Duplicate</strong> in the <strong>⋯</strong> menu of its card or backlog row, or at the bottom of the side panel. The copy comes right below the original with "(copy)" behind its title, and <strong>Open</strong> in the message opens it. A copy of a done or archived ticket goes to the bottom of the first To do column.</p>
+  <ul>
+    <li><strong>Copied</strong>: the title, description, priority, labels, the board's own fields and the assignees who are still on the board. They are told that you assigned them. Checklists start again with nothing ticked.</li>
+    <li><strong>Not copied</strong>: the due date, comments, attached files, watchers and activity. You are the reporter of the copy.</li>
+  </ul>
+  <p>For a ticket that comes back on a schedule, use <HelpLink to="recurring">Recurring tickets</HelpLink>.</p>
+
   <h3>What a card shows</h3>
   <p>A card's date turns <strong>red</strong> when it is overdue (before today) and <strong>amber</strong> when it is due today or tomorrow. "Today" is the workspace's timezone, set in Settings. Tickets in a Done column never show as overdue.</p>
   <p>Small icons next to the date show what is inside without opening the ticket: a description, checklist progress such as <strong>2/5</strong> (green once everything is ticked), the number of comments and the number of attached files.</p>

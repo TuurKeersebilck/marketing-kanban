@@ -39,7 +39,7 @@ vi.mock("@/services/boards", async (orig) => ({
 }));
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
-  ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn() },
+  ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn(), duplicate: vi.fn() },
 }));
 vi.mock("@/services/activity", async (orig) => {
   const real = await orig<typeof import("@/services/activity")>();
@@ -60,7 +60,8 @@ enableAutoUnmount(afterEach);
 const success = vi.fn();
 const error = vi.fn();
 const successWithUndo = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo }) }));
+const successWithOpen = vi.fn();
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo, successWithOpen }) }));
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
@@ -471,6 +472,96 @@ describe("BoardView: quick actions on cards and backlog rows (#145)", () => {
     expect(ticketService.archive).toHaveBeenCalledWith("b1", "t3");
     expect(wrapper.find("[data-testid=backlog-SOC-003]").exists()).toBe(false);
     wrapper.unmount();
+  });
+
+  describe("Duplicate (#258)", () => {
+    const copy = { ...ticket, id: "t9", number: 9, key: "SOC-009", title: "Launch (copy)", position: "a0V" } as Ticket;
+    const said = () => successWithOpen.mock.calls.at(-1)?.[0];
+
+    it("puts the copy right below the card, and Open in the message opens it", async () => {
+      vi.mocked(ticketService.duplicate).mockResolvedValue(copy);
+      const wrapper = await mountView(member);
+
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+
+      expect(ticketService.duplicate).toHaveBeenCalledExactlyOnceWith("b1", "t1");
+      expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-009", "ticket-SOC-002"]);
+      expect(said()).toBe("SOC-001 duplicated as SOC-009");
+      expect(wrapper.vm.$route.fullPath).toBe("/b/SOC"); // stays where you were
+      successWithOpen.mock.calls[0]![1]();
+      await flushPromises();
+      expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/SOC-009");
+    });
+
+    it("still opens the copy from another page", async () => {
+      vi.mocked(ticketService.duplicate).mockResolvedValue(copy);
+      const wrapper = await mountView(member);
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+      const router = wrapper.vm.$router;
+      await router.push("/");
+
+      successWithOpen.mock.calls[0]![1]();
+      await flushPromises();
+
+      expect(router.currentRoute.value.fullPath).toBe("/b/SOC/SOC-009");
+    });
+
+    it("says where the copy of a done ticket went, and that a filter hides it", async () => {
+      vi.mocked(ticketService.list).mockResolvedValue([{ ...ticket, columnId: "done", priority: "High" }]);
+      vi.mocked(ticketService.duplicate).mockResolvedValueOnce({ ...copy, priority: "High" }).mockResolvedValueOnce({ ...copy, id: "t10", key: "SOC-010", priority: null });
+      const wrapper = await mountView(member);
+      await wrapper.vm.$router.push("/b/SOC?priority=High");
+      await flushPromises();
+
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+      expect(said()).toBe("SOC-001 duplicated as SOC-009, in To Do");
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+      expect(said()).toBe("SOC-001 duplicated as SOC-010, in To Do. Your filters hide it.");
+    });
+
+    it("duplicates a backlog row", async () => {
+      vi.mocked(ticketService.duplicate).mockResolvedValue({ ...copy, columnId: "bl" });
+      const wrapper = await mountView(member);
+      await wrapper.get("[data-testid=tab-backlog]").trigger("click");
+      await flushPromises();
+
+      await pick(wrapper, "[data-testid=backlog-SOC-003]", "action-duplicate");
+
+      expect(ticketService.duplicate).toHaveBeenCalledWith("b1", "t3");
+      expect(wrapper.findAll("[data-testid^=backlog-SOC]").map((r) => r.attributes("data-testid"))).toEqual(["backlog-SOC-003", "backlog-SOC-009"]);
+      expect(said()).toBe("SOC-003 duplicated as SOC-009");
+    });
+
+    it("shows a copy made in the panel, also of an archived ticket, and none of a board left meanwhile", async () => {
+      const wrapper = await mountView(member);
+      const panel = wrapper.findComponent({ name: "TicketPanel" });
+
+      panel.vm.$emit("duplicated", { ...ticket, isArchived: true }, copy);
+      await flushPromises();
+      expect(cardKeys(wrapper)).toContain("ticket-SOC-009");
+      expect(said()).toBe("SOC-001 duplicated as SOC-009, in To Do");
+
+      panel.vm.$emit("duplicated", ticket, { ...copy, id: "t10", key: "WEB-010", boardId: "b2" });
+      await flushPromises();
+      expect(cardKeys(wrapper)).not.toContain("ticket-WEB-010");
+      expect(successWithOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it("is offered with TicketCreate, whatever else someone may do", async () => {
+      const create = await mountView(["BoardView", "TicketCreate"]);
+      await create.get("li[data-ticket-id=t1] [data-testid=card-actions]").trigger("keydown", { key: "Enter" });
+      await flushPromises();
+      expect(inBody("[data-testid=action-duplicate]")).not.toBeNull();
+      expect(inBody("[data-testid=action-archive]")).toBeNull();
+      create.unmount();
+      document.body.innerHTML = "";
+
+      const edit = await mountView(["BoardView", "TicketEdit"]);
+      await edit.get("li[data-ticket-id=t1] [data-testid=card-actions]").trigger("keydown", { key: "Enter" });
+      await flushPromises();
+      expect(inBody("[data-testid=action-duplicate]")).toBeNull();
+      expect(inBody("[data-testid=action-archive]")).not.toBeNull();
+    });
   });
 });
 

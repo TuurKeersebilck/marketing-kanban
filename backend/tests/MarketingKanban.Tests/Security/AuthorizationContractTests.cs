@@ -91,6 +91,7 @@ public class AuthorizationContractTests
         ["GET /api/boards/{boardId:guid}/tickets/{ticketId:guid}/activity"] = Requires(Permission.BoardView),
         ["GET /api/boards/{boardId:guid}/tickets/number/{number:int}"] = Requires(Permission.BoardView),
         ["POST /api/boards/{boardId:guid}/tickets"] = Requires(Permission.TicketCreate),
+        ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/duplicate"] = Requires(Permission.TicketCreate),
         ["PUT /api/boards/{boardId:guid}/tickets/{ticketId:guid}"] = Requires(Permission.TicketEdit),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/move"] = Requires(Permission.TicketEdit),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/move-to-board"] = Requires(Permission.TicketEdit),

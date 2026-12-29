@@ -14,7 +14,7 @@ vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
   ticketService: {
     list: vi.fn(), get: vi.fn(), getByNumber: vi.fn(), create: vi.fn(), update: vi.fn(),
-    activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), setReporter: vi.fn(), setField: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(),
+    activity: vi.fn().mockResolvedValue([]), addWatcher: vi.fn(), removeWatcher: vi.fn(), setReporter: vi.fn(), setField: vi.fn(), move: vi.fn(), addLabel: vi.fn(), removeLabel: vi.fn(), assign: vi.fn(), unassign: vi.fn(), assignable: vi.fn(), archive: vi.fn(), restore: vi.fn(), remove: vi.fn(), duplicate: vi.fn(),
   },
 }));
 vi.mock("@/services/labels", async (orig) => ({
@@ -671,6 +671,85 @@ describe("TicketPanel", () => {
     await flushPromises();
     expect(inBody("[data-testid=save-status]")!.dataset.state).toBe("failed"); // never "Saved" for text not sent
     wrapper.unmount();
+  });
+
+  describe("Duplicate (#258)", () => {
+    const copy = ticket({ id: "t9", number: 13, key: "SOC-013", title: "Launch post (copy)" });
+    const button = () => inBody<HTMLButtonElement>("[data-testid=ticket-duplicate]");
+
+    it("hands the copy to the board and stays on the ticket, also an archived one", async () => {
+      vi.mocked(ticketService.getByNumber).mockResolvedValue(ticket({ isArchived: true }));
+      vi.mocked(ticketService.duplicate).mockReset().mockResolvedValue(copy);
+      const wrapper = await mountPanel();
+
+      button()!.click();
+      await flushPromises();
+
+      expect(ticketService.duplicate).toHaveBeenCalledExactlyOnceWith("b1", "t1");
+      expect(wrapper.emitted("duplicated")).toEqual([[expect.objectContaining({ id: "t1", isArchived: true }), copy]]);
+      expect(inBody("[data-testid=ticket-key]")!.textContent).toBe("SOC-012");
+      expect(wrapper.emitted("close")).toBeUndefined();
+      expect(button()!.disabled).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("waits for a change that is being saved, so the copy has it", async () => {
+      const order: string[] = [];
+      let saved!: () => void;
+      vi.mocked(ticketService.update).mockImplementation(() => new Promise((resolve) => {
+        saved = () => { order.push("saved"); resolve(ticket({ title: "Renamed", version: 8 })); };
+      }));
+      vi.mocked(ticketService.duplicate).mockReset().mockImplementation(async () => { order.push("duplicated"); return copy; });
+      const wrapper = await mountPanel();
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+
+      button()!.click();
+      button()!.click(); // a double click makes one copy
+      await flushPromises();
+      expect(order).toEqual([]);
+      expect(button()!.disabled).toBe(true);
+      saved();
+      await flushPromises();
+
+      expect(order).toEqual(["saved", "duplicated"]);
+      expect(button()!.disabled).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("sends a change that didn't arrive first, and makes no copy without it", async () => {
+      const offline = { isAxiosError: true, message: "Network Error" };
+      vi.mocked(ticketService.update).mockReset().mockRejectedValueOnce(offline).mockRejectedValueOnce(offline).mockResolvedValue(ticket({ title: "Renamed", version: 8 }));
+      vi.mocked(ticketService.duplicate).mockReset().mockResolvedValue(copy);
+      const wrapper = await mountPanel();
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+
+      button()!.click();
+      await flushPromises();
+      expect(ticketService.update).toHaveBeenCalledTimes(2);
+      expect(ticketService.duplicate).not.toHaveBeenCalled();
+
+      button()!.click();
+      await flushPromises();
+      expect(ticketService.duplicate).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
+    it("says why it failed, and is only there with TicketCreate", async () => {
+      vi.mocked(ticketService.duplicate).mockReset().mockRejectedValue({ isAxiosError: true, response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Ticket not found." } } });
+      const wrapper = await mountPanel();
+      button()!.click();
+      await flushPromises();
+      expect(error).toHaveBeenCalledWith("Ticket not found.");
+      expect(wrapper.emitted("duplicated")).toBeUndefined();
+      wrapper.unmount();
+      document.body.innerHTML = "";
+
+      const other = await mountPanel(board(["BoardView", "TicketEdit"]));
+      expect(button()).toBeNull();
+      other.unmount();
+    });
   });
 
   it("deletes only after the confirm", async () => {

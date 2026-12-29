@@ -7,24 +7,26 @@ import LabelChips from "@/components/tickets/LabelChips.vue";
 import TicketBadges from "@/components/tickets/TicketBadges.vue";
 import TicketDueDate from "@/components/tickets/TicketDueDate.vue";
 import TicketPriorityIcon from "@/components/tickets/TicketPriorityIcon.vue";
-import TicketActionsMenu, { openOnContextMenu } from "@/components/tickets/TicketActionsMenu.vue";
+import TicketActionsMenu, { openOnContextMenu, type TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import type { Ticket } from "@/services/tickets";
 
 const props = defineProps<{
   ticket: Ticket;
   timeZone?: string;
-  /** Shows the drag handle, "Move to board" and the ⋯ menu with Archive (#145). */
+  /** Shows the drag handle and "Move to board". */
   canMove: boolean;
   moving?: boolean;
-  /** An archive from the ⋯ menu is running. */
-  archiving?: boolean;
+  /** Quick actions in the ⋯ menu (#145); none: no menu. */
+  actions?: TicketAction[];
+  /** One of those actions is running on this ticket. */
+  busy?: boolean;
 }>();
-const emit = defineEmits<{ open: []; moveToBoard: []; archive: [] }>();
+const emit = defineEmits<{ open: []; moveToBoard: []; duplicate: []; archive: [] }>();
 
 /** Right-click opens the ⋯ menu (`openOnContextMenu`). */
 const menuOpen = ref(false);
 function onContextMenu(event: MouseEvent) {
-  if (props.canMove) openOnContextMenu(event, () => (menuOpen.value = true));
+  if (props.actions?.length) openOnContextMenu(event, () => (menuOpen.value = true));
 }
 </script>
 
@@ -67,7 +69,7 @@ function onContextMenu(event: MouseEvent) {
       variant="ghost"
       size="sm"
       class="text-muted-foreground hover:text-foreground"
-      :disabled="moving || archiving"
+      :disabled="moving || busy"
       :aria-label="`Move ${ticket.key} to the board`"
       data-testid="move-to-board"
       @click="emit('moveToBoard')"
@@ -77,11 +79,12 @@ function onContextMenu(event: MouseEvent) {
       <span class="hidden sm:inline">Move to board</span>
     </Button>
     <TicketActionsMenu
-      v-if="canMove"
+      v-if="actions?.length"
       v-model:open="menuOpen"
       :ticket-key="ticket.key"
-      :actions="['archive']"
-      :busy="archiving || moving"
+      :actions="actions"
+      :busy="busy || moving"
+      @duplicate="emit('duplicate')"
       @archive="emit('archive')"
     />
   </div>

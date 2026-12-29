@@ -24,7 +24,8 @@ export type TicketActivityType =
   | "Deleted"
   | "RestoredFromDeleted"
   | "CommentRestored"
-  | "AttachmentRestored";
+  | "AttachmentRestored"
+  | "CreatedAsCopy";
 
 /** One change to a ticket. Values are text as of the change (a title, an ISO date, a column name); null is "none". */
 export interface TicketActivity {
@@ -66,6 +67,8 @@ export function describeActivity(a: TicketActivity): string | null {
       return "created this ticket";
     case "CreatedByRecurrence":
       return `created this ticket from the recurring ticket ${quoted(to)}`;
+    case "CreatedAsCopy":
+      return `created this ticket as a copy of ${to}`;
     case "TitleChanged":
       return `renamed this from ${quoted(from)} to ${quoted(to)}`;
     case "DueDateChanged":

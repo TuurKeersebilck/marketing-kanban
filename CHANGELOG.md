@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Added
+- **Duplicate a ticket**: in the ⋯ menu of a card or backlog row, and in the opened ticket. The copy comes right below the original, with its description and images, priority, labels, own fields and assignees; its checklists start unticked. Due date, comments, files and watchers aren't copied. A copy of a done or archived ticket goes to the first To do column (#258)
+
 ### Changed
 - **One email for changes to several tickets**: what happens within five minutes now comes in one email per person, with each ticket and its changes under each other. Moving three tickets to Done sent every watcher three emails. A ticket you are mentioned on keeps an email of its own, so a question to you doesn't get lost in a list. The bell and the due-date reminders stay as they were (#262)
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 /** What a card or backlog row offers in its quick menu (#145). */
-export type TicketAction = "backlog" | "archive";
+export type TicketAction = "backlog" | "duplicate" | "archive";
 
 /** A release still awaited by `openOnContextMenu`: calling it stops waiting. */
 let awaiting: (() => void) | null = null;
@@ -41,7 +41,7 @@ export function openOnContextMenu(event: MouseEvent, open: () => void) {
 </script>
 
 <script setup lang="ts">
-import { Archive, Ellipsis, Inbox, Loader2 } from "@lucide/vue";
+import { Archive, CopyPlus, Ellipsis, Inbox, Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -57,7 +57,7 @@ defineProps<{
   busy?: boolean;
 }>();
 const open = defineModel<boolean>("open", { default: false });
-const emit = defineEmits<{ moveToBacklog: []; archive: [] }>();
+const emit = defineEmits<{ moveToBacklog: []; duplicate: []; archive: [] }>();
 </script>
 
 <template>
@@ -77,6 +77,9 @@ const emit = defineEmits<{ moveToBacklog: []; archive: [] }>();
     <DropdownMenuContent align="end" class="w-44">
       <DropdownMenuItem v-if="actions.includes('backlog')" :disabled="busy" data-testid="action-backlog" @select="emit('moveToBacklog')">
         <Inbox /> Move to backlog
+      </DropdownMenuItem>
+      <DropdownMenuItem v-if="actions.includes('duplicate')" :disabled="busy" data-testid="action-duplicate" @select="emit('duplicate')">
+        <CopyPlus /> Duplicate
       </DropdownMenuItem>
       <DropdownMenuItem v-if="actions.includes('archive')" :disabled="busy" data-testid="action-archive" @select="emit('archive')">
         <Archive /> Archive
