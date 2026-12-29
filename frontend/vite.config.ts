@@ -4,24 +4,26 @@ import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 import { appVersionDefines } from "./appVersion";
+import { licences } from "./licences";
 
 /**
  * pdf.js (#135) reads these at runtime from our own origin (the CSP allows nothing else): character maps for
  * CJK text, the standard fonts a PDF may name without embedding, and the plain-JS image decoders (JPEG 2000,
- * JBIG2) it uses with WebAssembly off. Served under /pdfjs/, fetched only by a PDF that needs them.
+ * JBIG2) it uses with WebAssembly off, each with its licence. Served under /pdfjs/, fetched only by a PDF that needs them.
  */
 function pdfjsData(): Plugin {
   const root = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
   const keep: Record<string, (name: string) => boolean> = {
     cmaps: () => true,
     standard_fonts: () => true,
-    wasm: (name) => name.endsWith("_nowasm_fallback.js"),
+    wasm: (name) => /_nowasm_fallback\.js$|^LICENSE_(PDFJS_)?(JBIG2|OPENJPEG)$/.test(name),
   };
   const files = () => Object.entries(keep).flatMap(([dir, ok]) => readdirSync(root + dir).filter(ok).map((n) => `${dir}/${n}`));
   return {
     name: "pdfjs-data",
     generateBundle() {
-      for (const file of files()) this.emitFile({ type: "asset", fileName: `pdfjs/${file}`, source: readFileSync(root + file) });
+      for (const file of files())
+        this.emitFile({ type: "asset", fileName: `pdfjs/${file}`, originalFileName: root + file, source: readFileSync(root + file) });
     },
     configureServer(server) {
       server.middlewares.use("/pdfjs/", (req, res, next) => {
@@ -42,7 +44,7 @@ function pdfjsData(): Plugin {
 // The SPA and API share one origin: in dev Vite proxies /api to the backend, in production the
 // frontend nginx does. So there is no CORS configuration anywhere (see vault MarketingKanban/security).
 export default defineConfig({
-  plugins: [vue(), tailwindcss(), pdfjsData()],
+  plugins: [vue(), tailwindcss(), pdfjsData(), licences()],
   define: appVersionDefines(),
   resolve: {
     alias: {

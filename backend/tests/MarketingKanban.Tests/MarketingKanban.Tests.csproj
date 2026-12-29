@@ -24,6 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MarketingKanban.Api\MarketingKanban.Api.csproj" />
     <ProjectReference Include="..\..\src\MarketingKanban.Infrastructure\MarketingKanban.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\tools\MarketingKanban.Licences\MarketingKanban.Licences.csproj" />
   </ItemGroup>
 
 </Project>

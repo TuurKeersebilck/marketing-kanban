@@ -7,6 +7,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ### Added
 - **Privacy notice and terms of use**: a Workspace Admin writes or pastes them in Settings → Workspace → General. Each gets its own page, `/privacy` and `/terms`, that anyone can read without an account, linked from the sign-in, invitation and password pages, the profile menu and the invitation email. Without a text nobody sees anything about it. `docs/privacy-notice.md` has an example to fill in, with what the app keeps and for how long (#239)
 - **Erase the personal data of someone who left**: a Workspace Admin finds it in Settings → Users, in the menu of someone who is disabled. Their name becomes "Deleted user" everywhere, also in mentions and in the history, and their email address, picture, way to sign in, notifications and settings go. They are taken off their boards and tickets; the tickets, comments and files they made stay. It can't be undone, and the same email address can be invited again as a new person. A backup still has them: see "Back up and go back" in the README (#240)
+- **The licences of what we use come along**: both images have a `licences.txt` with the name, version and licence of every package and font in them. Help links to the one of the app, next to the version. The build makes them, and fails when a package has no licence or one we don't accept (#241)
 
 ### Changed
 - Someone who left stays a mention in a comment that is edited later. It became ordinary text, which erasing them couldn't find (#240)
