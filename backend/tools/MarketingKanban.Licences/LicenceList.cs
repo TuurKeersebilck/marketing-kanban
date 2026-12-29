@@ -38,6 +38,8 @@ public static partial class LicenceList
                 problems.Add($"{title}: it doesn't say which licence it has");
             else if (!texts.ContainsKey(licence))
                 problems.Add($"{title}: its licence ({licence}) isn't one we accept");
+            else if (licence == "PostgreSQL" && !title.StartsWith("Npgsql", StringComparison.Ordinal))
+                problems.Add($"{title}: we only have the text of its licence ({licence}) as Npgsql has it, with their name in it");
             else
                 packages.Add(new Package(title, Read("copyright") ?? $"by {Read("authors")}", licence,
                     [.. Directory.GetFiles(folder).Where(f => Notice().IsMatch(Path.GetFileName(f))).Order(StringComparer.Ordinal).Select(Text)]));
@@ -79,6 +81,7 @@ public static partial class LicenceList
 
     private static string Text(string file) => File.ReadAllText(file).ReplaceLineEndings("\n").Trim('\n');
 
-    [GeneratedRegex(@"^(licen[cs]e|copying|notice|third-?party-?notices?)(\.\w+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // The same names as in frontend/licences.ts. Not every extension: a license.targets is no text.
+    [GeneratedRegex(@"^((licen[cs]e|copying)([-_][\w-]+)?|notice|third[-_]?party[-_]?notices?)(\.(md|txt))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Notice();
 }

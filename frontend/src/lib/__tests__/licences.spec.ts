@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { licencesOf } from "../../../licences";
+import { importedByCss, licencesOf } from "../../../licences";
 
 /** #241: what the build writes in licences.txt, and what makes it fail. */
 describe("licencesOf", () => {
@@ -50,6 +50,39 @@ describe("licencesOf", () => {
     expect(text).toContain("viewer 1.0.0, fonts/LICENSE_FONT\n");
     expect(text).toContain("font text");
     expect(text).not.toContain("not shipped");
+  });
+
+  it("doesn't take code for a licence", () => {
+    add("tool", {}, { "LICENSE-MIT": "MIT text", "license.js": "code()", "dist/license.js": "more()" });
+    const text = licencesOf(["node_modules/tool/dist/license.js"], root);
+    expect(text).toContain("MIT text");
+    expect(text).not.toMatch(/code\(\)|more\(\)|dist/);
+    add("only-code", {}, { "license-check.js": "code()" });
+    expect(() => licencesOf(["node_modules/only-code/x.js"], root)).toThrow("only-code 1.0.0: it comes without the text of its licence (MIT)");
+  });
+
+  it("has the text for a package without one only as long as its licence stays the same", () => {
+    add("@microsoft/signalr", {}, {});
+    expect(licencesOf(["node_modules/@microsoft/signalr/x.js"], root)).toContain("Copyright (c) .NET Foundation and Contributors");
+    add("@microsoft/signalr", { license: "Apache-2.0" }, {});
+    expect(() => licencesOf(["node_modules/@microsoft/signalr/x.js"], root)).toThrow("without the text of its licence (Apache-2.0)");
+  });
+
+  it("names shadcn-vue when components copied from it are in the app", () => {
+    expect(licencesOf(["src/components/ui/button/Button.vue"], root)).toContain("shadcn-vue, copied into this app (MIT)\n");
+    expect(licencesOf(["src/components/Other.vue"], root)).not.toContain("shadcn-vue");
+  });
+
+  it("finds the packages of our stylesheets, also of one that another one takes in", () => {
+    file("src/style.css", `@import "tailwindcss";\n@import './theme.css';\n@import url("https://example.test/x.css");`);
+    file("src/theme.css", `@import "@scope/animations/all.css";\n@import "./style.css";\n@plugin "forms";`);
+    file("src/Page.vue", `<style scoped>\n@import "extra";\n</style>`);
+    file("node_modules/theirs/x.css", `@import "of-theirs";`);
+    const found = (id: string) => importedByCss(join(root, id)).map((f) => f.split("node_modules/")[1]).sort();
+    expect(found("src/style.css")).toEqual(["@scope/animations", "forms", "tailwindcss"]);
+    expect(found("src/Page.vue?vue&type=style&index=0&lang.css")).toEqual(["extra"]);
+    expect(found("node_modules/theirs/x.css")).toEqual([]);
+    expect(found("src/gone.css")).toEqual([]);
   });
 
   it("fails with every package that has no licence, no text, or a licence we don't accept", () => {

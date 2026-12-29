@@ -154,7 +154,7 @@ docker compose exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" 
 
 ## Licences
 
-The app has the [MIT licence](LICENSE). The images also contain packages and fonts of others, each with its own licence:
+The app has the [MIT licence](LICENSE). The images also contain the work of others, each with its own licence:
 
 - **Frontend:** `<APP_URL>/licences.txt`, linked at the bottom of Help
 - **Backend:** `docker compose exec backend cat licences.txt`

@@ -11,7 +11,8 @@ public sealed class LicenceListTests : IDisposable
 
     public void Dispose() => _root.Delete(recursive: true);
 
-    private void Add(string name, string? metadata = "<license type=\"expression\">MIT</license>", string? notice = null, string type = "package", bool shipped = true)
+    private void Add(string name, string? metadata = "<license type=\"expression\">MIT</license>", string? notice = null, string type = "package", bool shipped = true,
+        string noticeFile = "THIRD-PARTY-NOTICES.TXT")
     {
         var path = $"{name.ToLowerInvariant()}/1.0.0";
         _targets[$"{name}/1.0.0"] = shipped ? new { runtime = new Dictionary<string, object> { [$"lib/{name}.dll"] = new { } } } : new { };
@@ -20,7 +21,7 @@ public sealed class LicenceListTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "x.nuspec"),
             $"<package xmlns=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\"><metadata><id>{name}</id><authors>Ann,Bob</authors>{metadata}</metadata></package>");
         if (notice is not null)
-            File.WriteAllText(Path.Combine(folder, "THIRD-PARTY-NOTICES.TXT"), notice);
+            File.WriteAllText(Path.Combine(folder, noticeFile), notice);
     }
 
     private string Make()
@@ -67,6 +68,30 @@ public sealed class LicenceListTests : IDisposable
             - Elsewhere 1.0.0: its licence (https://example.test/licence) isn't one we accept
             - Silent 1.0.0: it doesn't say which licence it has
             """, error.Message, ignoreLineEndingDifferences: true);
+    }
+
+    [Theory]
+    [InlineData("THIRD_PARTY_NOTICES.md", true)]
+    [InlineData("ThirdPartyNotices.txt", true)]
+    [InlineData("LICENSE-MIT", true)]
+    [InlineData("LICENSE.txt", true)]
+    [InlineData("license.targets", false)]
+    [InlineData("README.md", false)]
+    public void Takes_along_what_the_package_says_about_licences(string file, bool taken)
+    {
+        Add("Alpha", notice: "Contains Gamma.", noticeFile: file);
+        Assert.Equal(taken, Make().Contains("Contains Gamma."));
+    }
+
+    /// <summary>The text we have for this licence has Npgsql's name in it.</summary>
+    [Fact]
+    public void Doesnt_give_Npgsqls_licence_to_someone_else()
+    {
+        const string licence = "<license type=\"expression\">PostgreSQL</license>";
+        Add("Npgsql.Extra", licence);
+        Assert.Contains("Copyright (c) 2002-2025, Npgsql", Make());
+        Add("Another", licence);
+        Assert.Contains("- Another 1.0.0: we only have the text of its licence (PostgreSQL) as Npgsql has it", Assert.Throws<LicenceException>(Make).Message);
     }
 
     /// <summary>So a package with another licence is seen here, and not only when the image is built for a release.</summary>
