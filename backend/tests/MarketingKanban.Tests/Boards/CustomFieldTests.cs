@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
@@ -335,15 +336,18 @@ public class CustomFieldTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
     public async Task Filling_in_a_field_or_ticket_that_is_deleted_at_that_moment_is_a_clean_answer()
     {
         await SetUpAsync();
-        for (var i = 0; i < 5; i++)
-        {
-            var (id, _) = await FieldAsync($"F{i}");
-            var (ticket, gone) = (await TicketAsync(), await TicketAsync());
-            var fills = new[] { FillAsync(_member, ticket, id, "x"), FillAsync(_member, gone, id, "x") };
-            var deletes = new[] { As(_admin).DeleteAsync($"/api/boards/{_board.Id}/fields/{id}"), As(_admin).DeleteAsync($"/api/boards/{_board.Id}/tickets/{gone}") };
-            Assert.All(await Task.WhenAll(deletes), r => Assert.True(r.IsSuccessStatusCode));
-            Assert.All(await Task.WhenAll(fills), r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound }));
-            Assert.Empty(await ValuesAsync(ticket));
-        }
+        var (field, _) = await FieldAsync("Budget");
+        var (ticket, gone) = (await TicketAsync(), await TicketAsync());
+
+        var noTicket = await WhileWaitingForBoardAsync(_board.Id, () => FillAsync(_member, gone, field, "x"),
+            db => db.Tickets.Where(t => t.Id == gone).MarkDeletedAsync(DateTimeOffset.UtcNow, CancellationToken.None));
+        var noField = await WhileWaitingForBoardAsync(_board.Id, () => FillAsync(_member, ticket, field, "x"),
+            db => db.CustomFields.Where(f => f.Id == field).MarkDeletedAsync(DateTimeOffset.UtcNow, CancellationToken.None));
+
+        Assert.Equal((HttpStatusCode.NotFound, "TICKET_NOT_FOUND"), (noTicket.StatusCode, await Code(noTicket)));
+        Assert.Equal((HttpStatusCode.NotFound, "FIELD_NOT_FOUND"), (noField.StatusCode, await Code(noField)));
+        // Deleted ones too: putting the field or the ticket back must not show a value that was refused.
+        Assert.Empty(await NewContext().TicketFieldValues.WithDeleted().ToListAsync());
+        Assert.False(await NewContext().TicketActivity.AnyAsync(a => a.Type == TicketActivityType.FieldChanged));
     }
 }

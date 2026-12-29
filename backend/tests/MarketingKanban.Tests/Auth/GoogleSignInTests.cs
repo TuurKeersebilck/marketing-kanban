@@ -469,6 +469,7 @@ public class GoogleInviteTests(PostgresFixture fixture) : GoogleTestBase(fixture
             var (code, state) = Google.Approve(await tab.StartUrlAsync("Invite", token), Ann);
             trips.Add((tab, $"?code={code}&state={Uri.EscapeDataString(state)}"));
         }
+        // Stopped twice over, like A_double_submit_creates_one_account.
         var ends = await Task.WhenAll(trips.Select(t => t.Browser.CallbackAsync(t.Query)));
 
         Assert.Single(ends, "/");
