@@ -259,7 +259,7 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
         await As(admin).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "new@example.test", role = "Member" });
         var token = await TokenFromMailAsync("new@example.test", "invite");
 
-        // Stopped three times over: by the lock on the address, the claim of the invite and the unique email address.
+        // Stopped twice over: by the claim of the invite and the unique email address. The lock on the address only makes them queue.
         var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Accept(token)));
 
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
