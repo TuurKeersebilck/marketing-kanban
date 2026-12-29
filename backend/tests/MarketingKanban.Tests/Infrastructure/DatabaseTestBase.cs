@@ -85,7 +85,15 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
 
     public virtual async Task DisposeAsync()
     {
-        foreach (var factory in _factories) await factory.DisposeAsync();
-        foreach (var context in _contexts) await context.DisposeAsync();
+        try
+        {
+            foreach (var factory in _factories) await factory.DisposeAsync();
+            foreach (var context in _contexts) await context.DisposeAsync();
+        }
+        finally
+        {
+            // Without one the database couldn't be made, and that is the error to see.
+            if (ConnectionString.Length > 0) await fixture.DropDatabaseAsync(ConnectionString);
+        }
     }
 }
