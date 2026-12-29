@@ -66,6 +66,7 @@ describe("in-app help (#65)", () => {
     expect(linksIn("[data-testid=help-topics]")).toEqual(HELP_TOPICS.map((t) => `/help/${t.slug}`));
     // Which version runs, to give when asking about a problem (#167).
     expect(wrapper!.get("[data-testid=help-version]").text()).toBe(`Marketing Kanban version ${versionLabel}`);
+    expect(wrapper!.get("[data-testid=help-licences]").attributes("href")).toBe("/licences.txt");
   });
 
   it.each(HELP_TOPICS.map((t) => [t.slug, t.title]))("%s opens with its content", async (slug, title) => {

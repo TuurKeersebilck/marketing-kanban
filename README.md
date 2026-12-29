@@ -152,6 +152,15 @@ docker compose exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" 
 
 `scripts/demo-remove.sql` takes it out again the same way, with everything added to those boards since. The demo people can't sign in and get no email.
 
+## Licences
+
+The app has the [MIT licence](LICENSE). The images also contain packages and fonts of others, each with its own licence:
+
+- **Frontend:** `<APP_URL>/licences.txt`, linked at the bottom of Help
+- **Backend:** `docker compose exec backend cat licences.txt`
+
+The build makes both lists, so they are about exactly what is in that image. It fails when a package has no licence, or one that isn't on our short list (`frontend/licences.ts`, `backend/tools/MarketingKanban.Licences`).
+
 ## Develop
 
 ```bash

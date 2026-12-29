@@ -9,6 +9,9 @@ COPY src/MarketingKanban.Api/MarketingKanban.Api.csproj src/MarketingKanban.Api/
 RUN dotnet restore src/MarketingKanban.Api/MarketingKanban.Api.csproj
 COPY src/ src/
 RUN dotnet publish src/MarketingKanban.Api/MarketingKanban.Api.csproj -c Release -o /app/publish --no-restore
+# licences.txt, of the packages that were published. Fails when one has no licence, or one we don't accept (#241).
+COPY tools/ tools/
+RUN dotnet run --project tools/MarketingKanban.Licences -c Release -- /app/publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
