@@ -9,6 +9,9 @@ public sealed record EmailContent(string Subject, string Html, string Text);
 /// <summary>A call-to-action button. The URL must be absolute (emails have no base URL).</summary>
 public sealed record EmailAction(string Label, string Url);
 
+/// <summary>One thing of several in an email, such as a ticket: a heading, linked when there is a URL (absolute), with lines under it.</summary>
+public sealed record EmailSection(string Title, IReadOnlyList<string> Lines, string? Url = null);
+
 /// <summary>
 /// The one base layout for every email: workspace name as header, short paragraphs, optional
 /// button, footer. All text is HTML-encoded here, so callers pass plain strings (user names,
@@ -22,9 +25,10 @@ public static class EmailTemplate
         Render(new EmailBranding(workspaceName, null), subject, paragraphs, action, footer);
 
     /// <param name="footerLinks">Small links under the footer, such as the privacy notice (#239).</param>
-
+    /// <param name="sections">Between the paragraphs and the button.</param>
     public static EmailContent Render(EmailBranding brand, string subject, IReadOnlyList<string> paragraphs,
-        EmailAction? action = null, string? footer = null, IReadOnlyList<EmailAction>? footerLinks = null)
+        EmailAction? action = null, string? footer = null, IReadOnlyList<EmailAction>? footerLinks = null,
+        IReadOnlyList<EmailSection>? sections = null)
     {
         static string E(string s) => WebUtility.HtmlEncode(s);
         static bool IsHttpUrl(string url) =>
@@ -34,9 +38,10 @@ public static class EmailTemplate
             throw new ArgumentException($"The logo URL must be an absolute http(s) URL, got '{brand.LogoUrl}'.", nameof(brand));
 
         footerLinks ??= [];
-        foreach (var link in action is null ? footerLinks : [action, .. footerLinks])
-            if (!IsHttpUrl(link.Url))
-                throw new ArgumentException($"Email links must be absolute http(s) URLs, got '{link.Url}'.", nameof(action));
+        sections ??= [];
+        foreach (var url in new[] { action?.Url }.Concat(sections.Select(s => s.Url)).Concat(footerLinks.Select(l => l.Url)))
+            if (url is not null && !IsHttpUrl(url))
+                throw new ArgumentException($"Email links must be absolute http(s) URLs, got '{url}'.", nameof(action));
 
         var html = new StringBuilder();
         html.Append("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">")
@@ -52,6 +57,18 @@ public static class EmailTemplate
 
         foreach (var p in paragraphs)
             html.Append("<p style=\"margin:0 0 16px;\">").Append(E(p)).Append("</p>");
+
+        foreach (var section in sections)
+        {
+            html.Append("<p style=\"margin:20px 0 4px;font-weight:600;word-break:break-word;\">");
+            if (section.Url is null)
+                html.Append(E(section.Title));
+            else
+                html.Append("<a href=\"").Append(E(section.Url)).Append("\" style=\"color:#4f46e5;text-decoration:none;\">").Append(E(section.Title)).Append("</a>");
+            html.Append("</p>");
+            foreach (var line in section.Lines)
+                html.Append("<p style=\"margin:0 0 4px;font-size:14px;\">").Append(E(line)).Append("</p>");
+        }
 
         if (action is not null)
             html.Append("<p style=\"margin:24px 0 8px;\"><a href=\"").Append(E(action.Url))
@@ -71,6 +88,13 @@ public static class EmailTemplate
         var text = new StringBuilder();
         text.Append(workspaceName).Append("\n\n");
         foreach (var p in paragraphs) text.Append(p).Append("\n\n");
+        foreach (var section in sections)
+        {
+            text.Append(section.Title).Append('\n');
+            foreach (var line in section.Lines) text.Append("- ").Append(line).Append('\n');
+            if (section.Url is not null) text.Append(section.Url).Append('\n');
+            text.Append('\n');
+        }
         if (action is not null) text.Append(action.Label).Append(": ").Append(action.Url).Append("\n\n");
         text.Append("--\n").Append(footer ?? $"Sent by {workspaceName}.").Append('\n');
         foreach (var link in footerLinks) text.Append(link.Label).Append(": ").Append(link.Url).Append('\n');

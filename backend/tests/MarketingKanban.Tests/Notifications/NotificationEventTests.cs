@@ -12,7 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace MarketingKanban.Tests.Notifications;
 
-/// <summary>business-rules#Notifications: recipients, the actor left out, preferences, and the five-minute bundle.</summary>
+/// <summary>business-rules#Notifications: recipients, the actor left out, preferences, and one email per person for five minutes of changes.</summary>
 [Collection(DatabaseCollection.Name)]
 public class NotificationEventTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 {
@@ -65,8 +65,29 @@ public class NotificationEventTests(PostgresFixture fixture) : DatabaseTestBase(
             await As(user).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/watchers", new { userId = user.Id });
     }
 
-    private Task<HttpResponseMessage> Move(string column, User? by = null) =>
-        As(by ?? _mover).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/move", new { columnId = _columns[column] });
+    private Task<HttpResponseMessage> Move(string column, User? by = null) => Move(_ticket, column, by);
+    private async Task<HttpResponseMessage> Move(Guid ticket, string column, User? by = null)
+    {
+        var r = await As(by ?? _mover).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{ticket}/move", new { columnId = _columns[column] });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return r;
+    }
+
+    /// <summary>Another ticket of the mover's in To Do, watched by these people too.</summary>
+    private async Task<Guid> AddTicket(string title, params User[] watchers)
+    {
+        var id = (await Json(await As(_mover).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets",
+            new { columnId = _columns["To Do"], title }))).GetProperty("id").GetGuid();
+        foreach (var user in watchers)
+            await As(user).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{id}/watchers", new { userId = user.Id });
+        return id;
+    }
+
+    private async Task<int> DigestAfterWindow()
+    {
+        _time.Advance(NotificationDigestProcessor.Window);
+        return await Digest();
+    }
 
     private async Task<int> Digest()
     {
@@ -111,25 +132,152 @@ public class NotificationEventTests(PostgresFixture fixture) : DatabaseTestBase(
     }
 
     [Fact]
-    public async Task A_change_after_the_email_went_starts_a_new_one_and_tickets_never_share_an_email()
+    public async Task Three_tickets_moved_within_a_minute_share_one_email_per_watcher()
     {
         await SetUpAsync();
+        var newsletter = await AddTicket("Newsletter", _ann, _bob);
+        var poster = await AddTicket("Poster", _ann);
+
+        await Move("Done");
+        _time.Advance(TimeSpan.FromSeconds(20));
+        await Move(newsletter, "Review");
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await Move(newsletter, "Done");
+        _time.Advance(TimeSpan.FromSeconds(19));
+        await Move(poster, "Done");
+
+        _time.Advance(TimeSpan.FromMinutes(4)); // 4 min 40 s after the first move: still collecting
+        Assert.Equal(0, await Digest());
+        _time.Advance(TimeSpan.FromSeconds(20)); // five minutes after the first move, less for the others: they go along
+        Assert.Equal(2, await Digest());
+
+        Assert.Empty(MailsTo(_mover));
+        var ann = Assert.Single(MailsTo(_ann));
+        Assert.Equal("3 tickets updated", ann.Subject);
+        // Each ticket with its own changes and link under it, in the order things happened.
+        Assert.Contains("""
+            There are updates to 3 tickets:
+
+            SOC-001 Launch campaign
+            - mover moved it from To Do to Done (10:00)
+            https://kanban.example.test/b/SOC/SOC-001
+
+            SOC-002 Newsletter
+            - mover moved it from To Do to Review (10:00)
+            - mover moved it from Review to Done (10:00)
+            https://kanban.example.test/b/SOC/SOC-002
+
+            SOC-003 Poster
+            - mover moved it from To Do to Done (10:00)
+            https://kanban.example.test/b/SOC/SOC-003
+
+            Open Marketing Kanban: https://kanban.example.test/
+            """.ReplaceLineEndings("\n"), ann.TextBody);
+        Assert.Contains("You get this because you watch these tickets.", ann.TextBody);
+        Assert.Contains("href=\"https://kanban.example.test/b/SOC/SOC-002\"", ann.HtmlBody);
+        var bob = Assert.Single(MailsTo(_bob));
+        Assert.Equal("2 tickets updated", bob.Subject);
+        Assert.DoesNotContain("Poster", bob.TextBody); // not a watcher of that one
+        Assert.Empty(NewContext().PendingNotifications);
+        Assert.Equal(0, await Digest()); // nothing twice
+    }
+
+    [Fact]
+    public async Task A_change_after_the_email_went_starts_a_new_one()
+    {
+        await SetUpAsync();
+        var other = await AddTicket("Other", _ann);
         await Move("In Progress");
-        _time.Advance(NotificationDigestProcessor.Window);
-        await Digest();
-        var other = (await Json(await As(_mover).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets",
-            new { columnId = _columns["To Do"], title = "Other" }))).GetProperty("id").GetGuid();
-        await As(_ann).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{other}/watchers", new { userId = _ann.Id });
+        Assert.Equal(2, await DigestAfterWindow());
 
-        await Move("Review");
-        await As(_mover).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{other}/move", new { columnId = _columns["Review"] });
-        _time.Advance(NotificationDigestProcessor.Window);
-        await Digest();
+        await Move(other, "Review");
+        _time.Advance(TimeSpan.FromMinutes(4));
+        Assert.Equal(0, await Digest()); // its own five minutes
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(1, await Digest());
 
-        var annMails = MailsTo(_ann);
-        Assert.Equal(3, annMails.Count);
-        Assert.Single(annMails, m => m.Subject == "SOC-002 Other");
-        Assert.Equal(2, annMails.Count(m => m.Subject == "SOC-001 Launch campaign"));
+        Assert.Equal(new[] { "SOC-001 Launch campaign", "SOC-002 Other" }, MailsTo(_ann).Select(m => m.Subject).Order());
+    }
+
+    [Fact]
+    public async Task What_may_not_be_sent_any_more_is_left_out_and_the_rest_still_goes()
+    {
+        await SetUpAsync();
+        var (deleted, unwatched, kept, last) = (await AddTicket("Deleted", _ann), await AddTicket("Unwatched", _ann), await AddTicket("Kept", _ann), await AddTicket("Last", _ann));
+        // A ticket on a board Ann leaves before the email goes.
+        var web = new Board { Id = Guid.NewGuid(), Name = "Web", Prefix = "WEB", CreatedAt = _time.GetUtcNow(), TicketCounter = 1 };
+        var column = new Column { Id = Guid.NewGuid(), Name = "To Do", Category = ColumnCategory.Unstarted, Position = "a0" };
+        web.Columns.Add(column);
+        var db = NewContext();
+        db.Boards.Add(web);
+        var lost = new Ticket
+        {
+            Id = Guid.NewGuid(), BoardId = web.Id, ColumnId = column.Id, Number = 1, Title = "Lost", Position = "a0",
+            CreatedById = _mover.Id, ReporterId = _mover.Id, CreatedAt = _time.GetUtcNow(), UpdatedAt = _time.GetUtcNow(),
+        };
+        db.Tickets.Add(lost);
+        foreach (var ticket in new[] { lost.Id, deleted })
+            db.PendingNotifications.Add(new PendingNotification
+            {
+                Id = Guid.NewGuid(), RecipientId = _ann.Id, ActorId = _mover.Id, TicketId = ticket, Event = NotificationEvent.Assigned, Text = "assigned you", CreatedAt = _time.GetUtcNow(),
+            });
+        await db.SaveChangesAsync();
+        foreach (var ticket in new[] { unwatched, kept, last })
+            await Move(ticket, "Done");
+        await As(_ann).DeleteAsync($"/api/boards/{_board.Id}/tickets/{unwatched}/watchers/{_ann.Id}");
+        // Not through the API, which takes the waiting changes along: as if one was saved at that same moment.
+        await NewContext().Tickets.Where(t => t.Id == deleted).ExecuteUpdateAsync(s => s.SetProperty(t => t.DeletedAt, _time.GetUtcNow()));
+
+        Assert.Equal(1, await DigestAfterWindow());
+
+        var mail = Assert.Single(MailsTo(_ann));
+        Assert.Equal("2 tickets updated", mail.Subject);
+        Assert.Contains("Kept", mail.TextBody);
+        Assert.Contains("Last", mail.TextBody);
+        foreach (var gone in new[] { "Deleted", "Unwatched", "Lost" })
+            Assert.DoesNotContain(gone, mail.TextBody + mail.HtmlBody);
+        Assert.Empty(NewContext().PendingNotifications.IgnoreQueryFilters());
+    }
+
+    [Fact]
+    public async Task With_one_ticket_left_the_email_is_about_that_ticket()
+    {
+        await SetUpAsync();
+        var other = await AddTicket("Other", _ann);
+        await Move("Done");
+        await Move(other, "Done");
+        await As(_ann).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/watchers/{_ann.Id}");
+
+        await DigestAfterWindow();
+
+        var mail = Assert.Single(MailsTo(_ann));
+        Assert.Equal("SOC-002 Other", mail.Subject);
+        Assert.Contains("Open SOC-002: https://kanban.example.test/b/SOC/SOC-002", mail.TextBody);
+    }
+
+    [Fact]
+    public async Task A_long_list_ends_in_a_number_and_what_was_assigned_to_you_comes_first()
+    {
+        await SetUpAsync();
+        for (var i = 1; i <= NotificationDigestProcessor.MaxTickets; i++)
+            await Move(await AddTicket($"Watched {i:D2}", _ann), "Done");
+        var assigned = await AddTicket("New work");
+        await As(_mover).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{assigned}/assignees", new { userId = _ann.Id });
+        // Assigning makes someone watch: without it, the reason says why they still get this.
+        await As(_ann).DeleteAsync($"/api/boards/{_board.Id}/tickets/{assigned}/watchers/{_ann.Id}");
+
+        Assert.Equal(1, await DigestAfterWindow());
+
+        var mail = Assert.Single(MailsTo(_ann));
+        var body = mail.TextBody;
+        Assert.Equal("26 tickets updated", mail.Subject);
+        Assert.True(body.IndexOf("New work", StringComparison.Ordinal) < body.IndexOf("Watched 01", StringComparison.Ordinal));
+        Assert.Contains("mover assigned you", body);
+        Assert.Contains("Watched 24", body);
+        Assert.DoesNotContain("Watched 25", body);
+        Assert.Contains("And 1 more ticket\n", body);
+        Assert.Contains("You get this because you watch these tickets or were assigned to them.", body);
+        Assert.Empty(NewContext().PendingNotifications);
     }
 
     [Fact]
@@ -282,6 +430,78 @@ public class NotificationEventTests(PostgresFixture fixture) : DatabaseTestBase(
 
         Assert.Empty(NewContext().PendingNotifications); // given up: it can't block the queue for ever
         Assert.Empty(Mails());
+    }
+
+    [Fact]
+    public async Task One_ticket_that_cant_be_sent_doesnt_take_the_others_along()
+    {
+        await SetUpAsync();
+        var (broken, good) = (await AddTicket("Broken", _ann), await AddTicket("Good", _ann));
+        await NewContext().Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION refuse_broken() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN IF NEW."TextBody" LIKE '%Broken%' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$;
+            CREATE TRIGGER refuse_broken BEFORE INSERT ON "EmailMessages" FOR EACH ROW EXECUTE FUNCTION refuse_broken();
+            """);
+        await Move("Done");
+        await Move(broken, "Done");
+        await Move(good, "Done");
+
+        Assert.Equal(1, await DigestAfterWindow()); // Bob's
+        Assert.Equal(0, await Digest());
+        Assert.Empty(MailsTo(_ann));
+        Assert.Equal(3, NewContext().PendingNotifications.Count()); // tried again as one email
+        Assert.Equal(2, await Digest()); // the last try: each ticket on its own
+
+        Assert.Equal(new[] { "SOC-001 Launch campaign", "SOC-003 Good" }, MailsTo(_ann).Select(m => m.Subject).Order());
+        Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Fact]
+    public async Task Failing_before_its_own_five_minutes_doesnt_cost_a_change_a_try()
+    {
+        await SetUpAsync();
+        var later = await AddTicket("Later", _ann);
+        await NewContext().Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION refuse_all() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+            CREATE TRIGGER refuse_all BEFORE INSERT ON "EmailMessages" FOR EACH ROW EXECUTE FUNCTION refuse_all();
+            """);
+        await Move("Done");
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await Move(later, "Done");
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        await Digest();
+        await Digest();
+        Assert.Equal(2, NewContext().PendingNotifications.Single(n => n.RecipientId == _ann.Id && n.TicketId == _ticket).Attempts);
+        Assert.Equal(0, NewContext().PendingNotifications.Single(n => n.RecipientId == _ann.Id && n.TicketId == later).Attempts);
+
+        await NewContext().Database.ExecuteSqlRawAsync("""DROP TRIGGER refuse_all ON "EmailMessages";""");
+        await Digest();
+        Assert.Equal("SOC-001 Launch campaign", Assert.Single(MailsTo(_ann)).Subject);
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await Digest();
+        Assert.Single(MailsTo(_ann), m => m.Subject == "SOC-002 Later");
+        Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Fact]
+    public async Task Changes_that_cant_be_read_dont_hold_up_other_people()
+    {
+        await SetUpAsync();
+        await Move("Done");
+        // Ann's is the oldest, so first in line, and of a kind this version doesn't know.
+        await NewContext().Database.ExecuteSqlAsync($"""
+            UPDATE "PendingNotifications" SET "Event" = 'FromALaterVersion', "CreatedAt" = "CreatedAt" - interval '1 minute' WHERE "RecipientId" = {_ann.Id}
+            """);
+
+        Assert.Equal(1, await DigestAfterWindow());
+
+        Assert.Single(MailsTo(_bob));
+        Assert.Equal(1, await NewContext().PendingNotifications.CountAsync());
+        await Digest();
+        await Digest();
+        Assert.Equal(0, await NewContext().PendingNotifications.CountAsync()); // given up, like any other that keeps failing
+        Assert.Empty(MailsTo(_ann));
     }
 
     [Fact]

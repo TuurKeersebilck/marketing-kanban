@@ -8,7 +8,7 @@
     <li>a ticket you watch <strong>moves to another column</strong>, gets a <strong>new due date</strong> or a <strong>new comment</strong>.</li>
     <li>someone <strong>@mentions you</strong> in a comment, on any ticket of your boards.</li>
   </ul>
-  <p>You are never told about your own changes. Changes to one ticket within five minutes come together in one email. Title and description edits, archiving and recurring tickets don't send emails.</p>
+  <p>You are never told about your own changes. Changes within five minutes come together in one email, also when they are about different tickets. A ticket you are mentioned on gets an email of its own, so a question to you isn't lost in a list. Title and description edits, archiving and recurring tickets don't send emails.</p>
 
   <h3>Due-date reminders</h3>
   <p>From 07:00 (workspace time) the app reminds you of tickets assigned to you that are <strong>due tomorrow</strong>, <strong>due today</strong>, or <strong>overdue</strong> (once, for up to a week after the date). Everything due comes in one email. There are no reminders for tickets in a Done column or archived tickets. If a ticket's due date changes, you are reminded again for the new date.</p>
