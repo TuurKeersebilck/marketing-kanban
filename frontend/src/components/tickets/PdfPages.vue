@@ -87,7 +87,7 @@ onMounted(async () => {
     task = getDocument({
       data: new Uint8Array(props.data.slice(0)),
       enableXfa: false,
-      // Our own copies (vite.config.ts): fonts a PDF names without embedding them, CJK character maps.
+      // Our own copies (vite.config.ts): fonts a PDF names without embedding them (not Arial or Helvetica), CJK character maps.
       cMapUrl: "/pdfjs/cmaps/",
       standardFontDataUrl: "/pdfjs/standard_fonts/",
       // WebAssembly would need 'wasm-unsafe-eval' in the CSP: pdf.js decodes JPEG 2000 and JBIG2 in plain JS instead.

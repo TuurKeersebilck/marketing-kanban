@@ -44,6 +44,8 @@ const COPIED = [{ folder: "/src/components/ui/", heading: "shadcn-vue, copied in
 // The same names as in the backend's LicenceList. Not every extension: a license.js is code.
 const LICENCE = /^(licen[cs]e|copying)([-_][\w-]+)?(\.(md|txt))?$/i;
 const NOTICE = /^(notice|third[-_]?party[-_]?notices?)(\.(md|txt))?$/i;
+// Its Lesser and Affero kinds too, in full or by their short name.
+const GPL = /GNU\s+(\w+\s+)?General\s+Public\s+License|\b[AL]?GPL/i;
 const LINE = "=".repeat(80);
 
 const read = (file: string) => readFileSync(file, "utf8").replaceAll("\r\n", "\n").replace(/^\n+/, "").trimEnd();
@@ -84,8 +86,13 @@ export function licencesOf(shipped: string[], root: string): string {
       continue;
     }
     add([...own, ...files.filter((f) => NOTICE.test(f)).map((f) => read(`${folder}/${f}`))].join("\n\n"), `${title} (${license})`);
-    for (const part of parts)
-      if (part !== `${folder}/${basename(part)}`) add(read(part), `${title}, ${part.slice(folder.length + 1)}`);
+    for (const part of parts) {
+      if (part === `${folder}/${basename(part)}`) continue;
+      const [text, heading] = [read(part), `${title}, ${part.slice(folder.length + 1)}`];
+      // Only the text says which licence a part has. The one to stop on: it asks for more than its text to come along (#245).
+      if (GPL.test(text)) problems.push(`${heading}: its text names the GPL, which isn't one we accept`);
+      else add(text, heading);
+    }
   }
   if (problems.length > 0) throw new Error(`These packages end up in the app (frontend/licences.ts):\n- ${problems.sort().join("\n- ")}`);
 
