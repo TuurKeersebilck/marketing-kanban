@@ -47,9 +47,11 @@ docker compose up -d --build
 ### Branching and PRs
 - Branch from `staging` before editing anything: `feat/<name>`, `fix/<name>`, `docs/<name>`. Never commit to `staging` or `main` directly
 - One issue per branch and PR, PR into `staging` with `Closes #N` (`staging` is the default branch)
-- Before opening a PR: build, both test suites, the `verify` skill for anything user-visible, the feature checklist, vault docs updated. CI does **not** run on PRs into `staging` (only on the release PR into `main`), so the local run is the check: put the test counts in the PR body
+- While working, run the tests that belong to the change, not everything: `dotnet test --filter "FullyQualifiedName~Tests.Invites."`, `npx vitest run src/components/tickets`. Something everything uses (a base class, `DependencyInjection`, middleware, a migration, a package, the test setup) belongs to everything: run that whole suite
+- Before opening a PR: build, those tests, the `verify` skill for anything user-visible, the feature checklist, vault docs updated. Say in the PR body which tests ran locally
+- GitHub runs all tests and builds both images on every PR. That is the check: a red or unfinished run is never merged, also not when the failing test seems to have nothing to do with the change
 - After touching packages: `dotnet list package --vulnerable --include-transitive` and `npm audit`; a cached local restore hides what a fresh CI restore would fail on
-- After opening: run the `code-review` skill, fix or argue each finding, post the outcome as a PR comment. Merge only when Tuur asks
+- After opening: run the `code-review` skill, fix or argue each finding, post the outcome as a PR comment. Merge only when Tuur asks and CI is green
 - Merge commits (not squash), like TimeManagement
 - No `Co-Authored-By` trailers and no Claude/Anthropic footer in commits or PRs
 
