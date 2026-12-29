@@ -52,10 +52,10 @@ describe("licencesOf", () => {
     expect(text).not.toContain("not shipped");
   });
 
-  it("fails when a part has the GPL, whatever its package says", () => {
-    add("viewer", {}, { LICENSE: "viewer text", "fonts/LICENSE_FONT": "under the GNU General Public\n  License v.2 with exceptions" });
+  it.each(["under the GNU General Public\n  License v.2 with exceptions", "GNU Lesser General Public License", "the GNU Affero General Public License v3", "SPDX: GPL-2.0-only", "LGPLv3"])("fails when a part names the GPL, whatever its package says: %j", (text) => {
+    add("viewer", {}, { LICENSE: "viewer text", "fonts/LICENSE_FONT": text });
     expect(() => licencesOf(["node_modules/viewer/x.js"], root)).not.toThrow();
-    expect(() => licencesOf(["node_modules/viewer/fonts/LICENSE_FONT"], root)).toThrow("- viewer 1.0.0, fonts/LICENSE_FONT: it has the GPL, which isn't one we accept");
+    expect(() => licencesOf(["node_modules/viewer/fonts/LICENSE_FONT"], root)).toThrow("- viewer 1.0.0, fonts/LICENSE_FONT: its text names the GPL, which isn't one we accept");
   });
 
   it("doesn't take code for a licence", () => {
