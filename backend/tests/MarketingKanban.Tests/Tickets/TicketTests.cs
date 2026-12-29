@@ -293,6 +293,7 @@ public class TicketTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var url = $"/api/boards/{board.Id}/tickets/{Id(t)}";
         await As(member).PostAsync(url + "/archive", null);
 
+        // The board's lock and the check in the UPDATE each stop a second one.
         await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => As(member).PostAsync(url + "/restore", null)));
 
         Assert.Equal(1, (await ActivityOf(Id(t))).Count(a => a.Type == TicketActivityType.Restored));

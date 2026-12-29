@@ -206,7 +206,8 @@ public class BoardMemberTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
     [Fact]
     public async Task Two_board_admins_demoting_each_other_at_once_leave_one_board_admin()
     {
-        // Without the row lock both requests see the other admin still there and both succeed.
+        // Without the board's lock and the one on the admin rows (either is enough) both requests see the other admin still
+        // there and both succeed.
         for (var round = 0; round < 5; round++)
         {
             var a = await TestUsers.AddAsync(NewContext(), $"a{round}@example.test");

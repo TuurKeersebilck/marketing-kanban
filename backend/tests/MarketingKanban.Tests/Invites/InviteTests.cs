@@ -259,6 +259,7 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
         await As(admin).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "new@example.test", role = "Member" });
         var token = await TokenFromMailAsync("new@example.test", "invite");
 
+        // Stopped three times over: by the lock on the address, the claim of the invite and the unique email address.
         var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Accept(token)));
 
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
@@ -269,22 +270,23 @@ public class InviteTests(PostgresFixture fixture) : EmailLinkTestBase(fixture)
     }
 
     [Fact]
-    public async Task Two_invites_for_one_email_accepted_at_once_create_one_account()
+    public async Task A_link_replaced_while_it_is_being_accepted_doesnt_count()
     {
         var admin = await TestUsers.AddAsync(Db, "admin@example.test", WorkspaceRole.Admin);
-        var mkt = await AddBoardAsync("MKT");
-        var web = await AddBoardAsync("WEB");
-        await As(admin).PostAsJsonAsync($"/api/boards/{mkt.Id}/invites", new { email = "new@example.test", role = "Member" });
-        var first = await TokenFromMailAsync("new@example.test", "invite");
-        await Task.Delay(10);
-        await As(admin).PostAsJsonAsync($"/api/boards/{web.Id}/invites", new { email = "new@example.test", role = "Member" });
-        var second = await TokenFromMailAsync("new@example.test", "invite");
+        var board = await AddBoardAsync("MKT");
+        await As(admin).PostAsJsonAsync($"/api/boards/{board.Id}/invites", new { email = "new@example.test", role = "Member" });
+        var token = await TokenFromMailAsync("new@example.test", "invite");
 
-        var responses = await Task.WhenAll(Accept(first), Accept(second));
+        // What another board inviting them does: the lock on the address, then a new link.
+        var response = await WhileWaitingAsync(
+            db => db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"invite:NEW@EXAMPLE.TEST"}, 0))"),
+            () => Accept(token),
+            db => db.Invites.ExecuteUpdateAsync(s => s.SetProperty(i => i.TokenHash, "replaced")));
 
-        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
-        Assert.DoesNotContain(responses, r => r.StatusCode == HttpStatusCode.InternalServerError);
-        Assert.Equal(1, await NewContext().Users.CountAsync(u => u.NormalizedEmail == "NEW@EXAMPLE.TEST"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("INVITE_INVALID", await Code(response));
+        Assert.False(await NewContext().Users.AnyAsync(u => u.NormalizedEmail == "NEW@EXAMPLE.TEST"));
+        Assert.Null((await NewContext().Invites.SingleAsync()).AcceptedAt); // the new link still works
     }
 
     private Task<HttpResponseMessage> InviteAsync(User by, string email, string workspaceRole = "Member", params (Guid Board, string Role)[] boards) =>
