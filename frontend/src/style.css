@@ -274,6 +274,10 @@ html.is-dragging * {
   @apply text-3xl font-semibold tracking-tight text-balance sm:text-4xl;
 }
 
+/* The privacy notice and terms (#239): reading text, like the help pages. */
+.legal-page { font-size: 0.9375rem; line-height: 1.75; }
+.legal-page > * + :is(h1, h2, h3) { margin-top: 1.75rem; }
+
 /* Help pages (#65): the rich-text look, with room between sections. */
 .help-page { font-size: 0.9375rem; line-height: 1.75; }
 .help-page h3 { margin-top: 1.5rem; font-size: 1.0625rem; font-family: var(--font-display); }

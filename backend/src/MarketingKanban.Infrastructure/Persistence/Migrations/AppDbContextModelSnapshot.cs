@@ -153,11 +153,26 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.PrimitiveCollection<List<Guid>>("NewPeople")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasDefaultValueSql("'{}'::uuid[]");
+
                     b.Property<string>("NewValue")
                         .HasColumnType("text");
 
+                    b.PrimitiveCollection<List<Guid>>("OldPeople")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasDefaultValueSql("'{}'::uuid[]");
+
                     b.Property<string>("OldValue")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("PersonId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("Step")
                         .HasColumnType("integer");
@@ -727,6 +742,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("Labels");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.LegalText", b =>
+                {
+                    b.Property<string>("Kind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(100000)
+                        .HasColumnType("character varying(100000)");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Kind");
+
+                    b.ToTable("LegalTexts");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.McpCall", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1232,8 +1266,14 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<bool>("FromBoardChange")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("NewPersonId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("NewValue")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("OldPersonId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("OldValue")
                         .HasColumnType("text");
@@ -1371,6 +1411,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Property<bool>("EmailConfirmed")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("ErasedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("HasAvatar")
                         .HasColumnType("boolean");
 
@@ -1425,7 +1468,10 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
 
-                    b.ToTable("Users", (string)null);
+                    b.ToTable("Users", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Users_Erased", "\"ErasedAt\" IS NULL OR \"IsDisabled\"");
+                        });
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.UserAvatar", b =>

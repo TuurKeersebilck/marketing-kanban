@@ -39,6 +39,8 @@ docker compose start backend frontend
 
 Without "Backup is fine" there is no backup. Keep a copy on another machine, with your `.env`. Treat it like the app itself: everything people wrote and uploaded is in there.
 
+**A backup also has the people you erased since** (Settings → Users → Erase personal data). Throw old backups away after a fixed time, and until then keep a note of who you erased: after putting a backup back, erase them again. Versions before 0.14.0 can't do that, so after going back to one of those, do it as soon as you have updated again.
+
 **Going back to an earlier version** always takes the backup from before the update: an older version can't work with a database that a newer one has changed. What people did since that backup is lost, so make a backup of now first if you may still need it.
 
 1. In `docker-compose.yml`, replace `:latest` by the version you had, like `:0.12.0`, for both the backend and the frontend. The profile menu in the app shows the version. Skip this step to only put back a backup of the version you run
@@ -114,6 +116,14 @@ You can add or remove Google later. **[Set up Google sign-in, step by step](docs
 
 The first Workspace Admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the database has no users. With Google set up you can leave the password out: that address then gets a link to connect its Google account (so email has to work).
 
+## Privacy notice and terms
+
+Whoever runs an installation is responsible for the data in it, and for telling people how it is handled. The people who make this project have no access to your installation and get no data from it.
+
+A Workspace Admin can write or paste a privacy notice and terms of use in **Settings → Workspace → General**. Each gets a page that anyone can read (`/privacy` and `/terms`), linked where people sign in or accept an invitation. **[An example privacy notice to fill in](docs/privacy-notice.md)** lists what the app keeps, for how long, and who else can receive it. It is a starting point, not legal advice.
+
+When someone who left asks to be removed, a Workspace Admin disables them in **Settings → Users** and then chooses **Erase personal data**. Their name becomes "Deleted user" and what is only about them goes; the tickets, comments and files they made stay. Names that people typed themselves, server logs and backups are up to you.
+
 ## AI assistants (MCP)
 
 People can connect Claude, or another assistant that supports the Model Context Protocol, to their own account. There is nothing to configure on the server:
@@ -141,6 +151,15 @@ docker compose exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" 
 ```
 
 `scripts/demo-remove.sql` takes it out again the same way, with everything added to those boards since. The demo people can't sign in and get no email.
+
+## Licences
+
+The app has the [MIT licence](LICENSE). The images also contain the work of others, each with its own licence:
+
+- **Frontend:** `<APP_URL>/licences.txt`, linked at the bottom of Help
+- **Backend:** `docker compose exec backend cat licences.txt`
+
+The build makes both lists, so they are about exactly what is in that image. It fails when a package has no licence, or one that isn't on our short list (`frontend/licences.ts`, `backend/tools/MarketingKanban.Licences`).
 
 ## Develop
 

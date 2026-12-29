@@ -96,12 +96,12 @@ public sealed class ActivityService(IAppDbContext db, IAccessService access, Del
         return page.Select(a => restorable.TryGetValue(a.Id, out var deletion) ? a with { Deletion = deletion } : a).ToList();
     }
 
-    /// <summary>Everyone who did something on this board, also people who left it since: for the filter.</summary>
+    /// <summary>Everyone who did something on this board, also people who left it since: for the filter. Nobody who was erased (#240).</summary>
     public async Task<IReadOnlyList<UserRefDto>> PeopleAsync(Guid boardId, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
         // The first line of each person, not Any(): for that Postgres reads the whole table, once for everyone who did nothing here.
-        return await db.Users.AsNoTracking()
+        return await db.Users.AsNoTracking().Where(u => u.ErasedAt == null)
             .Where(u => db.TicketActivity.Where(a => a.BoardId == boardId && a.ActorId == u.Id).OrderBy(a => a.CreatedAt).Select(a => (Guid?)a.Id).FirstOrDefault() != null
                 || db.BoardActivity.Where(a => a.BoardId == boardId && a.ActorId == u.Id).OrderBy(a => a.CreatedAt).Select(a => (Guid?)a.Id).FirstOrDefault() != null)
             .OrderBy(u => u.DisplayName).ThenBy(u => u.Id)

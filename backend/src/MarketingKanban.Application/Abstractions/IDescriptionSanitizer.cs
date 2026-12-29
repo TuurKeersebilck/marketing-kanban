@@ -27,6 +27,12 @@ public interface IDescriptionSanitizer
     /// </summary>
     string? SanitizeComment(string? html);
 
+    /// <summary>
+    /// The privacy notice or the terms (#239): headings, text formatting, quotes, lists, links and rules. No images or
+    /// checklists. Null for no content.
+    /// </summary>
+    string? SanitizeLegalText(string? html);
+
     /// <summary>The user ids of the mentions in a sanitized comment (#94), each once, in order.</summary>
     IReadOnlyList<Guid> MentionIds(string html);
 
@@ -35,6 +41,9 @@ public interface IDescriptionSanitizer
     /// name of now, whatever the client sent), and every other mention turned back into its plain text.
     /// </summary>
     string ResolveMentions(string html, IReadOnlyDictionary<Guid, string> names);
+
+    /// <summary>A sanitized comment with the mentions of this one person written as "@Name", and the others left as they are (#240).</summary>
+    string RenameMention(string html, Guid userId, string name);
 
     /// <summary>The words of a sanitized description, blocks separated by a space, for search. Null for none.</summary>
     string? PlainText(string? html);

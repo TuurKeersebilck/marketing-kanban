@@ -11,14 +11,18 @@ public sealed class BoardLog(IAppDbContext db, ICurrentUser currentUser, TimePro
 {
     private int _step;
 
+    /// <param name="personId">Whose name <paramref name="name"/> is. The other two: whose names are in the values. Always with
+    /// the name, or erasing that person leaves it here (#240).</param>
     /// <param name="actorId">Only when it isn't the caller: someone accepting an invitation isn't signed in yet.</param>
     public BoardActivity Add(Guid boardId, BoardSubject subject, BoardAction action, string name, string? oldValue = null, string? newValue = null,
-        BoardDetail? detail = null, int? ticketNumber = null, Guid? actorId = null)
+        BoardDetail? detail = null, int? ticketNumber = null, Guid? actorId = null,
+        Guid? personId = null, IReadOnlyList<Guid>? oldPeople = null, IReadOnlyList<Guid>? newPeople = null)
     {
         var row = new BoardActivity
         {
             Id = Guid.NewGuid(), Step = _step++, BoardId = boardId, ActorId = actorId ?? currentUser.UserId, Subject = subject, Action = action,
             Detail = detail, Name = name, TicketNumber = ticketNumber, OldValue = oldValue, NewValue = newValue, CreatedAt = time.GetUtcNow(),
+            PersonId = personId, OldPeople = [.. oldPeople ?? []], NewPeople = [.. newPeople ?? []],
         };
         db.BoardActivity.Add(row);
         return row;
@@ -32,10 +36,11 @@ public sealed class BoardLog(IAppDbContext db, ICurrentUser currentUser, TimePro
     }
 
     /// <summary>Nothing when old and new are the same.</summary>
-    public void Changed(Guid boardId, BoardSubject subject, string name, BoardDetail detail, string? oldValue, string? newValue)
+    public void Changed(Guid boardId, BoardSubject subject, string name, BoardDetail detail, string? oldValue, string? newValue,
+        Guid? personId = null, IReadOnlyList<Guid>? oldPeople = null, IReadOnlyList<Guid>? newPeople = null)
     {
         if (oldValue != newValue)
-            Add(boardId, subject, BoardAction.Changed, name, oldValue, newValue, detail);
+            Add(boardId, subject, BoardAction.Changed, name, oldValue, newValue, detail, personId: personId, oldPeople: oldPeople, newPeople: newPeople);
     }
 
     /// <summary>

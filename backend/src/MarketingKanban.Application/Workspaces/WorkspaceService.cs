@@ -8,8 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MarketingKanban.Application.Workspaces;
 
-/// <summary>What anyone may see, also before signing in: the login page and emails show it.</summary>
-public sealed record WorkspaceInfo(string Name, string? LogoUrl, bool GoogleSignIn);
+/// <summary>
+/// What anyone may see, also before signing in: the login page and emails show it. Read on every visit, so it only says
+/// whether there is a privacy notice or terms (#239), never their text.
+/// </summary>
+public sealed record WorkspaceInfo(string Name, string? LogoUrl, bool GoogleSignIn, bool HasPrivacyNotice, bool HasTerms);
 
 public sealed record WorkspaceSettings(string Name, string TimeZone, string? LogoUrl, bool McpEnabled);
 
@@ -23,8 +26,15 @@ public sealed class WorkspaceService(IAppDbContext db, IAccessService access, Si
 
     public async Task<WorkspaceInfo> GetInfoAsync(CancellationToken ct)
     {
-        var w = await Current().Select(w => new { w.Name, HasLogo = w.LogoContentType != null, w.LogoVersion }).SingleAsync(ct);
-        return new WorkspaceInfo(w.Name, w.HasLogo ? LogoPath(w.LogoVersion) : null, signIn.HasGoogle);
+        var w = await Current().Select(w => new
+        {
+            w.Name,
+            HasLogo = w.LogoContentType != null,
+            w.LogoVersion,
+            HasPrivacyNotice = db.LegalTexts.Any(t => t.Kind == LegalTextKind.Privacy),
+            HasTerms = db.LegalTexts.Any(t => t.Kind == LegalTextKind.Terms),
+        }).SingleAsync(ct);
+        return new WorkspaceInfo(w.Name, w.HasLogo ? LogoPath(w.LogoVersion) : null, signIn.HasGoogle, w.HasPrivacyNotice, w.HasTerms);
     }
 
     public async Task<WorkspaceSettings> GetSettingsAsync(CancellationToken ct)

@@ -21,10 +21,15 @@ import RolesTable from "../RolesTable.vue";
     <li>There is no public sign-up: people join by invitation.</li>
     <li>Workspace Admins invite in <strong>Settings → Users</strong>, and choose there which role and which boards the person gets: everything is ready when they accept. Board Admins add people to their board in <strong>Board settings → Members</strong> by email address: someone with an account is added at once, anyone else gets an invite email.</li>
     <li>An invite link works once and for 7 days. Everyone has one invitation at a time: when someone is invited from another board too, that board is added to it, and they get a new link for everything. The older link stops working.</li>
-    <li>Who still has to accept is listed above the people in <strong>Settings → Users</strong>, with the time left. There you change the role and boards, send the invitation again (also when it expired), or withdraw it. Board Admins see the invitations for their own board under its members.</li>
+    <li>Who still has to accept is listed above the people in <strong>Settings → Users</strong>, with the time left. There you change the role and boards, send the invitation again (also when it expired), or withdraw it. One that nobody accepted is removed 30 days after it expired. Board Admins see the invitations for their own board under its members.</li>
     <li>A board always keeps at least one Board Admin, and the workspace at least one Workspace Admin.</li>
     <li>A disabled user can't sign in and gets no email, but stays visible on their old tickets. Enabling them restores everything. Invitations they sent keep working, unless you choose to withdraw them too: you are asked when you disable them.</li>
+    <li>When someone who left asks to be removed, a Workspace Admin first disables them in <strong>Settings → Users</strong>, and then chooses <strong>Erase personal data</strong>. Their name becomes "Deleted user" everywhere, also in comments and in the history, and their email address, picture and settings go. They are taken off their boards and tickets; the tickets, comments and files they made stay. What people typed themselves, such as a name in a description, isn't changed. This can't be undone.</li>
   </ul>
+
+  <h3>Privacy notice and terms</h3>
+  <p>Your workspace can have a privacy notice (how it handles your data) and terms of use. When they are there, you find them in your profile menu at the bottom of the sidebar, under the sign-in and invitation forms, and in the invitation email. Anyone can read them, also without an account.</p>
+  <p>Workspace Admins write or paste them in <strong>Settings → Workspace → General</strong>, under Privacy and terms. A text is public as soon as it is saved. Tables become a few lines per row when you paste them, and images are left out. Saving an empty text takes the page and the links to it away.</p>
 
   <h3>Your account</h3>
   <p>In <RouterLink to="/settings/account">Settings → Profile</RouterLink> you change your name and your profile picture. Your picture is shown instead of your initials on cards, tickets and comments; the middle square of the image is used, and removing it brings the initials back. Your email address can't be changed in the app.</p>

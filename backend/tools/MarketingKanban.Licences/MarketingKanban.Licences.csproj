@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A build tool (#241), not part of the app: the Dockerfile runs it after publishing. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Accepted/*.txt" LogicalName="%(Filename)" />
+  </ItemGroup>
+
+</Project>

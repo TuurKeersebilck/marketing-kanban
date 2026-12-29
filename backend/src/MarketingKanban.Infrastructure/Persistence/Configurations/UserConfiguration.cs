@@ -12,5 +12,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.WorkspaceRole).HasConversion<string>().HasMaxLength(20);
         // Identity's EmailIndex, made unique: one account per email (invites rely on it).
         builder.HasIndex(u => u.NormalizedEmail).HasDatabaseName("EmailIndex").IsUnique();
+        // Safety net: enabling someone at the moment they are erased can't bring the account back (#240).
+        builder.ToTable(t => t.HasCheckConstraint("CK_Users_Erased", "\"ErasedAt\" IS NULL OR \"IsDisabled\""));
     }
 }

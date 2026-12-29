@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
+import LegalLinks from "@/components/common/LegalLinks.vue";
 import StatusGlyph from "@/components/common/StatusGlyph.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { swatchClass } from "@/lib/swatch";
@@ -136,6 +137,7 @@ const nameSize = computed(() =>
             </p>
           </div>
           <slot />
+          <LegalLinks class="mt-8" />
         </div>
       </div>
     </div>

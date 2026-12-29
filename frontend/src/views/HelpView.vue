@@ -177,7 +177,11 @@ usePageTitle(computed(() => (topic.value ? `${topic.value.title} · Help` : "Hel
           </li>
         </ul>
         <!-- Which version this installation runs (#167): worth giving when asking about a problem. -->
-        <p class="mt-10 text-xs text-muted-foreground tabular-nums" data-testid="help-version">{{ APP_NAME }} version {{ versionLabel }}</p>
+        <div class="mt-10 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <p class="tabular-nums" data-testid="help-version">{{ APP_NAME }} version {{ versionLabel }}</p>
+          <!-- Made by the build (licences.ts, #241): a file, not a page of the app. -->
+          <a href="/licences.txt" target="_blank" rel="noopener" class="underline underline-offset-2 hover:text-foreground" data-testid="help-licences">Open source licences</a>
+        </div>
       </template>
     </section>
   </div>

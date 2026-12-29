@@ -159,11 +159,16 @@ public class AuthorizationContractTests
         ["GET /api/users/lookup"] = EndpointInventory.Authenticated,
         ["POST /api/users/{userId:guid}/disable"] = Requires(Permission.WorkspaceManageUsers),
         ["POST /api/users/{userId:guid}/enable"] = Requires(Permission.WorkspaceManageUsers),
+        ["POST /api/users/{userId:guid}/erase"] = Requires(Permission.WorkspaceManageUsers),
         ["PUT /api/users/{userId:guid}/role"] = Requires(Permission.WorkspaceManageUsers),
         // Name and logo: shown on the login page before signing in, and in emails.
         ["GET /api/workspace"] = Anonymous,
         // Mail clients load the logo from emails without a session. Only png/jpeg/webp, nosniff.
         ["GET /api/workspace/logo"] = Anonymous,
+        // The privacy notice and terms (#239): people read them before they have an account.
+        ["GET /api/legal/{kind}"] = Anonymous,
+        ["GET /api/settings/legal"] = Requires(Permission.WorkspaceManageSettings),
+        ["PUT /api/settings/legal/{kind}"] = Requires(Permission.WorkspaceManageSettings),
         ["PUT /api/settings/mcp"] = Requires(Permission.WorkspaceManageSettings),
         // AI assistants (#156). Only a bearer token of an approved connection, never the session cookie.
         ["POST /api/mcp/"] = $"Schemes:{MarketingKanban.Api.Mcp.McpTokenHandler.SchemeName}",

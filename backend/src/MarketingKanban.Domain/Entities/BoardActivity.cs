@@ -94,6 +94,15 @@ public class BoardActivity
     public int? TicketNumber { get; set; }
     public string? OldValue { get; set; }
     public string? NewValue { get; set; }
+
+    /// <summary>
+    /// Whose name <see cref="Name"/> is, and whose names are in the old and the new value: to find them again when that
+    /// person is erased (#240), also after they changed their name. Null and empty on lines from before #240 whose person
+    /// wasn't clear. No foreign key: nothing is read through it.
+    /// </summary>
+    public Guid? PersonId { get; set; }
+    public List<Guid> OldPeople { get; set; } = [];
+    public List<Guid> NewPeople { get; set; } = [];
     public DateTimeOffset CreatedAt { get; set; }
 
     public Board Board { get; set; } = null!;

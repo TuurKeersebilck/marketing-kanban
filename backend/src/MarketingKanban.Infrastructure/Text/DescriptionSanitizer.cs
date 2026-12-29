@@ -72,6 +72,12 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
 
     private static readonly string[] CommentAttributes = ["href", "start", "data-type", "data-id"];
 
+    /// <summary>The privacy notice and the terms (#239): the editor there has no checklists or images.</summary>
+    private static readonly string[] LegalTags =
+        ["p", "br", "h1", "h2", "h3", "strong", "b", "em", "i", "u", "s", "code", "pre", "blockquote", "ul", "ol", "li", "a", "hr"];
+
+    private static readonly string[] LegalAttributes = ["href", "start"];
+
     public bool IsHtml(string text, bool forComment = false) => (forComment ? KnownCommentTag : KnownTag).IsMatch(text);
 
     public string? Sanitize(string? html, Guid boardId) => Clean(html, Tags, Attributes, boardId);
@@ -79,6 +85,8 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
     public string? SanitizeTemplate(string? html) => Clean(html, Tags, Attributes, null);
 
     public string? SanitizeComment(string? html) => Clean(html, CommentTags, CommentAttributes, null, isComment: true);
+
+    public string? SanitizeLegalText(string? html) => Clean(html, LegalTags, LegalAttributes, null);
 
     public IReadOnlyList<Guid> MentionIds(string html)
     {
@@ -100,6 +108,14 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
             else
                 Unwrap(mention);
         }
+        return document.Body!.InnerHtml;
+    }
+
+    public string RenameMention(string html, Guid userId, string name)
+    {
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+        foreach (var mention in Mentions(document).Where(m => Guid.Parse(m.GetAttribute("data-id")!) == userId))
+            mention.TextContent = "@" + name;
         return document.Body!.InnerHtml;
     }
 

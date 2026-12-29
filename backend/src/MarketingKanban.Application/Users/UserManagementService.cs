@@ -32,7 +32,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
     {
         await access.RequireAsync(Permission.WorkspaceManageUsers, ct);
         // Enabled first. Ordered before the projection: EF can't order by a record's constructor argument.
-        return await Project(db.Users.AsNoTracking()
+        return await Project(db.Users.AsNoTracking().Where(u => u.ErasedAt == null)
                 .OrderBy(u => u.IsDisabled).ThenBy(u => u.DisplayName).ThenBy(u => u.Email))
             .ToListAsync(ct);
     }
@@ -45,7 +45,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
             throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
                 new Dictionary<string, string[]> { ["role"] = ["Choose Admin or Member."] });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct) ?? throw UserNotFound();
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && u.ErasedAt == null, ct) ?? throw UserNotFound();
 
         if (user.WorkspaceRole == role)
             return await GetAsync(userId, ct);
@@ -90,7 +90,7 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
             throw new ConflictException("CANNOT_DISABLE_SELF", "You can't disable your own account.");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, ct) ?? throw UserNotFound();
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && u.ErasedAt == null, ct) ?? throw UserNotFound();
 
         if (user.IsDisabled == disabled)
         {
@@ -161,5 +161,5 @@ public sealed class UserManagementService(IAppDbContext db, IAccessService acces
             u.CreatedAt,
             Domain.Entities.User.AvatarUrlOf(u.Id, u.HasAvatar, u.AvatarVersion)));
 
-    private static NotFoundException UserNotFound() => new("USER_NOT_FOUND", "User not found.");
+    internal static NotFoundException UserNotFound() => new("USER_NOT_FOUND", "User not found.");
 }

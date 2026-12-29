@@ -220,7 +220,8 @@ public sealed class RecurringTaskService(
         {
             var ids = before.AssigneeIds.Union(after.AssigneeIds).ToList();
             var names = await db.Users.Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
-            Changed(BoardDetail.Assignees, Names(before.AssigneeIds, names), Names(after.AssigneeIds, names));
+            log.Changed(task.BoardId, BoardSubject.RecurringTicket, task.Title, BoardDetail.Assignees,
+                Names(before.AssigneeIds, names), Names(after.AssigneeIds, names), oldPeople: before.AssigneeIds, newPeople: after.AssigneeIds);
         }
         if (!before.LabelIds.ToHashSet().SetEquals(after.LabelIds))
         {
@@ -230,7 +231,8 @@ public sealed class RecurringTaskService(
         }
     }
 
-    private static string? Names(List<Guid> ids, Dictionary<Guid, string> names) =>
+    /// <summary>The same in every line, also in one written again because someone in it was erased (#240).</summary>
+    internal static string? Names(List<Guid> ids, Dictionary<Guid, string> names) =>
         ids.Count == 0 ? null : string.Join(", ", ids.Select(id => names.GetValueOrDefault(id)).Order());
 
     private static readonly JsonSerializerOptions RuleJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
