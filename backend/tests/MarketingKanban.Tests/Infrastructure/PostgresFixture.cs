@@ -26,6 +26,12 @@ public sealed class PostgresFixture : IAsyncLifetime
     private string _maintenanceConnectionString = string.Empty;
     private int _databaseCounter;
 
+    /// <summary>
+    /// Opened before a test starts. Requests that it sends at once would otherwise take turns: the first gets the one open
+    /// connection and is done before the others have theirs, and a missing lock goes unnoticed (measured, #250).
+    /// </summary>
+    private const int ReadyConnections = 5;
+
     public async Task InitializeAsync()
     {
         await _container.StartAsync();
@@ -51,7 +57,11 @@ public sealed class PostgresFixture : IAsyncLifetime
     {
         var name = $"mk_test_{Interlocked.Increment(ref _databaseCounter)}";
         await ExecuteMaintenanceAsync($"""CREATE DATABASE "{name}" TEMPLATE "{TemplateDb}";""");
-        return ConnectionStringFor(name);
+        var connectionString = ConnectionStringFor(name);
+        var connections = Enumerable.Range(0, ReadyConnections).Select(_ => new NpgsqlConnection(connectionString)).ToList();
+        await Task.WhenAll(connections.Select(c => c.OpenAsync()));
+        foreach (var connection in connections) await connection.DisposeAsync(); // back to the pool, still open
+        return connectionString;
     }
 
     /// <summary>
