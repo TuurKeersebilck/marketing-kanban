@@ -251,6 +251,20 @@ public class TicketDuplicateTests(PostgresFixture fixture) : DatabaseTestBase(fi
     }
 
     [Fact]
+    public async Task The_assignees_keep_their_order()
+    {
+        await SetUpAsync();
+        var original = await Add("t");
+        var order = new[] { _carl, _ann, _bob }; // not by name
+        foreach (var user in order)
+            await Ok(As(_ann).PostAsJsonAsync($"{Url}/tickets/{original}/assignees", new { userId = user.Id }));
+
+        var copy = await Ok(Duplicate(original));
+
+        Assert.Equal(order.Select(u => u.Id), copy.GetProperty("assignees").EnumerateArray().Select(a => a.GetProperty("id").GetGuid()));
+    }
+
+    [Fact]
     public async Task Only_who_may_create_tickets_there_can_duplicate_and_a_refusal_uses_no_number()
     {
         await SetUpAsync();

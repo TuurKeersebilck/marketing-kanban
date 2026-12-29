@@ -736,16 +736,59 @@ describe("TicketPanel", () => {
       wrapper.unmount();
     });
 
-    it("says why it failed, and is only there with TicketCreate", async () => {
-      vi.mocked(ticketService.duplicate).mockReset().mockRejectedValue({ isAxiosError: true, response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Ticket not found." } } });
+    it("saves what was changed while the copy was being made", async () => {
+      let answer!: (t: Ticket) => void;
+      vi.mocked(ticketService.update).mockReset().mockResolvedValue(ticket({ title: "Renamed", version: 8 }));
+      vi.mocked(ticketService.duplicate).mockReset().mockImplementation(() => new Promise((resolve) => (answer = resolve)));
       const wrapper = await mountPanel();
       button()!.click();
       await flushPromises();
-      expect(error).toHaveBeenCalledWith("Ticket not found.");
+
+      (await typeTitle("Renamed")).dispatchEvent(new Event("blur"));
+      await flushPromises();
+      expect(ticketService.update).not.toHaveBeenCalled();
+      answer(copy);
+      await flushPromises();
+
+      expect(ticketService.update).toHaveBeenCalledTimes(1);
+      expect(wrapper.emitted("duplicated")).toHaveLength(1);
+      wrapper.unmount();
+    });
+
+    it("makes no copy without a description that is too long to save", async () => {
+      vi.mocked(ticketService.duplicate).mockReset().mockResolvedValue(copy);
+      const wrapper = await mountPanel();
+      (wrapper.vm as unknown as DescriptionVm).onDescription("<p>" + "x".repeat(100_000) + "</p>");
+      await flushPromises();
+
+      button()!.click();
+      await flushPromises();
+
+      expect(ticketService.duplicate).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith("The description is too long to save. Shorten it first, or the copy won't have your last changes.");
+      wrapper.unmount();
+    });
+
+    it("says why it failed, and closes a ticket that was deleted meanwhile", async () => {
+      vi.mocked(ticketService.duplicate).mockReset()
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 403, data: { code: "FORBIDDEN", message: "You can't do this." } } })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 404, data: { code: "TICKET_NOT_FOUND", message: "Ticket not found." } } });
+      const wrapper = await mountPanel();
+      button()!.click();
+      await flushPromises();
+      expect(error).toHaveBeenLastCalledWith("You can't do this.");
+      expect(wrapper.emitted("close")).toBeUndefined();
+
+      button()!.click();
+      await flushPromises();
+      expect(error).toHaveBeenLastCalledWith("Ticket not found.");
+      expect(wrapper.emitted("removed")).toEqual([["t1"]]);
+      expect(wrapper.emitted("close")).toHaveLength(1);
       expect(wrapper.emitted("duplicated")).toBeUndefined();
       wrapper.unmount();
-      document.body.innerHTML = "";
+    });
 
+    it("is only there with TicketCreate", async () => {
       const other = await mountPanel(board(["BoardView", "TicketEdit"]));
       expect(button()).toBeNull();
       other.unmount();

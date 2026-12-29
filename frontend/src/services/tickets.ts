@@ -139,7 +139,7 @@ export const ticketService = {
   async create(boardId: string, columnId: string, title: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets`, { columnId, title })).data;
   },
-  /** A copy right below it; of a done or archived ticket at the bottom of the first column that isn't started. */
+  /** A copy right below it; of a done or archived ticket at the bottom of the first To do column (without one: started, then backlog). */
   async duplicate(boardId: string, ticketId: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/duplicate`)).data;
   },

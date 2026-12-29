@@ -804,6 +804,10 @@ async function onDuplicate() {
 async function duplicate() {
   if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
   const current = ticket.value;
+  if (descriptionTooLong.value && editable.value) {
+    toast.error("The description is too long to save. Shorten it first, or the copy won't have your last changes.");
+    return;
+  }
   if (unsaved.value) {
     // Something that didn't arrive before (Retry): the copy would miss it. When it fails again, that says why.
     await save();
@@ -813,10 +817,16 @@ async function duplicate() {
   try {
     emit("duplicated", current, await ticketService.duplicate(current.boardId, current.id));
   } catch (err) {
-    toast.error(toApiError(err).message);
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    }
   } finally {
     busy.value = false;
   }
+  void save(); // what was changed meanwhile was skipped
 }
 
 const onToggleAssignee = (userId: string, assign: boolean) =>

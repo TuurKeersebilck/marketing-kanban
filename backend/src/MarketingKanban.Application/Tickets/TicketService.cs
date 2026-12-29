@@ -240,7 +240,7 @@ public sealed class TicketService(
 
     /// <summary>
     /// A copy of a ticket (#258), made by the caller: right below it, or for a done or archived one at the bottom of the
-    /// first column that isn't started, so the copy isn't done right away. Copied: title, description (its checklists
+    /// first Unstarted column (else the first Started one, else the backlog), so the copy isn't done right away. Copied: title, description (its checklists
     /// unticked, its images shared, see <see cref="Attachments.InlineImages"/>), priority, labels, custom fields, and the
     /// assignees who can still be assigned. Not: due date, comments, files, watchers and history.
     /// </summary>
@@ -255,7 +255,7 @@ public sealed class TicketService(
         var original = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId).Select(t => new
         {
             t.Number, t.Board.Prefix, t.Title, t.Description, t.Priority, t.ColumnId, t.IsArchived,
-            Assignees = t.Assignees.Select(a => a.UserId).ToList(),
+            Assignees = t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName).Select(a => a.UserId).ToList(),
             Labels = t.Labels.Select(l => l.LabelId).ToList(),
             Fields = t.FieldValues.Select(v => new { v.FieldId, v.OptionId, v.Value }).ToList(),
         }).AsSplitQuery().SingleOrDefaultAsync(ct) ?? throw NotFound();
@@ -280,8 +280,10 @@ public sealed class TicketService(
         };
         copy.SetDescription(sanitizer.Untick(original.Description), sanitizer);
         db.Tickets.Add(copy);
-        var assignees = await Assignable(boardId).Where(u => original.Assignees.Contains(u.Id)).Select(u => u.Id).ToListAsync(ct);
-        db.TicketAssignees.AddRange(assignees.Select(userId => new TicketAssignee { TicketId = id, UserId = userId, AssignedAt = now }));
+        var assignable = await Assignable(boardId).Where(u => original.Assignees.Contains(u.Id)).Select(u => u.Id).ToListAsync(ct);
+        var assignees = original.Assignees.Where(assignable.Contains).ToList();
+        // A microsecond apart, the smallest step the database keeps: they show in the order they were assigned.
+        db.TicketAssignees.AddRange(assignees.Select((userId, i) => new TicketAssignee { TicketId = id, UserId = userId, AssignedAt = now.AddMicroseconds(i) }));
         db.TicketWatchers.AddRange(assignees.Union([me]).Select(userId => new TicketWatcher { TicketId = id, UserId = userId, AddedAt = now }));
         db.TicketLabels.AddRange(original.Labels.Select(labelId => new TicketLabel { TicketId = id, LabelId = labelId }));
         db.TicketFieldValues.AddRange(original.Fields.Select(f => new TicketFieldValue { TicketId = id, FieldId = f.FieldId, OptionId = f.OptionId, Value = f.Value }));
