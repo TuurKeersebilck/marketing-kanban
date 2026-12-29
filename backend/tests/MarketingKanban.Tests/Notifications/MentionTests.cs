@@ -151,6 +151,26 @@ public class MentionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_mention_switched_off_before_the_email_goes_doesnt_set_its_ticket_apart()
+    {
+        await SetUpAsync();
+        var (todo, done) = (_board.Columns.Single(c => c.Name == "To Do").Id, _board.Columns.Single(c => c.Name == "Done").Id);
+        var other = (await Json(await As(_author).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets", new { columnId = todo, title = "Newsletter" }))).GetProperty("id").GetGuid();
+        await As(_watcher).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{other}/watchers", new { userId = _watcher.Id });
+        foreach (var ticket in new[] { _ticket, other })
+            await As(_author).PostAsJsonAsync($"/api/boards/{_board.Id}/tickets/{ticket}/move", new { columnId = done });
+        await Comment($"<p>{Mention(_watcher)} can you check?</p>");
+        await As(_watcher).PutAsJsonAsync("/api/me/notifications/Mentioned", new { enabled = false });
+
+        await Digest();
+
+        var mail = Assert.Single(MailsTo(_watcher));
+        Assert.Equal("2 tickets updated", mail.Subject);
+        Assert.DoesNotContain("mentioned you", mail.TextBody);
+        Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Fact]
     public async Task Someone_mentioned_gets_mentioned_you_watching_or_not_and_a_watcher_not_also_commented()
     {
         await SetUpAsync();

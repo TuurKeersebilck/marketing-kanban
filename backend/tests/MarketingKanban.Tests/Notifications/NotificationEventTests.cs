@@ -457,6 +457,54 @@ public class NotificationEventTests(PostgresFixture fixture) : DatabaseTestBase(
     }
 
     [Fact]
+    public async Task Failing_before_its_own_five_minutes_doesnt_cost_a_change_a_try()
+    {
+        await SetUpAsync();
+        var later = await AddTicket("Later", _ann);
+        await NewContext().Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION refuse_all() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+            CREATE TRIGGER refuse_all BEFORE INSERT ON "EmailMessages" FOR EACH ROW EXECUTE FUNCTION refuse_all();
+            """);
+        await Move("Done");
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await Move(later, "Done");
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        await Digest();
+        await Digest();
+        Assert.Equal(2, NewContext().PendingNotifications.Single(n => n.RecipientId == _ann.Id && n.TicketId == _ticket).Attempts);
+        Assert.Equal(0, NewContext().PendingNotifications.Single(n => n.RecipientId == _ann.Id && n.TicketId == later).Attempts);
+
+        await NewContext().Database.ExecuteSqlRawAsync("""DROP TRIGGER refuse_all ON "EmailMessages";""");
+        await Digest();
+        Assert.Equal("SOC-001 Launch campaign", Assert.Single(MailsTo(_ann)).Subject);
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await Digest();
+        Assert.Single(MailsTo(_ann), m => m.Subject == "SOC-002 Later");
+        Assert.Empty(NewContext().PendingNotifications);
+    }
+
+    [Fact]
+    public async Task Changes_that_cant_be_read_dont_hold_up_other_people()
+    {
+        await SetUpAsync();
+        await Move("Done");
+        // Ann's is the oldest, so first in line, and of a kind this version doesn't know.
+        await NewContext().Database.ExecuteSqlAsync($"""
+            UPDATE "PendingNotifications" SET "Event" = 'FromALaterVersion', "CreatedAt" = "CreatedAt" - interval '1 minute' WHERE "RecipientId" = {_ann.Id}
+            """);
+
+        Assert.Equal(1, await DigestAfterWindow());
+
+        Assert.Single(MailsTo(_bob));
+        Assert.Equal(1, await NewContext().PendingNotifications.CountAsync());
+        await Digest();
+        await Digest();
+        Assert.Equal(0, await NewContext().PendingNotifications.CountAsync()); // given up, like any other that keeps failing
+        Assert.Empty(MailsTo(_ann));
+    }
+
+    [Fact]
     public void Excerpts_never_split_an_emoji()
     {
         var excerpt = TicketNotifier.Excerpt("<p>" + new string('x', 198) + "😀 and more</p>");

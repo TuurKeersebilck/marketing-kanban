@@ -68,20 +68,34 @@ public sealed class NotificationDigestProcessor(
         var queued = 0;
         foreach (var recipientId in recipients)
         {
-            var waiting = await db.PendingNotifications.AsNoTracking().Where(n => n.RecipientId == recipientId)
-                .OrderBy(n => n.CreatedAt).ThenBy(n => n.Id).ToListAsync(ct);
-            foreach (var rows in Emails(waiting).Where(e => e[0].CreatedAt <= cutoff))
+            var waiting = db.PendingNotifications.Where(n => n.RecipientId == recipientId);
+            HashSet<NotificationEvent> wanted;
+            List<List<PendingNotification>> emails;
+            try
+            {
+                var rows = await waiting.AsNoTracking().OrderBy(n => n.CreatedAt).ThenBy(n => n.Id).ToListAsync(ct);
+                wanted = await WantedAsync(recipientId, rows, ct);
+                emails = Emails(rows, wanted).Where(e => e[0].CreatedAt <= cutoff).ToList();
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Something that can't be read mustn't hold up other people either.
+                await FailedAsync(recipientId, waiting.Where(n => n.CreatedAt <= cutoff), cutoff, ex, ct);
+                continue;
+            }
+            foreach (var rows in emails)
             {
                 try
                 {
-                    if (await SendAsync(recipientId, rows, ct))
+                    if (await SendAsync(recipientId, rows, wanted, ct))
                         queued++;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     // One bad email mustn't hold up the others: tried again on the next passes, then dropped.
                     db.ChangeTracker.Clear();
-                    await FailedAsync(recipientId, rows, ex, ct);
+                    var ids = rows.Select(n => n.Id).ToList();
+                    await FailedAsync(recipientId, db.PendingNotifications.Where(n => ids.Contains(n.Id)), cutoff, ex, ct);
                 }
                 finally
                 {
@@ -94,36 +108,50 @@ public sealed class NotificationDigestProcessor(
 
     /// <summary>
     /// One person's waiting changes, oldest first, split into emails that each keep that order: a ticket with a
-    /// mention, or on its last try, by itself, and all others together.
+    /// mention (unless they switched those off), or on its last try, by itself, and all others together.
     /// </summary>
-    private static IEnumerable<List<PendingNotification>> Emails(IEnumerable<PendingNotification> waiting) =>
+    private static IEnumerable<List<PendingNotification>> Emails(IEnumerable<PendingNotification> waiting, IReadOnlySet<NotificationEvent> wanted) =>
         waiting.GroupBy(n => n.TicketId)
-            .GroupBy(t => t.Any(n => n.Event == NotificationEvent.Mentioned || n.Attempts >= MaxAttempts - 1) ? t.Key : (Guid?)null)
+            .GroupBy(t => t.Any(n => (n.Event == NotificationEvent.Mentioned && wanted.Contains(n.Event)) || n.Attempts >= MaxAttempts - 1)
+                ? t.Key : (Guid?)null)
             .Select(email => email.SelectMany(t => t).OrderBy(n => n.CreatedAt).ThenBy(n => n.Id).ToList());
 
-    private async Task FailedAsync(Guid recipientId, IReadOnlyCollection<PendingNotification> email, Exception ex, CancellationToken ct)
+    /// <summary>Of the kinds of changes that wait, those they get by email now: they can have switched one off since.</summary>
+    private async Task<HashSet<NotificationEvent>> WantedAsync(Guid recipientId, IEnumerable<PendingNotification> waiting, CancellationToken ct)
     {
-        var ids = email.Select(n => n.Id).ToList();
-        var rows = db.PendingNotifications.Where(n => ids.Contains(n.Id));
-        await rows.ExecuteUpdateAsync(s => s.SetProperty(n => n.Attempts, n => n.Attempts + 1), ct);
+        var wanted = new HashSet<NotificationEvent>();
+        foreach (var e in waiting.Select(r => r.Event).Distinct())
+            if ((await preferences.WhoWantsAsync([recipientId], e, ct)).Contains(recipientId))
+                wanted.Add(e);
+        return wanted;
+    }
+
+    /// <summary>
+    /// Counts a try against these rows and drops them after the last. Not against a change that only went along with
+    /// older ones: its own five minutes, and so its own tries, are still to come.
+    /// </summary>
+    private async Task FailedAsync(Guid recipientId, IQueryable<PendingNotification> rows, DateTimeOffset cutoff, Exception ex, CancellationToken ct)
+    {
+        await rows.Where(n => n.CreatedAt <= cutoff).ExecuteUpdateAsync(s => s.SetProperty(n => n.Attempts, n => n.Attempts + 1), ct);
         if (await rows.AnyAsync(n => n.Attempts >= MaxAttempts, ct))
         {
+            var tickets = await rows.Select(n => n.TicketId).Distinct().ToListAsync(ct);
             var dropped = await rows.ExecuteDeleteAsync(ct);
-            logger.LogError(ex, "Notification digest for ticket {TicketId} failed {Attempts} times; dropped {Count} changes for {RecipientId}",
-                email.First().TicketId, MaxAttempts, dropped, recipientId);
+            logger.LogError(ex, "Notification digest for {RecipientId} failed {Attempts} times; dropped {Count} changes on tickets {TicketIds}",
+                recipientId, MaxAttempts, dropped, tickets);
         }
         else
-            logger.LogWarning(ex, "Notification digest of {Count} changes for {RecipientId} failed; trying again on the next pass", ids.Count, recipientId);
+            logger.LogWarning(ex, "Notification digest for {RecipientId} failed; trying again on the next pass", recipientId);
     }
 
     /// <summary>One email's changes: queued (what the recipient may still get, and wants), then deleted, in one save.</summary>
-    private async Task<bool> SendAsync(Guid recipientId, IReadOnlyList<PendingNotification> rows, CancellationToken ct)
+    private async Task<bool> SendAsync(Guid recipientId, IReadOnlyList<PendingNotification> rows, IReadOnlySet<NotificationEvent> wanted, CancellationToken ct)
     {
         var recipient = await db.Users.Where(u => u.Id == recipientId)
             .Select(u => new { u.Email, u.IsDisabled, SeesEveryBoard = SeeEveryBoard.Contains(u.WorkspaceRole) })
             .SingleAsync(ct);
         string? skipped = recipient.IsDisabled ? "disabled" : recipient.Email is not { Length: > 0 } ? "no email address" : null;
-        var updates = skipped is null ? await UpdatesAsync(recipientId, recipient.SeesEveryBoard, rows, ct) : [];
+        var updates = skipped is null ? await UpdatesAsync(recipientId, recipient.SeesEveryBoard, rows, wanted, ct) : [];
         if (skipped is null && updates.Count == 0)
             skipped = NotSentAfterAll;
 
@@ -151,7 +179,8 @@ public sealed class NotificationDigestProcessor(
     /// unwatched or switched off in the last five minutes are left out. "Assigned you" and "mentioned you" don't
     /// need watching.
     /// </summary>
-    private async Task<IReadOnlyList<Update>> UpdatesAsync(Guid recipientId, bool seesEveryBoard, IReadOnlyList<PendingNotification> rows, CancellationToken ct)
+    private async Task<IReadOnlyList<Update>> UpdatesAsync(Guid recipientId, bool seesEveryBoard, IReadOnlyList<PendingNotification> rows,
+        IReadOnlySet<NotificationEvent> wanted, CancellationToken ct)
     {
         var ids = rows.Select(r => r.TicketId).Distinct().ToList();
         var tickets = await db.Tickets
@@ -160,10 +189,6 @@ public sealed class NotificationDigestProcessor(
             .ToDictionaryAsync(t => t.Id, ct);
         var watched = (await db.TicketWatchers.Where(w => w.UserId == recipientId && ids.Contains(w.TicketId))
             .Select(w => w.TicketId).ToListAsync(ct)).ToHashSet();
-        var wanted = new HashSet<NotificationEvent>();
-        foreach (var e in rows.Select(r => r.Event).Distinct())
-            if ((await preferences.WhoWantsAsync([recipientId], e, ct)).Contains(recipientId))
-                wanted.Add(e);
 
         return rows
             .Where(r => tickets.ContainsKey(r.TicketId) && wanted.Contains(r.Event)
