@@ -12,6 +12,8 @@ public sealed class BoardActivityConfiguration : IEntityTypeConfiguration<BoardA
         builder.Property(a => a.Action).HasConversion<string>().HasMaxLength(20);
         builder.Property(a => a.Detail).HasConversion<string>().HasMaxLength(20);
         builder.Property(a => a.Name).IsRequired();
+        builder.Property(a => a.OldPeople).HasDefaultValueSql("'{}'::uuid[]");
+        builder.Property(a => a.NewPeople).HasDefaultValueSql("'{}'::uuid[]");
         builder.HasIndex(a => new { a.BoardId, a.CreatedAt }); // the Activity tab, newest first
         builder.HasOne(a => a.Board).WithMany().HasForeignKey(a => a.BoardId).OnDelete(DeleteBehavior.Cascade);
         // Users are disabled, never deleted.

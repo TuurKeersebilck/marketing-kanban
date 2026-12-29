@@ -79,8 +79,7 @@ public sealed class CommentService(
     public async Task<CommentDto> EditAsync(Guid boardId, Guid commentId, string body, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketComment, boardId, ct);
-        var written = ValidBody(body);
-        body = await WithMentionsAsync(written, boardId, ct);
+        body = ValidBody(body);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockBoardAsync(boardId, ct); // neither it nor its ticket can be deleted before this is saved
         var comment = await db.Comments.Include(c => c.Ticket)
@@ -90,11 +89,10 @@ public sealed class CommentService(
         if (comment.Ticket.IsArchived)
             throw Archived();
 
+        body = await WithMentionsAsync(body, boardId, ct, before: comment.Body);
         if (comment.Body != body)
         {
-            // Taken out by the author. Compared with what they wrote: a mention of someone disabled or off the board turns
-            // into plain text in the body, but wasn't taken out.
-            var takenOut = sanitizer.MentionIds(comment.Body).Except(sanitizer.MentionIds(written)).Intersect(comment.NotifiedMentions).ToList();
+            var takenOut = sanitizer.MentionIds(comment.Body).Except(sanitizer.MentionIds(body)).Intersect(comment.NotifiedMentions).ToList();
             var untold = await notifier.NotToldYetAsync(commentId, takenOut, ct);
             comment.NotifiedMentions = comment.NotifiedMentions.Except(untold).ToList(); // put back later, they still hear of it
             comment.Body = body;
@@ -129,7 +127,7 @@ public sealed class CommentService(
         var now = time.GetUtcNow();
         await db.Comments.Where(c => c.Id == commentId).MarkDeletedAsync(now, ct);
         await notifier.WithdrawAsync(comment.TicketId, commentId, ct);
-        var line = Log(boardId, comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, now);
+        var line = Log(boardId, comment.TicketId, TicketActivityType.CommentDeleted, comment.AuthorName, now, comment.AuthorId);
         db.Deletions.Record(DeletedKind.Comment, boardId, commentId, TicketNotifier.Excerpt(comment.Body), currentUser.UserId!.Value, now,
             line.Id, comment.TicketId, comment.AuthorId);
         await db.SaveChangesAsync(ct);
@@ -145,20 +143,23 @@ public sealed class CommentService(
         db.TicketActivity.Add(new TicketActivity
         {
             Id = Guid.NewGuid(), TicketId = comment.TicketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = TicketActivityType.CommentRestored,
-            NewValue = comment.Author.DisplayName, CreatedAt = time.GetUtcNow(),
+            NewValue = comment.Author.DisplayName, NewPersonId = comment.AuthorId, CreatedAt = time.GetUtcNow(),
         });
     }
 
     /// <summary>
     /// Mentions (#94) of people who can be on this board (enabled members and Workspace Admins, like
-    /// assignees) are written with their current name; any other mention becomes plain text.
+    /// assignees) are written with their current name; any other mention becomes plain text. In an edit, someone the
+    /// comment mentioned already stays a mention after they left: as plain text, erasing them wouldn't find the name (#240).
     /// </summary>
-    private async Task<string> WithMentionsAsync(string body, Guid boardId, CancellationToken ct)
+    private async Task<string> WithMentionsAsync(string body, Guid boardId, CancellationToken ct, string? before = null)
     {
         var ids = sanitizer.MentionIds(body);
         if (ids.Count == 0)
             return body;
-        var names = await Assignees.Assignable(db, boardId).Where(u => ids.Contains(u.Id))
+        var already = before is null ? [] : sanitizer.MentionIds(before);
+        var assignable = Assignees.Assignable(db, boardId).Select(u => u.Id);
+        var names = await db.Users.Where(u => ids.Contains(u.Id) && (already.Contains(u.Id) || assignable.Contains(u.Id)))
             .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         var resolved = sanitizer.ResolveMentions(body, names);
         if (resolved.Length > Comment.MaxBodyLength) // a long name can grow it
@@ -195,7 +196,7 @@ public sealed class CommentService(
 
     private static IQueryable<CommentDto> Project(IQueryable<Comment> comments, Rights rights) =>
         comments.Select(c => new CommentDto(
-            c.Id, c.TicketId, new AssigneeDto(c.AuthorId, c.Author.DisplayName, c.Author.IsDisabled, User.AvatarUrlOf(c.AuthorId, c.Author.HasAvatar, c.Author.AvatarVersion)), c.Body,
+            c.Id, c.TicketId, new AssigneeDto(c.AuthorId, c.Author.DisplayName, c.Author.IsDisabled && c.Author.ErasedAt == null, User.AvatarUrlOf(c.AuthorId, c.Author.HasAvatar, c.Author.AvatarVersion)), c.Body,
             c.CreatedAt, c.EditedAt,
             rights.Comment && !c.Ticket.IsArchived && c.AuthorId == rights.UserId,
             rights.Comment && !c.Ticket.IsArchived && (c.AuthorId == rights.UserId || rights.DeleteAny)));
@@ -208,12 +209,12 @@ public sealed class CommentService(
             .SingleOrDefaultAsync(ct) ?? throw NotFound();
     }
 
-    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now)
+    private TicketActivity Log(Guid boardId, Guid ticketId, TicketActivityType type, string? oldValue, DateTimeOffset now, Guid? oldPersonId = null)
     {
         var row = new TicketActivity
         {
             Id = Guid.NewGuid(), TicketId = ticketId, BoardId = boardId, ActorId = currentUser.UserId!.Value, Type = type,
-            OldValue = oldValue, CreatedAt = now,
+            OldValue = oldValue, OldPersonId = oldPersonId, CreatedAt = now,
         };
         db.TicketActivity.Add(row);
         return row;

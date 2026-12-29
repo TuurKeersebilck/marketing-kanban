@@ -14,7 +14,7 @@ public sealed record DisableUserRequest(bool WithdrawInvites = false);
 
 /// <summary>Settings → Users. Inviting goes through POST /api/invites.</summary>
 [Route("api/users")]
-public sealed class UsersController(UserManagementService users) : ApiControllerBase
+public sealed class UsersController(UserManagementService users, UserErasureService erasure) : ApiControllerBase
 {
     [HttpGet]
     [RequiresPermission(Permission.WorkspaceManageUsers)]
@@ -33,4 +33,13 @@ public sealed class UsersController(UserManagementService users) : ApiController
     [HttpPost("{userId:guid}/enable")]
     [RequiresPermission(Permission.WorkspaceManageUsers)]
     public Task<UserDto> Enable(Guid userId, CancellationToken ct) => users.EnableAsync(userId, ct);
+
+    /// <summary>Their personal data, for good (#240). Only of a disabled account.</summary>
+    [HttpPost("{userId:guid}/erase")]
+    [RequiresPermission(Permission.WorkspaceManageUsers)]
+    public async Task<IActionResult> Erase(Guid userId, CancellationToken ct)
+    {
+        await erasure.EraseAsync(userId, ct);
+        return NoContent();
+    }
 }

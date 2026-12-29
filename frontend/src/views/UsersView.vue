@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { Ban, CircleCheck, Ellipsis, ShieldOff, UserPlus, Users } from "@lucide/vue";
+import { Ban, CircleCheck, Ellipsis, ShieldOff, UserPlus, UserX, Users } from "@lucide/vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
 import OpenInvites from "@/components/settings/OpenInvites.vue";
 import DisableUserDialog from "@/components/settings/DisableUserDialog.vue";
+import EraseUserDialog from "@/components/settings/EraseUserDialog.vue";
 import InviteUserDialog from "@/components/settings/InviteUserDialog.vue";
 import SettingsLayout from "@/components/settings/SettingsLayout.vue";
 import BoardMark from "@/components/common/BoardMark.vue";
@@ -170,6 +171,20 @@ async function enable(user: WorkspaceUser) {
   }
 }
 
+const eraseTarget = ref<WorkspaceUser | null>(null);
+const eraseOpen = ref(false);
+
+function askErase(user: WorkspaceUser) {
+  eraseTarget.value = user;
+  eraseOpen.value = true;
+}
+
+async function onErased(user: WorkspaceUser) {
+  users.value = users.value.filter((u) => u.id !== user.id);
+  toast.success("Personal data erased");
+  await loadInvites(); // one they sent now says "Deleted user"
+}
+
 const workspace = useWorkspaceStore();
 /** The board's prefix for its monogram, when the sidebar list has it. */
 const prefixOf = (boardId: string) => workspace.allBoards.find((b) => b.id === boardId)?.prefix ?? null;
@@ -296,8 +311,11 @@ function boardsLabel(user: WorkspaceUser) {
                       <DropdownMenuItem v-if="user.isDisabled" data-testid="enable-user" @select="enable(user)">
                         <CircleCheck class="size-4" /> Enable
                       </DropdownMenuItem>
+                      <DropdownMenuItem v-if="user.isDisabled" variant="destructive" data-testid="erase-user" @select="askErase(user)">
+                        <UserX class="size-4" /> Erase personal data
+                      </DropdownMenuItem>
                       <DropdownMenuItem
-                        v-else
+                        v-if="!user.isDisabled"
                         variant="destructive"
                         data-testid="disable-user"
                         @select="askDisable(user)"
@@ -323,6 +341,8 @@ function boardsLabel(user: WorkspaceUser) {
       :invites-state="invitesState"
       @confirm="disable"
     />
+
+    <EraseUserDialog v-model:open="eraseOpen" :user="eraseTarget" @erased="onErased" @stale="load" />
 
     <AlertDialog v-model:open="confirmSelfDemote">
       <AlertDialogContent>

@@ -47,7 +47,7 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         {
             if (ManagerRoles.Contains(member.Role) && !ManagerRoles.Contains(role))
                 await EnsureAnotherBoardAdminAsync(boardId, userId, ct);
-            log.Changed(boardId, BoardSubject.Member, member.User.DisplayName, BoardDetail.Role, member.Role.ToString(), role.ToString());
+            log.Changed(boardId, BoardSubject.Member, member.User.DisplayName, BoardDetail.Role, member.Role.ToString(), role.ToString(), personId: userId);
             member.Role = role;
             await db.SaveChangesAsync(ct);
         }
@@ -76,7 +76,8 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == userId, ct);
         if (!RolePermissions.Grants(user.WorkspaceRole, null, Permission.BoardView))
             await BoardLeaver.UnassignAsync(db, [boardId], user, currentUser.UserId!.Value, time.GetUtcNow(), logged: true, ct);
-        log.Add(boardId, BoardSubject.Member, userId == currentUser.UserId ? BoardAction.Left : BoardAction.Deleted, user.DisplayName, oldValue: member.Role.ToString());
+        log.Add(boardId, BoardSubject.Member, userId == currentUser.UserId ? BoardAction.Left : BoardAction.Deleted, user.DisplayName, oldValue: member.Role.ToString(),
+            personId: userId);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct); // off the board's live updates at once

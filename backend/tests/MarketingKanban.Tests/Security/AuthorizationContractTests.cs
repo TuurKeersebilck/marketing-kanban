@@ -159,6 +159,7 @@ public class AuthorizationContractTests
         ["GET /api/users/lookup"] = EndpointInventory.Authenticated,
         ["POST /api/users/{userId:guid}/disable"] = Requires(Permission.WorkspaceManageUsers),
         ["POST /api/users/{userId:guid}/enable"] = Requires(Permission.WorkspaceManageUsers),
+        ["POST /api/users/{userId:guid}/erase"] = Requires(Permission.WorkspaceManageUsers),
         ["PUT /api/users/{userId:guid}/role"] = Requires(Permission.WorkspaceManageUsers),
         // Name and logo: shown on the login page before signing in, and in emails.
         ["GET /api/workspace"] = Anonymous,

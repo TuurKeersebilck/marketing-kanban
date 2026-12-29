@@ -111,6 +111,14 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         return document.Body!.InnerHtml;
     }
 
+    public string RenameMention(string html, Guid userId, string name)
+    {
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+        foreach (var mention in Mentions(document).Where(m => Guid.Parse(m.GetAttribute("data-id")!) == userId))
+            mention.TextContent = "@" + name;
+        return document.Body!.InnerHtml;
+    }
+
     /// <summary>Spans the sanitizer kept as mentions: data-type="mention" and a user id, nothing inside but text.</summary>
     private static IEnumerable<IElement> Mentions(IDocument document) =>
         document.QuerySelectorAll("span[data-type='mention'][data-id]")

@@ -15,17 +15,27 @@ Look at it again when you update the app or change something on your server.
 
 | Data | How long |
 |---|---|
-| Account: name, email address, role, boards, profile picture | Until you remove it from the database. An account can be disabled in the app, not erased yet ([#240](../../../issues/240)) |
+| Account: name, email address, role, boards, profile picture | Until a Workspace Admin [erases it](#erasing-someone). Disabling an account keeps everything |
 | Password, only as a hash, or the id of the connected Google account | As long as the account signs in that way |
 | Sign-ins: when each one started and was last used | 14 days after the last use, removed at that person's next sign-in |
 | Tickets, comments and files | Until someone deletes them |
-| The history of a ticket or board: who changed what and when, with the old and new values, such as the names of people, labels and files | Until the ticket or the whole board is deleted. It can't be deleted on its own |
+| The history of a ticket or board: who changed what and when, with the old and new values, such as the names of people, labels and files | Until the ticket or the whole board is deleted. It can't be deleted on its own. Someone who is erased is called "Deleted user" in it |
 | What was deleted on a board | 30 days, then it is gone for good. A Board Admin can do that earlier. The history can still name it |
 | Notifications in the app | 30 days |
 | Emails: the text until it is sent; address, subject and time after that | 30 days |
-| Invitations: the email address, who invited them and for which boards | Until they are withdrawn. Accepted and expired ones stay ([#240](../../../issues/240)) |
+| Invitations: the email address, who invited them and for which boards | Until they are withdrawn, or 30 days after they expired. Accepted ones until that person is erased |
 | Connected AI assistants, and what they changed | The connection until it is ended or not used for 60 days; what they changed 30 days |
 | Reports sent through an AI assistant, with the name of who sent them | Until an admin deletes them |
+
+### Erasing someone
+
+For someone who left and wants to be removed: disable them in **Settings → Users**, and then choose **Erase personal data** in the same menu. It can't be undone.
+
+- **What goes:** their name (it becomes "Deleted user", also in mentions and in the history), email address, picture, password or Google connection, notifications and settings, their place on boards, and invitations and emails to their address
+- **What stays:** the tickets, comments, files and reports they made, under "Deleted user"
+- **What you have to look at yourself:** what people typed, such as a name in a description, a comment or a file; the logs of your server; and backups. An email that was already sent is in someone's mailbox
+- History from before version 0.14.0 doesn't always say who a name belongs to. Lines with the name they have now are changed, from when their account was made. If they had another name in the app before that version, older lines can still show it
+- A mention in a comment that was edited after they left, before version 0.14.0, is ordinary text by now: that name stays
 
 ### Cookies and storage in the browser
 
@@ -73,7 +83,7 @@ Our legal basis is [for example: our legitimate interest in organizing our work 
 
 ## How long we keep it
 
-- Your account: as long as you work with us, and [period] after that.
+- Your account: as long as you work with us, and [period] after that. Then we erase it: what you made stays, under "Deleted user".
 - Tickets, comments and files: [period, or how you decide]. After someone deletes one, it can be put back for 30 days, and then it is gone.
 - The history of who changed what: as long as the ticket or board it belongs to. It can still show the name of something that was deleted.
 - Notifications and the list of sent emails: 30 days.

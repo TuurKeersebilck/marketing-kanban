@@ -39,6 +39,8 @@ docker compose start backend frontend
 
 Without "Backup is fine" there is no backup. Keep a copy on another machine, with your `.env`. Treat it like the app itself: everything people wrote and uploaded is in there.
 
+**A backup also has the people you erased since** (Settings → Users → Erase personal data). Throw old backups away after a fixed time, and until then keep a note of who you erased: after putting a backup back, erase them again.
+
 **Going back to an earlier version** always takes the backup from before the update: an older version can't work with a database that a newer one has changed. What people did since that backup is lost, so make a backup of now first if you may still need it.
 
 1. In `docker-compose.yml`, replace `:latest` by the version you had, like `:0.12.0`, for both the backend and the frontend. The profile menu in the app shows the version. Skip this step to only put back a backup of the version you run
@@ -119,6 +121,8 @@ The first Workspace Admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the
 Whoever runs an installation is responsible for the data in it, and for telling people how it is handled. The people who make this project have no access to your installation and get no data from it.
 
 A Workspace Admin can write or paste a privacy notice and terms of use in **Settings → Workspace → General**. Each gets a page that anyone can read (`/privacy` and `/terms`), linked where people sign in or accept an invitation. **[An example privacy notice to fill in](docs/privacy-notice.md)** lists what the app keeps, for how long, and who else can receive it. It is a starting point, not legal advice.
+
+When someone who left asks to be removed, a Workspace Admin disables them in **Settings → Users** and then chooses **Erase personal data**. Their name becomes "Deleted user" and what is only about them goes; the tickets, comments and files they made stay. Names that people typed themselves, server logs and backups are up to you.
 
 ## AI assistants (MCP)
 

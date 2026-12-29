@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<PasswordResetService>();
         services.AddScoped<GoogleSignInService>();
         services.AddScoped<UserManagementService>();
+        services.AddScoped<UserErasureService>();
         services.AddScoped<Branding>();
         services.AddScoped<WorkspaceService>();
         services.AddScoped<LegalTextService>();

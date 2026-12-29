@@ -36,4 +36,8 @@ export const userService = {
   async enable(id: string): Promise<WorkspaceUser> {
     return (await api.post<WorkspaceUser>(`/users/${id}/enable`)).data;
   },
+  /** Their personal data, for good (#240). Only of someone who is disabled; afterwards they aren't in the list anymore. */
+  async erase(id: string): Promise<void> {
+    await api.post(`/users/${id}/erase`);
+  },
 };
