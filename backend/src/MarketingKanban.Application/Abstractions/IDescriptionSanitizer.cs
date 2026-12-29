@@ -22,6 +22,12 @@ public interface IDescriptionSanitizer
     string? SanitizeTemplate(string? html);
 
     /// <summary>
+    /// A sanitized description with nothing ticked in its checklists, for a copy of the ticket (#258). Never longer than it
+    /// was: a description can be as long as is allowed.
+    /// </summary>
+    string? Untick(string? html);
+
+    /// <summary>
     /// A comment: paragraphs, bold/italic/underline/strike, code, quotes, lists, links and mentions
     /// (<c>&lt;span data-type="mention" data-id="…"&gt;</c>). No headings, checklists or images. Null for no content.
     /// </summary>

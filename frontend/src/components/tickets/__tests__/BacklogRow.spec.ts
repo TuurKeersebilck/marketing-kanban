@@ -36,22 +36,24 @@ describe("BacklogRow", () => {
     expect(wrapper.get("[data-testid=move-to-board]").attributes("disabled")).toBeDefined();
   });
 
-  it("disables Move to board while an archive runs (#145)", () => {
-    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, archiving: true } });
+  it("disables Move to board while an action from its menu runs (#145)", () => {
+    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, busy: true } });
 
     expect(wrapper.get("[data-testid=move-to-board]").attributes("disabled")).toBeDefined();
   });
 
-  it("archives from its ⋯ menu, which right-click opens too (#145)", async () => {
-    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true }, attachTo: document.body });
+  it("archives and duplicates from its ⋯ menu, which right-click opens too (#145)", async () => {
+    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, actions: ["duplicate", "archive"] }, attachTo: document.body });
 
-    wrapper.element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    await flushPromises();
-    expect(document.querySelector("[data-testid=action-backlog]")).toBeNull();
-    document.querySelector<HTMLElement>("[data-testid=action-archive]")!.click();
-    await flushPromises();
-
-    expect(wrapper.emitted("archive")).toHaveLength(1);
+    for (const action of ["archive", "duplicate"] as const) {
+      wrapper.element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await flushPromises();
+      expect(document.querySelector("[data-testid=action-backlog]")).toBeNull();
+      expect(wrapper.emitted(action)).toBeUndefined();
+      document.querySelector<HTMLElement>(`[data-testid=action-${action}]`)!.click();
+      await flushPromises();
+      expect(wrapper.emitted(action)).toHaveLength(1);
+    }
     wrapper.unmount();
   });
 });

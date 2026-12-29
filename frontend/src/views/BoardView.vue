@@ -796,7 +796,8 @@ async function undoMove(
  * `quickBusy` holds the ids with one running, for the menu's spinner.
  */
 const quickBusy = ref(new Set<string>());
-const cardActions = computed<TicketAction[]>(() => (!canMove.value ? [] : backlogColumn.value ? ["backlog", "archive"] : ["archive"]));
+const rowActions = computed<TicketAction[]>(() => [...(can("TicketCreate") ? ["duplicate" as const] : []), ...(canMove.value ? ["archive" as const] : [])]);
+const cardActions = computed<TicketAction[]>(() => [...(canMove.value && backlogColumn.value ? ["backlog" as const] : []), ...rowActions.value]);
 async function quickAction(ticket: Ticket, run: (boardId: string) => Promise<void>) {
   const b = board.value;
   if (!b || quickBusy.value.has(ticket.id)) return;
@@ -824,6 +825,22 @@ function moveToBacklog(ticket: Ticket) {
     upsert(moved);
     toast.successWithUndo(`${moved.key} moved to the backlog`,
       () => void undoMove(boardId, moved, ticket.columnId, above, below, (back) => `${back.key} moved back to ${from}`));
+  });
+}
+function duplicateTicket(ticket: Ticket) {
+  return quickAction(ticket, async (boardId) => onDuplicated(ticket, await ticketService.duplicate(boardId, ticket.id)));
+}
+/** Also from the panel. The copy is right below the original, unless that was done or archived: then the message says where. */
+function onDuplicated(original: Ticket, copy: Ticket) {
+  const b = board.value;
+  if (b?.id !== copy.boardId) return;
+  upsert(copy);
+  const elsewhere = original.isArchived || copy.columnId !== original.columnId ? `, in ${columnName(copy.columnId) || "the board"}` : "";
+  const hidden = filterCount.value && !matches.value(copy) ? ". Your filters hide it." : "";
+  toast.successWithOpen(`${original.key} duplicated as ${copy.key}${elsewhere}${hidden}`, () => {
+    // Clicked later: maybe on another page or board by then.
+    if (route.params.prefix === b.prefix && board.value?.id === b.id) openTicket(copy);
+    else void router.push({ name: "board", params: { prefix: b.prefix, ticketKey: copy.key } });
   });
 }
 function archiveTicket(ticket: Ticket) {
@@ -1070,9 +1087,11 @@ async function onRestore() {
                 :time-zone="auth.user?.workspaceTimeZone"
                 :can-move="canMove"
                 :moving="movingToBoard.has(ticket.id)"
-                :archiving="quickBusy.has(ticket.id)"
+                :actions="rowActions"
+                :busy="quickBusy.has(ticket.id)"
                 @open="openTicket(ticket)"
                 @move-to-board="moveToBoard(ticket)"
+                @duplicate="duplicateTicket(ticket)"
                 @archive="archiveTicket(ticket)"
               />
             </li>
@@ -1159,6 +1178,7 @@ async function onRestore() {
                 :busy="quickBusy"
                 @toggle-assignee="toggleAssignee"
                 @move-to-backlog="moveToBacklog"
+                @duplicate="duplicateTicket"
                 @archive="archiveTicket"
               />
             </div>
@@ -1234,6 +1254,7 @@ async function onRestore() {
                   :busy="quickBusy"
                   @toggle-assignee="toggleAssignee"
                   @move-to-backlog="moveToBacklog"
+                  @duplicate="duplicateTicket"
                   @archive="archiveTicket"
                 />
               </div>
@@ -1253,6 +1274,7 @@ async function onRestore() {
         @removed="removeTicket"
         @close="closeTicket"
         @repeat="onRepeat"
+        @duplicated="onDuplicated"
       />
       <RecurringDialog
         v-model:open="repeatOpen"

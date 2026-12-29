@@ -215,9 +215,7 @@ public sealed class TicketService(
         var now = time.GetUtcNow();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Boards.Where(b => b.Id == boardId)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.TicketCounter, b => b.TicketCounter + 1), ct);
-        var number = await db.Boards.Where(b => b.Id == boardId).Select(b => b.TicketCounter).SingleAsync(ct);
+        var number = await NextNumberAsync(boardId, ct);
 
         // Checked under the board lock, which column changes take too: the column can't be deleted
         // or recategorised between this check and the insert.
@@ -238,6 +236,88 @@ public sealed class TicketService(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticket.Id, ct);
+    }
+
+    /// <summary>
+    /// A copy of a ticket (#258), made by the caller: right below it, or for a done or archived one at the bottom of the
+    /// first Unstarted column (else the first Started one, else the backlog), so the copy isn't done right away. Copied: title, description (its checklists
+    /// unticked, its images shared, see <see cref="Attachments.InlineImages"/>), priority, labels, custom fields, and the
+    /// assignees who can still be assigned. Not: due date, comments, files, watchers and history.
+    /// </summary>
+    public async Task<TicketDto> DuplicateAsync(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketCreate, boardId, ct);
+        var me = currentUser.UserId!.Value;
+        var now = time.GetUtcNow();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var number = await NextNumberAsync(boardId, ct); // and with it the board lock: positions, labels and fields stay as they are
+        var original = await db.Tickets.AsNoTracking().Where(t => t.Id == ticketId && t.BoardId == boardId).Select(t => new
+        {
+            t.Number, t.Board.Prefix, t.Title, t.Description, t.Priority, t.ColumnId, t.IsArchived,
+            Assignees = t.Assignees.OrderBy(a => a.AssignedAt).ThenBy(a => a.User.DisplayName).Select(a => a.UserId).ToList(),
+            Labels = t.Labels.Select(l => l.LabelId).ToList(),
+            Fields = t.FieldValues.Select(v => new { v.FieldId, v.OptionId, v.Value }).ToList(),
+        }).AsSplitQuery().SingleOrDefaultAsync(ct) ?? throw NotFound();
+
+        var columns = await db.Columns.Where(c => c.BoardId == boardId).OrderBy(c => c.Position)
+            .Select(c => new { c.Id, c.Category }).ToListAsync(ct);
+        var below = !original.IsArchived && columns.Single(c => c.Id == original.ColumnId).Category != ColumnCategory.Done;
+        var columnId = below
+            ? original.ColumnId
+            : (columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted)
+                ?? columns.FirstOrDefault(c => c.Category == ColumnCategory.Started)
+                ?? columns.First(c => c.Category == ColumnCategory.Backlog)).Id; // every board has one
+        var id = Guid.NewGuid();
+        var others = await InOrderAsync(columnId, except: id, ct);
+        var (position, rebalanced) = await PlaceAsync(others, below ? others.FindIndex(t => t.Id == ticketId) + 1 : others.Count, id, ct);
+
+        var copy = new Ticket
+        {
+            Id = id, BoardId = boardId, ColumnId = columnId, Number = number, Title = CopyTitle(original.Title),
+            Priority = original.Priority, Position = position,
+            CreatedById = me, ReporterId = me, CreatedAt = now, UpdatedAt = now,
+        };
+        copy.SetDescription(sanitizer.Untick(original.Description), sanitizer);
+        db.Tickets.Add(copy);
+        var assignable = await Assignable(boardId).Where(u => original.Assignees.Contains(u.Id)).Select(u => u.Id).ToListAsync(ct);
+        var assignees = original.Assignees.Where(assignable.Contains).ToList();
+        // A microsecond apart, the smallest step the database keeps: they show in the order they were assigned.
+        db.TicketAssignees.AddRange(assignees.Select((userId, i) => new TicketAssignee { TicketId = id, UserId = userId, AssignedAt = now.AddMicroseconds(i) }));
+        db.TicketWatchers.AddRange(assignees.Union([me]).Select(userId => new TicketWatcher { TicketId = id, UserId = userId, AddedAt = now }));
+        db.TicketLabels.AddRange(original.Labels.Select(labelId => new TicketLabel { TicketId = id, LabelId = labelId }));
+        db.TicketFieldValues.AddRange(original.Fields.Select(f => new TicketFieldValue { TicketId = id, FieldId = f.FieldId, OptionId = f.OptionId, Value = f.Value }));
+        Log(boardId, id, TicketActivityType.CreatedAsCopy, null, Ticket.FormatKey(original.Prefix, original.Number), now);
+        await db.SaveChangesAsync(ct);
+
+        foreach (var userId in assignees) // after the save: the notifier looks the ticket up
+            await notifier.QueueAsync(id, NotificationEvent.Assigned, "assigned you", ct, onlyTo: userId);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        if (rebalanced)
+            await events.BoardChangedAsync(boardId, ct); // every card in the column got a new position
+        return await ChangedAsync(boardId, id, ct);
+    }
+
+    private const string CopySuffix = " (copy)";
+
+    /// <summary>"Launch post (copy)". A copy of a copy doesn't get it twice, and a title without room for it is cut.</summary>
+    private static string CopyTitle(string title)
+    {
+        if (title.EndsWith(CopySuffix, StringComparison.Ordinal))
+            return title;
+        var room = Ticket.MaxTitleLength - CopySuffix.Length;
+        if (title.Length > room)
+            title = title[..(char.IsHighSurrogate(title[room - 2]) ? room - 2 : room - 1)].TrimEnd() + "…"; // never half an emoji
+        return title + CopySuffix;
+    }
+
+    /// <summary>The board's next ticket number. Locks the board until the caller's transaction ends, like <see cref="LockBoardAsync"/>.</summary>
+    private async Task<int> NextNumberAsync(Guid boardId, CancellationToken ct)
+    {
+        await db.Boards.Where(b => b.Id == boardId)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.TicketCounter, b => b.TicketCounter + 1), ct);
+        return await db.Boards.Where(b => b.Id == boardId).Select(b => b.TicketCounter).SingleAsync(ct);
     }
 
     /// <summary>
@@ -384,9 +464,7 @@ public sealed class TicketService(
                 : columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted)
                     ?? columns.First(c => c.Category != ColumnCategory.Backlog);
 
-        // The column without the moved ticket, in order (archived tickets keep their spots).
-        var others = await db.Tickets.Where(t => t.ColumnId == to.Id && t.Id != ticketId)
-            .OrderBy(t => t.Position).ThenBy(t => t.Number).Select(t => new { t.Id, t.Position }).ToListAsync(ct);
+        var others = await InOrderAsync(to.Id, except: ticketId, ct);
         var above = beforeId is null ? -1 : others.FindIndex(t => t.Id == beforeId);
         var below = afterId is null ? -1 : others.FindIndex(t => t.Id == afterId);
         // Index in `others` to insert at. No ticket above (beforeId null) is a drop at the top, also when
@@ -395,28 +473,9 @@ public sealed class TicketService(
             : below >= 0 ? below
             : beforeId is null && afterId is not null ? 0
             : others.Count;
-        var position = FractionalIndex.Between(
-            slot > 0 ? others[slot - 1].Position : null,
-            slot < others.Count ? others[slot].Position : null);
+        var (position, rebalanced) = await PlaceAsync(others, slot, ticketId, ct);
 
-        // Statements without the xmin condition (like archive): a move isn't a content edit, so an edit
-        // saved at the same moment must not make it fail.
-        var rebalanced = position.Length > RebalanceLength;
-        if (rebalanced)
-        {
-            var order = others.Select(t => t.Id).ToList();
-            order.Insert(slot, ticketId);
-            string? previous = null;
-            foreach (var id in order)
-            {
-                var key = previous = FractionalIndex.Between(previous, null);
-                if (id == ticketId)
-                    position = key;
-                else
-                    await db.Tickets.Where(t => t.Id == id).ExecuteUpdateAsync(u => u.SetProperty(t => t.Position, key), ct);
-            }
-        }
-
+        // Without the xmin condition here too.
         var now = time.GetUtcNow();
         var moved = from.Id == to.Id
             ? await db.Tickets.Where(t => t.Id == ticketId)
@@ -445,6 +504,41 @@ public sealed class TicketService(
         if (rebalanced)
             await events.BoardChangedAsync(boardId, ct); // every card in the column got a new position
         return await ChangedAsync(boardId, ticketId, ct);
+    }
+
+    private sealed record Placed(Guid Id, string Position);
+
+    /// <summary>A column's tickets without this one, in order (archived tickets keep their spots).</summary>
+    private Task<List<Placed>> InOrderAsync(Guid columnId, Guid except, CancellationToken ct) =>
+        db.Tickets.Where(t => t.ColumnId == columnId && t.Id != except)
+            .OrderBy(t => t.Position).ThenBy(t => t.Number).Select(t => new Placed(t.Id, t.Position)).ToListAsync(ct);
+
+    /// <summary>
+    /// The position for a ticket at index <paramref name="slot"/> of <paramref name="others"/>. When its key would get longer
+    /// than <see cref="RebalanceLength"/>, the others get fresh short ones too (<c>Rebalanced</c>). Under the board lock.
+    /// </summary>
+    private async Task<(string Position, bool Rebalanced)> PlaceAsync(List<Placed> others, int slot, Guid ticketId, CancellationToken ct)
+    {
+        var position = FractionalIndex.Between(
+            slot > 0 ? others[slot - 1].Position : null,
+            slot < others.Count ? others[slot].Position : null);
+        if (position.Length <= RebalanceLength)
+            return (position, false);
+
+        // Statements without the xmin condition (like archive): a new place isn't a content edit, so an edit
+        // saved at the same moment must not make it fail.
+        var order = others.Select(t => t.Id).ToList();
+        order.Insert(slot, ticketId);
+        string? previous = null;
+        foreach (var id in order)
+        {
+            var key = previous = FractionalIndex.Between(previous, null);
+            if (id == ticketId)
+                position = key;
+            else
+                await db.Tickets.Where(t => t.Id == id).ExecuteUpdateAsync(u => u.SetProperty(t => t.Position, key), ct);
+        }
+        return (position, true);
     }
 
     /// <summary>The single-assignee rule of a lane drag (business-rules#Swimlanes), checked under the board lock.</summary>

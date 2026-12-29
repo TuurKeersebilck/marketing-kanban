@@ -10,6 +10,7 @@ import {
   ChevronsUp,
   ChevronUp,
   CircleAlert,
+  CopyPlus,
   Eye,
   Flag,
   Link,
@@ -101,6 +102,8 @@ const emit = defineEmits<{
   close: [replace?: boolean];
   /** The board's label list is out of date (a picked label was deleted meanwhile). */
   labelsStale: [];
+  /** "Duplicate" made this copy of the ticket (as it was then). */
+  duplicated: [original: Ticket, copy: Ticket];
   /** "Repeat": make a recurring template from this ticket, as saved. */
   repeat: [ticket: Ticket];
 }>();
@@ -786,6 +789,46 @@ async function onRepeat() {
   emit("repeat", ticket.value);
 }
 
+/** From the click on, not only while it is sent (`busy`): two clicks during a save would both wait for it, and make two copies. */
+const duplicating = ref(false);
+async function onDuplicate() {
+  if (duplicating.value) return;
+  duplicating.value = true;
+  try {
+    await duplicate();
+  } finally {
+    duplicating.value = false;
+  }
+}
+/** The panel stays on this ticket: the board shows the copy, and its message opens it. */
+async function duplicate() {
+  if (!ticket.value || busy.value || !(await settled(ticket.value))) return;
+  const current = ticket.value;
+  if (descriptionTooLong.value && editable.value) {
+    toast.error("The description is too long to save. Shorten it first, or the copy won't have your last changes.");
+    return;
+  }
+  if (unsaved.value) {
+    // Something that didn't arrive before (Retry): the copy would miss it. When it fails again, that says why.
+    await save();
+    if (ticket.value?.id !== current.id || unsaved.value || busy.value) return;
+  }
+  busy.value = true;
+  try {
+    emit("duplicated", current, await ticketService.duplicate(current.boardId, current.id));
+  } catch (err) {
+    const error = toApiError(err);
+    toast.error(error.message);
+    if (error.status === 404 && error.code === "TICKET_NOT_FOUND") {
+      emit("removed", current.id);
+      if (ticket.value?.id === current.id) emit("close");
+    }
+  } finally {
+    busy.value = false;
+  }
+  void save(); // what was changed meanwhile was skipped
+}
+
 const onToggleAssignee = (userId: string, assign: boolean) =>
   changePeople((t) => (assign ? ticketService.assign(t.boardId, t.id, userId) : ticketService.unassign(t.boardId, t.id, userId)));
 const onReporter = (userId: string) => changePeople((t) => ticketService.setReporter(t.boardId, t.id, userId));
@@ -1406,8 +1449,12 @@ async function copyLink() {
           </div>
         </div>
 
-        <!-- Quiet actions on the left, Delete apart on the right: red, but not a filled button. -->
-        <div class="flex shrink-0 flex-wrap items-center gap-1 border-t px-3 py-4 sm:px-5 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <!-- Quiet actions on the left, Delete apart on the right: red, but not a filled button. On a phone the four only fit
+             on one line without their icons. -->
+        <div
+          class="flex shrink-0 flex-wrap items-center gap-1 border-t px-3 py-4 sm:px-5 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] max-sm:[&>button]:px-2 max-sm:[&>button>svg]:hidden"
+          data-testid="ticket-actions"
+        >
           <Button
             v-if="!ticket.isArchived && can('RecurringManage')"
             variant="ghost"
@@ -1418,6 +1465,17 @@ async function copyLink() {
             @click="onRepeat"
           >
             <Repeat class="size-4" /> Repeat
+          </Button>
+          <Button
+            v-if="can('TicketCreate')"
+            variant="ghost"
+            size="sm"
+            class="text-muted-foreground hover:text-foreground"
+            :disabled="busy || duplicating"
+            data-testid="ticket-duplicate"
+            @click="onDuplicate"
+          >
+            <CopyPlus class="size-4" /> Duplicate
           </Button>
           <template v-if="can('TicketEdit')">
             <Button

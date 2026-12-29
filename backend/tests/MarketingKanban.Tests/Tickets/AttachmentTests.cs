@@ -443,6 +443,23 @@ public class AttachmentTests(PostgresFixture fixture) : DatabaseTestBase(fixture
     }
 
     [Fact]
+    public async Task A_duplicate_keeps_its_images_when_the_original_is_deleted_for_good()
+    {
+        await SetUpAsync();
+        var image = await UploadId(Png, "plan.png", "image/png", inline: true);
+        await SetDescriptionAsync(_ticket, image);
+        Assert.Equal(HttpStatusCode.Created, (await As(_member).PostAsync($"/api/boards/{_board.Id}/tickets/{_ticket}/duplicate", null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{_ticket}")).StatusCode);
+        await DeleteForGoodAsync(As(_admin), _ticket);
+        _time.Advance(AttachmentSweeper.InlineGrace + TimeSpan.FromMinutes(1));
+
+        Assert.Equal(0, (await SweepAsync()).UnusedInlineImages);
+        Assert.Contains(image.ToString(), (await NewContext().Tickets.SingleAsync()).Description);
+        Assert.Equal(HttpStatusCode.OK, (await Download(image)).StatusCode);
+    }
+
+    [Fact]
     public async Task Deleting_a_ticket_keeps_the_images_a_recurring_ticket_shows()
     {
         await SetUpAsync();

@@ -79,6 +79,14 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
         return CreatedAtAction(nameof(Get), new { boardId, ticketId = ticket.Id }, ticket);
     }
 
+    [HttpPost("{ticketId:guid}/duplicate")]
+    [RequiresPermission(Permission.TicketCreate)]
+    public async Task<ActionResult<TicketDto>> Duplicate(Guid boardId, Guid ticketId, CancellationToken ct)
+    {
+        var copy = await tickets.DuplicateAsync(boardId, ticketId, ct);
+        return CreatedAtAction(nameof(Get), new { boardId, ticketId = copy.Id }, copy);
+    }
+
     [HttpPut("{ticketId:guid}")]
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Update(Guid boardId, Guid ticketId, UpdateTicketRequest request, CancellationToken ct) =>

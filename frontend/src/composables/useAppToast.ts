@@ -8,6 +8,9 @@ export function useAppToast() {
     /** A success toast with an Undo button, kept up long enough to notice a mis-click. */
     successWithUndo: (message: string, onUndo: () => void) =>
       toast.success(message, { duration: 15_000, action: { label: "Undo", onClick: onUndo } }),
+    /** Something new was made elsewhere on the page: a button to go there. */
+    successWithOpen: (message: string, onOpen: () => void) =>
+      toast.success(message, { duration: 10_000, action: { label: "Open", onClick: onOpen } }),
     error: (message: string, description?: string) => toast.error(message, { description, duration: 6000 }),
     /** A page that couldn't be loaded: stays until it is tried again or closed. */
     loadFailed: (reload: () => void) =>

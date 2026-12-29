@@ -247,6 +247,7 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
             (HttpMethod.Get, $"tickets/{ticket}/attachments", null), (HttpMethod.Get, $"attachments/{file}", null),
             (HttpMethod.Put, $"tickets/{ticket}", update),
             (HttpMethod.Post, $"tickets/{ticket}/move", new { columnId = ColumnId("Review") }), (HttpMethod.Post, $"tickets/{ticket}/move-to-board", null),
+            (HttpMethod.Post, $"tickets/{ticket}/duplicate", null),
             (HttpMethod.Post, $"tickets/{ticket}/archive", null), (HttpMethod.Post, $"tickets/{ticket}/restore", null), (HttpMethod.Delete, $"tickets/{ticket}", null),
             (HttpMethod.Post, $"tickets/{ticket}/labels", new { labelId = label }), (HttpMethod.Delete, $"tickets/{ticket}/labels/{label}", null),
             (HttpMethod.Post, $"tickets/{ticket}/assignees", new { userId = _admin.Id }), (HttpMethod.Delete, $"tickets/{ticket}/assignees/{_member.Id}", null),

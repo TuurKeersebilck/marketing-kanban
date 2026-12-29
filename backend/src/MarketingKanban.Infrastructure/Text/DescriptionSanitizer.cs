@@ -151,6 +151,19 @@ public sealed partial class DescriptionSanitizer : IDescriptionSanitizer
         return (items.Length, items.Count(i => i.GetAttribute("data-checked") == "true"));
     }
 
+    public string? Untick(string? html)
+    {
+        if (html is null || !html.Contains("taskItem", StringComparison.Ordinal))
+            return html;
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+        // Without the attribute an item isn't ticked, for the editor too. "false" would make the text longer.
+        foreach (var item in document.QuerySelectorAll("li[data-type='taskItem']"))
+            item.RemoveAttribute("data-checked");
+        foreach (var box in document.QuerySelectorAll("li[data-type='taskItem'] input"))
+            box.RemoveAttribute("checked");
+        return document.Body!.InnerHtml;
+    }
+
     [GeneratedRegex(@"</(?:p|h[1-6]|li|pre|blockquote|div)>|<br\s*/?>|<hr\s*/?>", RegexOptions.IgnoreCase)]
     private static partial Regex BlockEnd();
 

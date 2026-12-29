@@ -139,6 +139,10 @@ export const ticketService = {
   async create(boardId: string, columnId: string, title: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets`, { columnId, title })).data;
   },
+  /** A copy right below it; of a done or archived ticket at the bottom of the first To do column (without one: started, then backlog). */
+  async duplicate(boardId: string, ticketId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/duplicate`)).data;
+  },
   async update(boardId: string, ticketId: string, fields: TicketFields, version: number): Promise<Ticket> {
     // "" is "no description": the server requires the field, so an old client can't erase one by leaving it out.
     const body = { ...fields, description: fields.description ?? "", version };

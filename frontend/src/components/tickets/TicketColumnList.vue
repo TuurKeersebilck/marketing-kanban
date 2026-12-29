@@ -33,6 +33,7 @@ const emit = defineEmits<{
   open: [ticket: Ticket];
   toggleAssignee: [ticket: Ticket, userId: string, assign: boolean];
   moveToBacklog: [ticket: Ticket];
+  duplicate: [ticket: Ticket];
   archive: [ticket: Ticket];
 }>();
 </script>
@@ -83,6 +84,7 @@ const emit = defineEmits<{
         @open="emit('open', ticket)"
         @toggle-assignee="(id, on) => emit('toggleAssignee', ticket, id, on)"
         @move-to-backlog="emit('moveToBacklog', ticket)"
+        @duplicate="emit('duplicate', ticket)"
         @archive="emit('archive', ticket)"
       />
     </li>
