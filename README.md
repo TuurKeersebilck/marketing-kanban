@@ -39,7 +39,7 @@ docker compose start backend frontend
 
 Without "Backup is fine" there is no backup. Keep a copy on another machine, with your `.env`. Treat it like the app itself: everything people wrote and uploaded is in there.
 
-**A backup also has the people you erased since** (Settings → Users → Erase personal data). Throw old backups away after a fixed time, and until then keep a note of who you erased: after putting a backup back, erase them again.
+**A backup also has the people you erased since** (Settings → Users → Erase personal data). Throw old backups away after a fixed time, and until then keep a note of who you erased: after putting a backup back, erase them again. Versions before 0.14.0 can't do that, so after going back to one of those, do it as soon as you have updated again.
 
 **Going back to an earlier version** always takes the backup from before the update: an older version can't work with a database that a newer one has changed. What people did since that backup is lost, so make a backup of now first if you may still need it.
 
