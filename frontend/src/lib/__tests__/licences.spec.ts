@@ -52,6 +52,12 @@ describe("licencesOf", () => {
     expect(text).not.toContain("not shipped");
   });
 
+  it("fails when a part has the GPL, whatever its package says", () => {
+    add("viewer", {}, { LICENSE: "viewer text", "fonts/LICENSE_FONT": "under the GNU General Public\n  License v.2 with exceptions" });
+    expect(() => licencesOf(["node_modules/viewer/x.js"], root)).not.toThrow();
+    expect(() => licencesOf(["node_modules/viewer/fonts/LICENSE_FONT"], root)).toThrow("- viewer 1.0.0, fonts/LICENSE_FONT: it has the GPL, which isn't one we accept");
+  });
+
   it("doesn't take code for a licence", () => {
     add("tool", {}, { "LICENSE-MIT": "MIT text", "license.js": "code()", "dist/license.js": "more()" });
     const text = licencesOf(["node_modules/tool/dist/license.js"], root);

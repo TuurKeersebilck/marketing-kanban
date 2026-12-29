@@ -12,6 +12,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ### Changed
 - Someone who left stays a mention in a comment that is edited later. It became ordinary text, which erasing them couldn't find (#240)
 - Invitations that nobody accepted are removed 30 days after they expired. They stayed forever, with the email address of someone who may never have used the app (#240)
+- The PDF preview no longer comes with the Liberation Sans fonts, the only part of the app itself under the GPL. A PDF that names Arial or Helvetica without containing it can look a little different on a device that has neither (#245)
 
 ## 0.13.0 (2026-12-27)
 
