@@ -122,6 +122,7 @@ describe("BoardView: managing columns from the board (#91)", () => {
     const wrapper = await mountView(member);
     Object.assign(wrapper.findComponent({ name: "TicketPanel" }).vm, { remoteChanged: vi.fn() }); // the stub doesn't have it
     const { ticketChanged } = vi.mocked(useLiveBoard).mock.calls.at(-1)![1];
+    const live = vi.mocked(useLiveBoard).mock.calls.at(-1)![1];
     const revision = vi.mocked(useBoardSearch).mock.calls.at(-1)![2];
     ticketChanged(card()); // nobody searches: nothing to ask
     expect(revision.value).toBe("");
@@ -138,6 +139,15 @@ describe("BoardView: managing columns from the board (#91)", () => {
     ticketChanged(card({ updatedAt: "2026-12-31T09:00:00Z" })); // an old one that comes late
     await flushPromises();
     expect(revision.value).toBe(seen.at(-1));
+
+    // What was missed: the list that comes looks the same after an edited comment.
+    vi.mocked(ticketService.list).mockResolvedValue([card({ version: 2 })]);
+    for (const [what, catchUp] of [["reconnected", () => live.reconnected()], ["back on the tab", () => document.dispatchEvent(new Event("visibilitychange"))]] as const) {
+      catchUp();
+      await flushPromises();
+      expect(seen, what).not.toContain(revision.value);
+      seen.push(revision.value);
+    }
   });
 
   it("has an Activity tab for Board Admins only, also by its address (#231)", async () => {

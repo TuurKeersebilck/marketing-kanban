@@ -14,7 +14,8 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - The search window shows the text around a match on lines of its own. Next to the name of the board the match itself often fell off (#259)
 
 ### Fixed
-- Enter right after typing in the search window (Ctrl+K) opens the first result. Unless you typed slowly, nothing was selected yet and nothing happened (#259)
+- Enter right after typing in the search window (Ctrl+K) opens the first result, also when you press it before the results are there. Nothing happened then, or a result of the text before opened (#259)
+- An update that needs more than 30 seconds for one step in the database, with a lot of data, no longer gives up and fails the same way at every start (#259)
 
 ## 0.14.0 (2026-12-29)
 

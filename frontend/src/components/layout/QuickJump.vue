@@ -39,8 +39,24 @@ function cancel() {
 }
 onBeforeUnmount(cancel);
 
+/** Chosen with the arrow keys since the text changed: it stays selected when results come in, and Enter opens it at once. */
+let chosen = false;
+/** Enter was pressed before the results were there: the best match opens when they are. */
+let enterWaits = false;
+/** Before the list sees the key. */
+function onKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return; // confirming an IME candidate
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") chosen = results.value.length > 0;
+  if (e.key !== "Enter" || !loading.value || chosen || e.ctrlKey || e.metaKey || e.altKey) return;
+  // The list still shows the results of the text before.
+  e.preventDefault();
+  e.stopPropagation();
+  enterWaits = true;
+}
+
 watch(query, (value) => {
   cancel();
+  chosen = enterWaits = false;
   const q = value.trim();
   if (!q) {
     results.value = [];
@@ -58,11 +74,14 @@ watch(query, (value) => {
       results.value = found;
       searched.value = q;
       failed.value = null;
+      if (enterWaits && found[0]) go(found[0]);
+      enterWaits = false;
     } catch (err) {
       if (controller !== mine || mine.signal.aborted) return;
       failed.value = toApiError(err).message;
       results.value = []; // an old list under the error would open tickets for text no longer asked
       searched.value = "";
+      enterWaits = false;
     } finally {
       if (controller === mine) loading.value = false;
     }
@@ -76,14 +95,16 @@ watch(open, (isOpen) => {
 });
 
 /**
- * Selects the best match when results come in, for Enter right after typing. The list does that itself while typing, but then
- * they aren't there yet. A component, because only one inside the list can reach it.
+ * Selects the best match when results come in. The list does that itself while typing, but then they aren't there yet.
+ * A component, because only one inside the list can reach it.
  */
 const SelectFirst = defineComponent({
   props: { of: { type: Array as PropType<SearchResult[]>, required: true } },
   setup(props) {
     const list = injectListboxRootContext();
-    watch(() => props.of, () => list.highlightFirstItem(), { flush: "post" });
+    watch(() => props.of, () => {
+      if (!chosen || !list.highlightedElement.value) list.highlightFirstItem(); // none: the chosen one is gone
+    }, { flush: "post" });
     return () => null;
   },
 });
@@ -98,7 +119,7 @@ const empty = computed(() => !loading.value && !failed.value && searched.value &
 
 <template>
   <CommandDialog v-model:open="open" title="Search tickets" description="Find a ticket by key, title, description or comment">
-    <div class="flex h-14 items-center gap-3 border-b pr-12 pl-4">
+    <div class="flex h-14 items-center gap-3 border-b pr-12 pl-4" @keydown.capture="onKeydown">
       <Loader2 v-if="loading" class="size-5 shrink-0 animate-spin text-muted-foreground" />
       <Search v-else class="size-5 shrink-0 text-muted-foreground" />
       <ListboxFilter

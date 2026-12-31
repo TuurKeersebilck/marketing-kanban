@@ -361,7 +361,10 @@ function refreshToday() {
 }
 useIntervalFn(refreshToday, 60_000);
 
-/** Goes up when a card comes in that looks the same: something in the ticket changed that it doesn't show, like the text of a comment. */
+/**
+ * Goes up when something a card doesn't show, like the text of a comment, has changed (a card comes in that looks the same) or
+ * can have changed (catching up after being away).
+ */
 const unseenChanges = ref(0);
 /** Matches in descriptions and comments from the server; until it answers, title and key match on the client. */
 const searchIds = useBoardSearch(
@@ -672,6 +675,7 @@ function reloadBoard() {
     return;
   }
   reloadWhenSettled = false;
+  unseenChanges.value++;
   void refreshBoard();
   void loadTickets();
   void loadLabels();
@@ -736,6 +740,7 @@ useEventListener(document, "visibilitychange", () => {
   refreshToday();
   if (tab.value === "archived") void loadArchived();
   void loadLabels(); // labels may have changed in Board settings meanwhile
+  unseenChanges.value++;
   if (!dragging.value && movesInFlight.value === 0) void loadTickets();
 });
 
