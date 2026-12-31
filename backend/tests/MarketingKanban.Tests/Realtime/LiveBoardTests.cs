@@ -161,6 +161,12 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal("ticketChanged", added);
         Assert.Equal(1, card.GetProperty("badges").GetProperty("comments").GetInt32());
 
+        // An edit changes nothing on the card, but a board that is being searched has to ask again (#259).
+        await As(_admin).PutAsJsonAsync($"/api/boards/{_board.Id}/comments/{comment.GetProperty("id").GetGuid()}", new { body = "<p>Hello</p>" });
+        var (changed, same) = await ann.NextAsync();
+        Assert.Equal("ticketChanged", changed);
+        Assert.Equal((card.GetProperty("version").GetUInt32(), 1), (same.GetProperty("version").GetUInt32(), same.GetProperty("badges").GetProperty("comments").GetInt32()));
+
         await As(_admin).DeleteAsync($"/api/boards/{_board.Id}/comments/{comment.GetProperty("id").GetGuid()}");
         var (removed, after) = await ann.NextAsync();
         Assert.Equal("ticketChanged", removed);

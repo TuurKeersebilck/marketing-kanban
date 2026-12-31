@@ -20,7 +20,7 @@ export interface Filters {
   /** A priority or `none`. */
   priority: (TicketPriority | typeof NONE)[];
   due: DueFilter[];
-  /** Search text: key, title or description (trimmed; "" is none). */
+  /** Search text: key, title, description or comment (trimmed; "" is none). */
   q: string;
 }
 
@@ -115,7 +115,7 @@ export interface FilterContext {
   /** yyyy-MM-dd in the workspace timezone; worked out from `now` when not given. */
   today?: string;
   now?: Date;
-  /** Tickets the server found for `q` (description text too); null while it hasn't answered. */
+  /** Tickets the server found for `q` (in descriptions and comments too); null while it hasn't answered. */
   searchIds?: Set<string> | null;
 }
 
@@ -125,7 +125,7 @@ export function isSearchable(q: string): boolean {
   return text.length >= 2 || /^\d$/.test(text);
 }
 
-/** Title or key, at once on the client: the server's answer adds matches in the description. */
+/** Title or key, at once on the client: the server's answer adds matches in descriptions and comments. */
 export function quickMatch(ticket: Ticket, q: string): boolean {
   const text = q.trim().toLowerCase();
   if (!isSearchable(text)) return true;

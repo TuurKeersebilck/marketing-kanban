@@ -12,7 +12,7 @@ vi.mock("@/services/search", async (orig) => ({
 
 const result = (over: object = {}) => ({
   id: "t1", boardId: "b1", boardName: "Social", boardPrefix: "SOC", key: "SOC-012", title: "Launch video",
-  columnName: "To Do", isArchived: false, snippet: null, ...over,
+  columnName: "To Do", isArchived: false, snippet: null, inComment: false, ...over,
 });
 
 const settle = async () => {
@@ -45,6 +45,7 @@ describe("QuickJump", () => {
     vi.mocked(searchService.search).mockResolvedValue([
       result(),
       result({ id: "t2", key: "SOC-003", title: "Old plan", isArchived: true, snippet: "…the plan for…" }),
+      result({ id: "t3", key: "SOC-004", title: "Reel", snippet: "Ask Marco", inComment: true }),
     ]);
     const wrapper = mount(QuickJump, { attachTo: document.body, props: { open: true } });
     await flushPromises();
@@ -59,11 +60,34 @@ describe("QuickJump", () => {
     expect(document.querySelector("[data-testid=quick-jump-SOC-012]")).not.toBeNull();
     const archived = document.querySelector<HTMLElement>("[data-testid=quick-jump-SOC-003]")!;
     expect(archived.textContent).toContain("Archived");
-    expect(archived.textContent).toContain("the plan for");
+    const text = (key: string) => document.querySelector(`[data-testid=quick-jump-snippet-${key}]`)?.textContent?.replace(/\s+/g, " ").trim();
+    expect(text("SOC-003")).toBe("…the plan for…");
+    expect(text("SOC-004")).toBe("Comment: Ask Marco"); // says where it is from (#259)
+    expect(text("SOC-012")).toBeUndefined();
 
     archived.click();
     await flushPromises();
     expect(push).toHaveBeenCalledWith("/b/SOC/archived/SOC-003");
+    wrapper.unmount();
+  });
+
+  it("opens the best match with Enter right after typing, also when the list changes", async () => {
+    vi.mocked(searchService.search)
+      .mockResolvedValueOnce([result(), result({ id: "t2", key: "SOC-003" })])
+      .mockResolvedValueOnce([result({ id: "t3", key: "SOC-004" }), result({ id: "t2", key: "SOC-003" })]);
+    const wrapper = mount(QuickJump, { attachTo: document.body, props: { open: true } });
+    await flushPromises();
+    const input = document.querySelector<HTMLInputElement>("[data-testid=quick-jump-input]")!;
+    const selected = () => [...document.querySelectorAll<HTMLElement>("[data-testid^=quick-jump-SOC][data-highlighted]")].map((e) => e.dataset.testid);
+    for (const [text, first] of [["launch", "SOC-012"], ["launch video", "SOC-004"]]) {
+      input.value = text!;
+      input.dispatchEvent(new Event("input"));
+      await settle();
+      expect(selected()).toEqual([`quick-jump-${first}`]);
+    }
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(push).toHaveBeenCalledExactlyOnceWith("/b/SOC/SOC-004");
     wrapper.unmount();
   });
 

@@ -17,8 +17,8 @@ import HelpLink from "../HelpLink.vue";
   <p>Filters are part of the page address: copy it to share a filtered board. "Assigned to me" in a shared link shows each person their own tickets. The Archived tab ignores filters.</p>
 
   <h3>Searching</h3>
-  <p><strong>Search this board</strong>, in the filter bar, finds tickets on the board by key, title or description.</p>
-  <p>To search every board you can see, press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>Cmd</kbd> + <kbd>K</kbd> on a Mac) or click <strong>Search tickets</strong> at the top. Type a key (<code>SOC-12</code>, <code>soc12</code> or just <code>12</code>) or at least two characters of a title or description, then press <kbd>Enter</kbd> or click a result. Archived tickets are found too, marked as archived. Comments aren't searched.</p>
+  <p><strong>Search this board</strong>, in the filter bar, finds tickets on the board by key, title, description or what was said in a comment.</p>
+  <p>To search every board you can see, press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>Cmd</kbd> + <kbd>K</kbd> on a Mac) or click <strong>Search tickets</strong> at the top. Type a key (<code>SOC-12</code>, <code>soc12</code> or just <code>12</code>) or at least two characters of a title, description or comment, then press <kbd>Enter</kbd> or click a result. Tickets with the words in their title come first, those with only a comment last. Archived tickets are found too, marked as archived.</p>
 
   <h3>My tasks</h3>
   <p><RouterLink to="/my-tasks">My tasks</RouterLink>, at the top of the sidebar, lists every open ticket assigned to you on all your boards, grouped by due date: Overdue, Today, This week, Later and No due date. Change a ticket's status right there; moving it to Done takes it off the list.</p>

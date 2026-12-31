@@ -10,15 +10,17 @@ export interface SearchResult {
   title: string;
   columnName: string;
   isArchived: boolean;
-  /** Text around the match when only the description matched. */
+  /** Text around the match when only the description or a comment matched. */
   snippet: string | null;
+  /** The snippet is from a comment (#259). */
+  inComment: boolean;
 }
 
 export const searchService = {
   async search(q: string, signal?: AbortSignal): Promise<SearchResult[]> {
     return (await api.get<SearchResult[]>("/search", { params: { q }, signal })).data;
   },
-  /** Ids of the board's active tickets matching `q`, description included. */
+  /** Ids of the board's active tickets matching `q`, descriptions and comments included. */
   async boardTicketIds(boardId: string, q: string, signal?: AbortSignal): Promise<string[]> {
     return (await api.get<string[]>(`/boards/${boardId}/tickets/search`, { params: { q }, signal })).data;
   },

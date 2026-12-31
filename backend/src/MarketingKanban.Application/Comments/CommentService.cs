@@ -61,8 +61,9 @@ public sealed class CommentService(
         var now = time.GetUtcNow();
         var comment = new Comment
         {
-            Id = Guid.NewGuid(), TicketId = ticketId, AuthorId = currentUser.UserId!.Value, Body = body, CreatedAt = now,
+            Id = Guid.NewGuid(), TicketId = ticketId, AuthorId = currentUser.UserId!.Value, CreatedAt = now,
         };
+        comment.SetBody(body, sanitizer);
         db.Comments.Add(comment);
         Log(boardId, ticketId, TicketActivityType.CommentAdded, null, now);
         // Someone mentioned gets "mentioned you" instead of "commented", watching or not (#94).
@@ -95,7 +96,7 @@ public sealed class CommentService(
             var takenOut = sanitizer.MentionIds(comment.Body).Except(sanitizer.MentionIds(body)).Intersect(comment.NotifiedMentions).ToList();
             var untold = await notifier.NotToldYetAsync(commentId, takenOut, ct);
             comment.NotifiedMentions = comment.NotifiedMentions.Except(untold).ToList(); // put back later, they still hear of it
-            comment.Body = body;
+            comment.SetBody(body, sanitizer);
             comment.EditedAt = time.GetUtcNow();
             await NotifyMentionsAsync(comment, ct); // only people this comment hasn't notified yet
             await db.SaveChangesAsync(ct);
@@ -103,6 +104,7 @@ public sealed class CommentService(
                 await notifier.WithdrawMentionsAsync(comment.TicketId, commentId, takenOut, ct);
             await notifier.UpdateCommentAsync(commentId, body, ct);
             await tx.CommitAsync(ct);
+            await tickets.CardChangedAsync(boardId, comment.TicketId, CancellationToken.None); // a board that is being searched asks again (#259)
         }
         return await ReadAsync(commentId, ct);
     }

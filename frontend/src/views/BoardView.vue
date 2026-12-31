@@ -361,12 +361,14 @@ function refreshToday() {
 }
 useIntervalFn(refreshToday, 60_000);
 
-/** Description matches from the server; until it answers, title and key match on the client. */
+/** Goes up when a card comes in that looks the same: something in the ticket changed that it doesn't show, like the text of a comment. */
+const unseenChanges = ref(0);
+/** Matches in descriptions and comments from the server; until it answers, title and key match on the client. */
 const searchIds = useBoardSearch(
   computed(() => board.value?.id),
   computed(() => (isSearchable(filters.value.q) ? filters.value.q : "")),
-  // Only while searching: an edited description, a new or restored ticket can change the answer.
-  computed(() => (filters.value.q ? tickets.value.map((t) => `${t.id}:${t.version}`).join() : "")),
+  // Only while searching: an edited description, a comment, a new or restored ticket can change the answer.
+  computed(() => (filters.value.q ? [unseenChanges.value, ...tickets.value.map((t) => `${t.id}:${t.version}:${t.badges.comments}`)].join() : "")),
 );
 
 const matches = computed(() =>
@@ -710,6 +712,7 @@ useLiveBoard(computed(() => board.value?.id ?? openingId.value), {
   ticketChanged(card) {
     const shown = tickets.value.find((t) => t.id === card.id) ?? archived.value?.find((t) => t.id === card.id);
     if (!isNotOlder(card, shown)) return;
+    if (shown?.version === card.version && shown.badges.comments === card.badges.comments) unseenChanges.value++;
     upsert(card);
     void panel.value?.remoteChanged(card);
   },

@@ -10,6 +10,7 @@ import { ticketService, type Ticket } from "@/services/tickets";
 import { activityService } from "@/services/activity";
 import { queryClient } from "@/lib/queryClient";
 import { keepBoard, keptBoard } from "@/lib/keptBoard";
+import { useBoardSearch } from "@/composables/useBoardSearch";
 import { useLiveBoard } from "@/composables/useLiveBoard";
 import { useAuthStore } from "@/stores/auth";
 
@@ -32,7 +33,7 @@ vi.mock("@/composables/useLiveBoard", async (orig) => ({
   ...(await orig<typeof import("@/composables/useLiveBoard")>()),
   useLiveBoard: vi.fn(),
 }));
-vi.mock("@/composables/useBoardSearch", () => ({ useBoardSearch: () => ref(null) }));
+vi.mock("@/composables/useBoardSearch", () => ({ useBoardSearch: vi.fn(() => ref(null)) }));
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
   columnService: { add: vi.fn(), update: vi.fn(), move: vi.fn(), remove: vi.fn() },
@@ -113,6 +114,30 @@ describe("BoardView: managing columns from the board (#91)", () => {
     useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("asks its search again when a comment is added, edited or deleted (#259)", async () => {
+    const card = (over: object = {}, comments = 0) => ({ ...ticket, version: 1, updatedAt: "2026-12-31T10:00:00Z", badges: { comments }, ...over }) as unknown as Ticket;
+    vi.mocked(ticketService.list).mockResolvedValue([card()]);
+    const wrapper = await mountView(member);
+    Object.assign(wrapper.findComponent({ name: "TicketPanel" }).vm, { remoteChanged: vi.fn() }); // the stub doesn't have it
+    const { ticketChanged } = vi.mocked(useLiveBoard).mock.calls.at(-1)![1];
+    const revision = vi.mocked(useBoardSearch).mock.calls.at(-1)![2];
+    ticketChanged(card()); // nobody searches: nothing to ask
+    expect(revision.value).toBe("");
+    await wrapper.vm.$router.push("/b/SOC?q=invoice");
+    await flushPromises();
+
+    const seen = [revision.value];
+    for (const [what, change] of [["added", card({}, 1)], ["edited", card({}, 1)], ["deleted", card()], ["description", card({ version: 2 })]] as const) {
+      ticketChanged(change);
+      await flushPromises();
+      expect(seen, what).not.toContain(revision.value);
+      seen.push(revision.value);
+    }
+    ticketChanged(card({ updatedAt: "2026-12-31T09:00:00Z" })); // an old one that comes late
+    await flushPromises();
+    expect(revision.value).toBe(seen.at(-1));
   });
 
   it("has an Activity tab for Board Admins only, also by its address (#231)", async () => {

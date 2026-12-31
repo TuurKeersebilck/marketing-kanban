@@ -125,6 +125,8 @@ public sealed class CommentConfiguration : IEntityTypeConfiguration<Comment>
         builder.Property(c => c.NotifiedMentions).HasDefaultValueSql("'{}'::uuid[]");
         // A ticket's comments, newest first.
         builder.HasIndex(c => new { c.TicketId, c.CreatedAt });
+        // Search (#259), like the text of a ticket.
+        builder.HasIndex(c => c.BodyText).HasMethod("gin").HasOperators("gin_trgm_ops");
         // Kept on archive, removed with the ticket.
         builder.HasOne(c => c.Ticket).WithMany(t => t.Comments).HasForeignKey(c => c.TicketId).OnDelete(DeleteBehavior.Cascade);
         // Users are disabled, never deleted.
