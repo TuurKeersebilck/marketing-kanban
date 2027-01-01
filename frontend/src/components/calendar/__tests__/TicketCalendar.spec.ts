@@ -77,6 +77,11 @@ describe("TicketCalendar (#256)", () => {
     expect(w.text()).toContain("Nothing due in");
     await w.setProps({ pending: true });
     expect(w.text()).not.toContain("Nothing due in"); // not known yet
+    // Another month, while the tickets are still those of the one before.
+    await w.setProps({ pending: false, loading: true, tickets: [ticket(1, "2027-01-20")], period: periodOf("month", "2027-02-01") });
+    expect(w.text()).not.toContain("Nothing due in");
+    await w.setProps({ loading: false });
+    expect(w.text()).toContain("Nothing due in February 2027");
   });
 
   it("shows the board where there are several", () => {

@@ -120,7 +120,8 @@ function openDay(day: string) {
 
     <!-- Where seven days don't fit next to each other: the days that have tickets, under each other. -->
     <div v-else-if="asList" class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-6" data-testid="calendar-list">
-      <LoadingState v-if="pending" :rows="4" />
+      <!-- Also in another month while the tickets still are those of the one before: "nothing due" would be a guess. -->
+      <LoadingState v-if="pending || (loading && !listed.length)" :rows="4" />
       <EmptyState v-else-if="!listed.length" :icon="CalendarDays" :title="`Nothing due in ${period.mode === 'month' ? label : 'this week'}`" :description="emptyHint ?? 'Tickets show here on their due date.'" />
       <section v-for="day in listed" v-else :key="day" :data-testid="`calendar-list-${day}`">
         <h4 :class="['mb-2 flex items-center gap-2 px-1 font-display text-sm font-semibold', day === today && 'text-ring']">
