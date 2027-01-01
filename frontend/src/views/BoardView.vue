@@ -3,7 +3,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, Inbox, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
+import { Archive, Columns3, Inbox, List, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import TicketCalendar from "@/components/calendar/TicketCalendar.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
@@ -11,10 +11,13 @@ import BoardAddColumn from "@/components/boards/BoardAddColumn.vue";
 import BoardColumnHeader from "@/components/boards/BoardColumnHeader.vue";
 import BoardSkeleton from "@/components/boards/BoardSkeleton.vue";
 import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
-import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
+import SelectBox from "@/components/tickets/SelectBox.vue";
+import SelectionBar from "@/components/tickets/SelectionBar.vue";
 import ShowMore from "@/components/tickets/ShowMore.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
+import TicketList from "@/components/tickets/TicketList.vue";
+import TicketRow from "@/components/tickets/TicketRow.vue";
 import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import BoardActivity from "@/components/boards/BoardActivity.vue";
@@ -24,6 +27,7 @@ import type { RecurringTaskInput } from "@/services/recurring";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
+import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +43,7 @@ import { Button } from "@/components/ui/button";
 import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
+import { useBulkActions } from "@/composables/useBulkActions";
 import { useAppToast } from "@/composables/useAppToast";
 import { useCalendarPeriod } from "@/composables/useCalendarPeriod";
 import { useDueDateMoves } from "@/composables/useDueDateMoves";
@@ -46,6 +51,7 @@ import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory 
 import { useColumnActions } from "@/composables/useColumnActions";
 import { droppedAtEnd, useColumnDropZones } from "@/composables/useColumnDropZones";
 import { useGrowingList } from "@/composables/useGrowingList";
+import { MAX_SELECTED, checkedState, useSelection } from "@/composables/useSelection";
 import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
@@ -272,6 +278,18 @@ function setGroupBy(value: GroupBy) {
   if (groupByKey.value) localStorage.setItem(groupByKey.value, value);
   rebuild();
 }
+
+/** The Board tab as columns with cards or as a list (#257), remembered like the grouping. */
+type ViewAs = "board" | "list";
+const VIEWS = [{ value: "board", label: "Board", icon: Columns3 }, { value: "list", label: "List", icon: List }] as const;
+const viewAs = ref<ViewAs>("board");
+const viewAsKey = computed(() => (board.value && auth.user ? `mk.viewAs.${auth.user.id}.${board.value.id}` : null));
+watch(viewAsKey, (key) => (viewAs.value = key && localStorage.getItem(key) === "list" ? "list" : "board"), { immediate: true });
+function setViewAs(value: ViewAs) {
+  viewAs.value = value;
+  if (viewAsKey.value) localStorage.setItem(viewAsKey.value, value);
+}
+const asList = computed(() => tab.value === "board" && viewAs.value === "list");
 
 /** The board's labels for the panel's picker; tickets carry their own labels for the chips. */
 const labels = ref<Label[]>([]);
@@ -502,15 +520,21 @@ function boardOrder(a: Ticket, b: Ticket) {
 
 /** A server answer for one ticket: archived ones leave the board, others take their place in order. */
 function upsert(ticket: Ticket) {
-  const others = tickets.value.filter((t) => t.id !== ticket.id);
-  if (others.length === tickets.value.length) addedSinceRequest.add(ticket.id);
-  tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
-  changedSinceRequest.set(ticket.id, ticket);
-  latestArchived++; // a list request already running is from before this change
-  if (archived.value) {
-    const rest = archived.value.filter((t) => t.id !== ticket.id);
-    archived.value = ticket.isArchived ? [ticket, ...rest].sort(archivedOrder) : rest;
+  upsertAll([ticket]);
+}
+function upsertAll(changed: Ticket[]) {
+  const ids = new Set(changed.map((t) => t.id));
+  const known = new Set(tickets.value.map((t) => t.id));
+  for (const ticket of changed) {
+    if (!known.has(ticket.id)) addedSinceRequest.add(ticket.id);
+    changedSinceRequest.set(ticket.id, ticket);
   }
+  const others = tickets.value.filter((t) => !ids.has(t.id));
+  const active = changed.filter((t) => !t.isArchived);
+  tickets.value = active.length ? [...others, ...active].sort(boardOrder) : others;
+  latestArchived++; // a list request already running is from before this change
+  if (archived.value)
+    archived.value = [...changed.filter((t) => t.isArchived), ...archived.value.filter((t) => !ids.has(t.id))].sort(archivedOrder);
   rebuild();
 }
 function removeTicket(id: string) {
@@ -922,6 +946,34 @@ async function undoArchive(boardId: string, ticket: Ticket) {
   }
 }
 
+/** The Board tab as a list: what the filters show, without the backlog. */
+const listTickets = computed(() => (asList.value ? visible.value.filter((t) => onBoard(t.columnId)) : []));
+/** Changing several tickets at once (#257), in that list and on the Backlog tab. */
+const selectable = computed(() => {
+  if (!canMove.value) return [];
+  return (asList.value ? listTickets.value : tab.value === "backlog" ? backlogList.value : []).map((t) => t.id);
+});
+const { selected, last: lastTicked, toggle, toggleAll, clear: clearSelection } = useSelection(selectable);
+const selectedTickets = computed(() => tickets.value.filter((t) => selected.value.has(t.id)));
+const bulk = useBulkActions({ boardId: computed(() => board.value?.id), tickets, changed: upsertAll, reload: () => void loadTickets() });
+const bulkBusy = bulk.busy;
+function onTick(fits: boolean) {
+  if (!fits) toast.info(`${MAX_SELECTED} tickets selected`, "That is the most you can change at once.");
+}
+/** The bar goes, with the button or menu that had the focus: on to the last box that was ticked, or the list. */
+const rowsBox = useTemplateRef<HTMLElement>("rowsBox");
+watch(() => selected.value.size > 0, async (any) => {
+  if (any) return;
+  const focus = document.activeElement;
+  // Nowhere: a button that is switched off while its action runs loses it.
+  const had = !focus || focus === document.body || !!focus.closest("[data-testid=selection-bar]");
+  await nextTick();
+  if (!had || !rowsBox.value) return;
+  const key = tickets.value.find((t) => t.id === lastTicked.value)?.key;
+  const box = key && rowsBox.value.querySelector<HTMLElement>(`[aria-label="Select ${key}"]`);
+  (box || rowsBox.value).focus({ preventScroll: true });
+}, { flush: "sync" });
+
 const { execute: restore, loading: restoring } = useApiCall((id: string) => boardService.restore(id), { errorToast: true });
 async function onRestore() {
   if (!board.value) return;
@@ -966,9 +1018,13 @@ async function onRestore() {
             <span class="shrink-0 font-mono text-xs font-medium text-muted-foreground">{{ board.prefix }}</span>
           </div>
         </div>
-        <Button v-if="showSettings" variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" as-child data-testid="board-settings-link">
-          <RouterLink :to="`/b/${board.prefix}/settings`"><Settings class="size-4" /> <span class="max-sm:sr-only">Board settings</span></RouterLink>
-        </Button>
+        <div class="flex shrink-0 items-center gap-1">
+          <!-- On a phone next to the name: at the end of the tabs nobody finds it there. -->
+          <SegmentedControl v-if="tab === 'board'" class="sm:hidden" icon-only label="Show as" testid="view-as-phone" :options="VIEWS" :model-value="viewAs" @update:model-value="setViewAs" />
+          <Button v-if="showSettings" variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" as-child data-testid="board-settings-link">
+            <RouterLink :to="`/b/${board.prefix}/settings`"><Settings class="size-4" /> <span class="max-sm:sr-only">Board settings</span></RouterLink>
+          </Button>
+        </div>
       </div>
 
       <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
@@ -999,25 +1055,18 @@ async function onRestore() {
             {{ lists[listKey(ALL, backlogColumn.id)]?.length ?? 0 }}
           </span>
         </RouterLink>
-        <!-- A segmented control: the chosen grouping is a raised card on a sunken track. -->
-        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-2 self-center pl-2 text-xs" role="group" aria-label="Group by">
-          <span class="hidden font-medium text-muted-foreground sm:inline">Group by</span>
-          <span class="flex rounded-lg bg-foreground/5 p-0.5 dark:bg-white/6">
-            <button
-              v-for="g in (['status', 'assignee'] as const)"
-              :key="g"
-              type="button"
-              :class="[
-                'h-7 rounded-md px-2.5 font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:outline-none',
-                groupBy === g ? 'bg-card text-foreground shadow-card dark:bg-accent' : 'text-muted-foreground hover:text-foreground',
-              ]"
-              :aria-pressed="groupBy === g"
-              :data-testid="`group-by-${g}`"
-              @click="setGroupBy(g)"
-            >
-              {{ g === "status" ? "Status" : "Assignee" }}
-            </button>
-          </span>
+        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-2 self-center pl-2 text-xs">
+          <template v-if="!asList">
+            <span class="hidden font-medium text-muted-foreground xl:inline" aria-hidden="true">Group by</span>
+            <SegmentedControl
+              label="Group by"
+              testid="group-by"
+              :options="[{ value: 'status', label: 'Status' }, { value: 'assignee', label: 'Assignee' }]"
+              :model-value="groupBy"
+              @update:model-value="setGroupBy"
+            />
+          </template>
+          <SegmentedControl class="max-sm:hidden" icon-only="max-xl" label="Show as" testid="view-as" :options="VIEWS" :model-value="viewAs" @update:model-value="setViewAs" />
         </div>
       </nav>
 
@@ -1141,9 +1190,19 @@ async function onRestore() {
         </AlertDialog>
       </div>
 
-      <div v-else-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
+      <div v-else-if="tab === 'backlog'" ref="rowsBox" tabindex="-1" class="min-h-0 flex-1 overflow-y-auto p-4 outline-none sm:px-6" data-testid="backlog">
         <!-- Empty: the text and the add button together in the middle of the tab (#180). -->
         <div v-if="backlogColumn" :class="['flex flex-col gap-1', backlogEmpty ? 'min-h-full justify-center' : 'max-w-5xl']">
+          <!-- As far in as the boxes of the rows, which come after the handle. -->
+          <div v-if="canMove && backlogList.length" class="flex min-h-8 items-center gap-2.5 pl-8.5 text-xs text-muted-foreground">
+            <SelectBox
+              :checked="checkedState(selectable, selected)"
+              label="Select everything in the backlog"
+              data-testid="select-all"
+              @toggle="onTick(toggleAll(selectable))"
+            />
+            <span aria-hidden="true">Select all</span>
+          </div>
           <VueDraggable
             v-if="lists[listKey(ALL, backlogColumn.id)]"
             v-model="backlogShown"
@@ -1161,10 +1220,14 @@ async function onRestore() {
             @end="onDragEnd"
           >
             <li v-for="ticket in backlogShown" :key="ticket.id" :data-ticket-id="ticket.id">
-              <BacklogRow
+              <TicketRow
                 :ticket="ticket"
                 :time-zone="auth.user?.workspaceTimeZone"
                 :can-move="canMove"
+                :can-select="canMove"
+                :selected="selected.has(ticket.id)"
+                :data-testid="`backlog-${ticket.key}`"
+                @select="(range) => onTick(toggle(ticket.id, range))"
                 :moving="movingToBoard.has(ticket.id)"
                 :actions="rowActions"
                 :busy="quickBusy.has(ticket.id)"
@@ -1188,6 +1251,25 @@ async function onRestore() {
             @created="onCreated"
           />
         </div>
+      </div>
+
+      <!-- No padding at the top: the column names stick there. -->
+      <div v-else-if="asList" ref="rowsBox" tabindex="-1" class="min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none sm:px-6">
+        <TicketList
+          :key="board.id"
+          :columns="boardColumns"
+          :tickets="listTickets"
+          :can-select="canMove"
+          :selected="selected"
+          :time-zone="auth.user?.workspaceTimeZone"
+          :actions="rowActions"
+          :busy="quickBusy"
+          @open="openTicket"
+          @toggle="(ticket, range) => onTick(toggle(ticket.id, range))"
+          @toggle-all="(ids) => onTick(toggleAll(ids))"
+          @duplicate="duplicateTicket"
+          @archive="archiveTicket"
+        />
       </div>
 
       <!-- Phones snap one column at a time, but not during a drag: a snap would undo the drag's autoscroll. -->
@@ -1344,6 +1426,17 @@ async function onRestore() {
           <ShowMore v-if="lanesHidden" ref="lanesEnd" class="sticky left-0 w-fit px-3" what="lanes" :hidden="lanesHidden" @more="moreLanes" />
         </div>
       </div>
+
+      <SelectionBar
+        v-if="selectedTickets.length"
+        :tickets="selectedTickets"
+        :columns="board.columns"
+        :assignable="assignable"
+        :labels="labels"
+        :busy="bulkBusy"
+        @change="(change, name) => bulk.run(change, name, selectedTickets)"
+        @clear="clearSelection"
+      />
 
       <TicketPanel
         ref="panel"

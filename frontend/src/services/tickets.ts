@@ -70,6 +70,31 @@ export interface LaneChange {
   to: string | null;
 }
 
+/** One change to several tickets at once (#257). Restore is the Undo of Archive: each back where it was. */
+export type BulkChange =
+  | { action: "Move"; columnId: string }
+  | { action: "Assign" | "Unassign"; userId: string }
+  | { action: "AddLabel" | "RemoveLabel"; labelId: string }
+  | { action: "SetPriority"; priority: TicketPriority | null }
+  | { action: "SetDueDate"; dueDate: string | null }
+  | { action: "Archive" | "Restore" };
+
+export interface BulkResult {
+  changed: Ticket[];
+  /** How many already were like that. */
+  unchanged: number;
+  /** How many were archived or deleted meanwhile. */
+  skipped: number;
+}
+
+/** Where a ticket was before a move, between which two. */
+export interface MovedFrom {
+  ticketId: string;
+  columnId: string;
+  beforeId: string | null;
+  afterId: string | null;
+}
+
 /** The fields an edit sends; the server replaces all of them. */
 export interface TicketFields {
   title: string;
@@ -160,6 +185,14 @@ export const ticketService = {
     boardId: string, ticketId: string, columnId: string, beforeId: string | null, afterId: string | null, lane?: LaneChange,
   ): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/move`, { columnId, beforeId, afterId, lane })).data;
+  },
+  /** All or nothing, at most 100 (MAX_SELECTED). */
+  async changeMany(boardId: string, ticketIds: string[], change: BulkChange): Promise<BulkResult> {
+    return (await api.post<BulkResult>(`/boards/${boardId}/tickets/bulk`, { ticketIds, ...change })).data;
+  },
+  /** The Undo of a move: `tickets` in board order, `columnId` where the move put them. */
+  async moveManyBack(boardId: string, columnId: string, tickets: MovedFrom[]): Promise<BulkResult> {
+    return (await api.post<BulkResult>(`/boards/${boardId}/tickets/bulk/move-back`, { columnId, tickets })).data;
   },
   /** Board members and Workspace Admins, enabled ones, by name. */
   async assignable(boardId: string): Promise<UserRef[]> {

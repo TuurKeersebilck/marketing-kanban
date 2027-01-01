@@ -286,6 +286,14 @@ html.is-dragging * {
 .help-page h3 { scroll-margin-top: 1rem; border-radius: 0.25rem; transition: background-color 0.6s; }
 .help-page h3.help-target { background: color-mix(in oklab, var(--color-highlight) 45%, transparent); }
 
+/* Above the bar for the ticked tickets (#257): one row, or two where it is narrow. The next rule wins: the panel covers the bar. */
+body:has([data-testid="selection-bar"]) [data-sonner-toaster] {
+  --offset-bottom: 124px !important;
+  --mobile-offset-bottom: calc(124px + env(safe-area-inset-bottom)) !important;
+  @media (width >= 64rem) {
+    --offset-bottom: 76px !important;
+  }
+}
 /* Toasts sit bottom right, where the ticket panel has its footer (Archive, Restore, Delete). While the
    panel is open they sit above that footer instead of on it (#89). !important beats sonner's inline offsets. */
 body:has([data-testid="ticket-panel"]) [data-sonner-toaster] {

@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { ArrowRight, GripVertical, Loader2 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
+import SelectBox from "@/components/tickets/SelectBox.vue";
 import LabelChips from "@/components/tickets/LabelChips.vue";
 import TicketBadges from "@/components/tickets/TicketBadges.vue";
 import TicketDueDate from "@/components/tickets/TicketDueDate.vue";
@@ -10,18 +11,24 @@ import TicketPriorityIcon from "@/components/tickets/TicketPriorityIcon.vue";
 import TicketActionsMenu, { openOnContextMenu, type TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import type { Ticket } from "@/services/tickets";
 
+/** A ticket as a row: in the backlog, and in the board's list (#257). */
 const props = defineProps<{
   ticket: Ticket;
   timeZone?: string;
-  /** Shows the drag handle and "Move to board". */
-  canMove: boolean;
+  /** In a Done column: a due date that has passed is not overdue. */
+  done?: boolean;
+  /** In the backlog: shows the drag handle and "Move to board". */
+  canMove?: boolean;
+  /** Shows a box to change several tickets at once. */
+  canSelect?: boolean;
+  selected?: boolean;
   moving?: boolean;
   /** Quick actions in the ⋯ menu (#145); none: no menu. */
   actions?: TicketAction[];
   /** One of those actions is running on this ticket. */
   busy?: boolean;
 }>();
-const emit = defineEmits<{ open: []; moveToBoard: []; duplicate: []; archive: [] }>();
+const emit = defineEmits<{ open: []; select: [range: boolean]; moveToBoard: []; duplicate: []; archive: [] }>();
 
 /** Right-click opens the ⋯ menu (`openOnContextMenu`). */
 const menuOpen = ref(false);
@@ -32,24 +39,34 @@ function onContextMenu(event: MouseEvent) {
 
 <template>
   <div
-    class="group flex items-center gap-1 pr-2 text-sm transition-colors hover:bg-foreground/[0.025] dark:hover:bg-white/[0.03]"
-    :data-testid="`backlog-${ticket.key}`"
+    :class="[
+      'group flex items-center gap-1 pr-2 text-sm transition-colors',
+      selected ? 'bg-highlight/15 hover:bg-highlight/20' : 'hover:bg-foreground/[0.025] dark:hover:bg-white/[0.03]',
+    ]"
     @contextmenu="onContextMenu"
   >
-    <!-- A row in the backlog's list (the list is the card, rows are divided by rules). On a phone the
+    <!-- The list is the card, its rows are divided by rules. On a phone the
       details wrap under the title instead of squeezing it. -->
     <span
       v-if="canMove"
-      class="backlog-handle flex cursor-grab items-center self-stretch pl-2 text-muted-foreground/60 transition-colors group-hover:text-muted-foreground"
+      class="backlog-handle flex cursor-grab items-center self-stretch select-none pl-2 text-muted-foreground/60 transition-colors group-hover:text-muted-foreground"
       aria-hidden="true"
     >
       <GripVertical class="size-4" />
     </span>
+    <SelectBox
+      v-if="canSelect"
+      :class="canMove ? 'mx-1.5' : 'mr-1.5 ml-3'"
+      :checked="!!selected"
+      :label="`Select ${ticket.key}`"
+      data-testid="select-ticket"
+      @toggle="(range) => emit('select', range)"
+    />
     <button
       type="button"
       :class="[
         'flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md py-3 text-left focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:outline-none sm:flex-nowrap',
-        canMove ? 'pr-2 pl-1' : 'px-3',
+        canMove || canSelect ? 'pr-2 pl-1' : 'px-3',
       ]"
       @click="emit('open')"
     >
@@ -59,7 +76,7 @@ function onContextMenu(event: MouseEvent) {
         <!-- Hidden on small screens by a wrapper: LabelChips' own display classes would fight these. -->
         <span class="hidden max-w-60 overflow-hidden md:block"><LabelChips :labels="ticket.labels" /></span>
         <span class="hidden md:block"><TicketBadges :badges="ticket.badges" /></span>
-        <TicketDueDate :due-date="ticket.dueDate" :time-zone="timeZone" />
+        <TicketDueDate :due-date="ticket.dueDate" :done="done" :time-zone="timeZone" />
         <TicketPriorityIcon :priority="ticket.priority" />
         <AssigneeAvatars :assignees="ticket.assignees" />
       </span>

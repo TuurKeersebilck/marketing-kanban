@@ -89,7 +89,7 @@ public sealed record CalendarDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnl
 /// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
 /// change writes its activity in the same SaveChanges (one transaction).
 /// </summary>
-public sealed class TicketService(
+public sealed partial class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
     TicketNotifier notifier, Realtime.IBoardEvents events, ITicketSearch search, ILogger<TicketService> logger)
 {
@@ -529,29 +529,56 @@ public sealed class TicketService(
             .Select(t => new { t.ColumnId, t.IsArchived }).SingleOrDefaultAsync(ct) ?? throw NotFound();
         if (ticket.IsArchived)
             throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to move it.");
-        var columns = await db.Columns.Where(c => c.BoardId == boardId).OrderBy(c => c.Position)
-            .Select(c => new { c.Id, c.Name, c.Category }).ToListAsync(ct);
+        var columns = await ColumnsAsync(boardId, ct);
         var from = columns.Single(c => c.Id == ticket.ColumnId);
         var to = columnId is { } targetId
-            ? columns.SingleOrDefault(c => c.Id == targetId) ?? throw new NotFoundException("COLUMN_NOT_FOUND", "Column not found.")
+            ? columns.SingleOrDefault(c => c.Id == targetId) ?? throw ColumnNotFound()
             : from.Category != ColumnCategory.Backlog
                 ? throw new ConflictException("TICKET_NOT_IN_BACKLOG", "This ticket is already on the board.")
                 : columns.FirstOrDefault(c => c.Category == ColumnCategory.Unstarted)
                     ?? columns.First(c => c.Category != ColumnCategory.Backlog);
 
         var others = await InOrderAsync(to.Id, except: ticketId, ct);
+        var (position, rebalanced) = await PlaceAsync(others, SlotOf(others, beforeId, afterId), ticketId, ct);
+
+        var now = time.GetUtcNow();
+        await PutInColumnAsync(boardId, ticketId, from, to, position, now, ct);
+        if (lane is not null && lane.From != lane.To)
+            await ChangeLaneAsync(boardId, ticketId, lane, now, ct);
+        await SaveOrNotFoundAsync(ticketId, ct);
+        await tx.CommitAsync(ct);
+        if (rebalanced)
+            await events.BoardChangedAsync(boardId, ct); // every card in the column got a new position
+        return await ChangedAsync(boardId, ticketId, ct);
+    }
+
+    private sealed record ColumnRef(Guid Id, string Name, ColumnCategory Category);
+
+    private Task<List<ColumnRef>> ColumnsAsync(Guid boardId, CancellationToken ct) =>
+        db.Columns.Where(c => c.BoardId == boardId).OrderBy(c => c.Position).Select(c => new ColumnRef(c.Id, c.Name, c.Category)).ToListAsync(ct);
+
+    private static NotFoundException LabelNotFound() => new("LABEL_NOT_FOUND", "Label not found.");
+
+    private static NotFoundException ColumnNotFound() => new("COLUMN_NOT_FOUND", "Column not found.");
+
+    /// <summary>
+    /// Index in <paramref name="others"/> to insert at. No ticket above (beforeId null) is a drop at the top, also when
+    /// the ticket below has left meanwhile; a ticket above that isn't here any more falls back to the bottom.
+    /// </summary>
+    private static int SlotOf(List<Placed> others, Guid? beforeId, Guid? afterId)
+    {
         var above = beforeId is null ? -1 : others.FindIndex(t => t.Id == beforeId);
         var below = afterId is null ? -1 : others.FindIndex(t => t.Id == afterId);
-        // Index in `others` to insert at. No ticket above (beforeId null) is a drop at the top, also when
-        // the ticket below has left meanwhile; a ticket above that isn't here any more falls back to the bottom.
-        var slot = above >= 0 ? above + 1
+        return above >= 0 ? above + 1
             : below >= 0 ? below
             : beforeId is null && afterId is not null ? 0
             : others.Count;
-        var (position, rebalanced) = await PlaceAsync(others, slot, ticketId, ct);
+    }
 
-        // Without the xmin condition here too.
-        var now = time.GetUtcNow();
+    /// <summary>A moved ticket's new place, and for another column its completion, activity and notifications. The caller saves.</summary>
+    private async Task PutInColumnAsync(Guid boardId, Guid ticketId, ColumnRef from, ColumnRef to, string position, DateTimeOffset now, CancellationToken ct)
+    {
+        // Statements without the xmin condition, like archive: an edit saved at the same moment must not fail.
         var moved = from.Id == to.Id
             ? await db.Tickets.Where(t => t.Id == ticketId)
                 .ExecuteUpdateAsync(u => u.SetProperty(t => t.Position, position), ct)
@@ -572,13 +599,6 @@ public sealed class TicketService(
             Log(boardId, ticketId, TicketActivityType.StatusChanged, from.Name, to.Name, now);
             await notifier.QueueAsync(ticketId, NotificationEvent.StatusChanged, $"moved it from {from.Name} to {to.Name}", ct);
         }
-        if (lane is not null && lane.From != lane.To)
-            await ChangeLaneAsync(boardId, ticketId, lane, now, ct);
-        await SaveOrNotFoundAsync(ticketId, ct);
-        await tx.CommitAsync(ct);
-        if (rebalanced)
-            await events.BoardChangedAsync(boardId, ct); // every card in the column got a new position
-        return await ChangedAsync(boardId, ticketId, ct);
     }
 
     private sealed record Placed(Guid Id, string Position);
@@ -628,12 +648,7 @@ public sealed class TicketService(
             throw new ConflictException("ASSIGNEES_CHANGED", "Someone else changed the assignees of this ticket. The board is reloaded.");
         if (lane.To is { } to)
         {
-            var name = await Assignable(boardId).Where(u => u.Id == to).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
-                ?? throw NotAssignable();
-            db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = to, AssignedAt = now });
-            await WatchAsync(ticketId, to, now, ct);
-            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now, newPersonId: to);
-            await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: to);
+            await AddAssigneeAsync(boardId, ticketId, to, await AssignableNameAsync(boardId, to, ct), now, ct);
         }
         if (current.SingleOrDefault() is { } old)
         {
@@ -683,12 +698,7 @@ public sealed class TicketService(
         var now = time.GetUtcNow();
         if (assign)
         {
-            var name = await Assignable(boardId).Where(u => u.Id == userId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct)
-                ?? throw NotAssignable();
-            db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
-            await WatchAsync(ticketId, userId, now, ct);
-            Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now, newPersonId: userId);
-            await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: userId);
+            await AddAssigneeAsync(boardId, ticketId, userId, await AssignableNameAsync(boardId, userId, ct), now, ct);
         }
         else
         {
@@ -700,6 +710,18 @@ public sealed class TicketService(
         await SaveOrNotFoundAsync(ticketId, ct);
         await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticketId, ct);
+    }
+
+    private async Task<string> AssignableNameAsync(Guid boardId, Guid userId, CancellationToken ct) =>
+        await Assignable(boardId).Where(u => u.Id == userId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct) ?? throw NotAssignable();
+
+    /// <summary>Someone who isn't an assignee yet: assigned, watching, in the activity and told. Under the board lock; the caller saves.</summary>
+    private async Task AddAssigneeAsync(Guid boardId, Guid ticketId, Guid userId, string name, DateTimeOffset now, CancellationToken ct)
+    {
+        db.TicketAssignees.Add(new TicketAssignee { TicketId = ticketId, UserId = userId, AssignedAt = now });
+        await WatchAsync(ticketId, userId, now, ct);
+        Log(boardId, ticketId, TicketActivityType.AssigneeAdded, null, name, now, newPersonId: userId);
+        await notifier.QueueAsync(ticketId, NotificationEvent.Assigned, "assigned you", ct, onlyTo: userId);
     }
 
     /// <summary>
@@ -866,7 +888,7 @@ public sealed class TicketService(
             throw new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.");
         // Only this board's labels: another board's id is "not found", never applied.
         var name = await db.Labels.Where(l => l.Id == labelId && l.BoardId == boardId).Select(l => l.Name).SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("LABEL_NOT_FOUND", "Label not found.");
+            ?? throw LabelNotFound();
 
         var has = await db.TicketLabels.AnyAsync(tl => tl.TicketId == ticketId && tl.LabelId == labelId, ct);
         if (has == add)

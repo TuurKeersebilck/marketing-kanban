@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import BacklogRow from "@/components/tickets/BacklogRow.vue";
+import TicketRow from "@/components/tickets/TicketRow.vue";
 import type { Ticket } from "@/services/tickets";
 
 const ticket: Ticket = {
@@ -9,9 +9,9 @@ const ticket: Ticket = {
   createdAt: "2026-12-11T09:00:00Z", updatedAt: "2026-12-11T09:00:00Z", version: 1, assignees: [], labels: [], badges: { hasDescription: false, checklistDone: 0, checklistTotal: 0, comments: 0, attachments: 0 },
 };
 
-describe("BacklogRow", () => {
+describe("TicketRow", () => {
   it("opens from the row and moves to the board from its own button", async () => {
-    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true } });
+    const wrapper = mount(TicketRow, { props: { ticket, canMove: true } });
 
     await wrapper.get("button:not([data-testid=move-to-board])").trigger("click");
     await wrapper.get("[data-testid=move-to-board]").trigger("click");
@@ -23,7 +23,7 @@ describe("BacklogRow", () => {
   });
 
   it("hides the drag handle and Move to board without TicketEdit", () => {
-    const wrapper = mount(BacklogRow, { props: { ticket, canMove: false } });
+    const wrapper = mount(TicketRow, { props: { ticket, canMove: false } });
 
     expect(wrapper.find(".backlog-handle").exists()).toBe(false);
     expect(wrapper.find("[data-testid=move-to-board]").exists()).toBe(false);
@@ -31,19 +31,19 @@ describe("BacklogRow", () => {
   });
 
   it("disables the button while the move runs", () => {
-    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, moving: true } });
+    const wrapper = mount(TicketRow, { props: { ticket, canMove: true, moving: true } });
 
     expect(wrapper.get("[data-testid=move-to-board]").attributes("disabled")).toBeDefined();
   });
 
   it("disables Move to board while an action from its menu runs (#145)", () => {
-    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, busy: true } });
+    const wrapper = mount(TicketRow, { props: { ticket, canMove: true, busy: true } });
 
     expect(wrapper.get("[data-testid=move-to-board]").attributes("disabled")).toBeDefined();
   });
 
   it("archives and duplicates from its ⋯ menu, which right-click opens too (#145)", async () => {
-    const wrapper = mount(BacklogRow, { props: { ticket, canMove: true, actions: ["duplicate", "archive"] }, attachTo: document.body });
+    const wrapper = mount(TicketRow, { props: { ticket, canMove: true, actions: ["duplicate", "archive"] }, attachTo: document.body });
 
     for (const action of ["archive", "duplicate"] as const) {
       wrapper.element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
@@ -55,5 +55,26 @@ describe("BacklogRow", () => {
       expect(wrapper.emitted(action)).toHaveLength(1);
     }
     wrapper.unmount();
+  });
+
+  it("has a box to tick it, which doesn't open it (#257)", async () => {
+    const wrapper = mount(TicketRow, { props: { ticket, canSelect: true, selected: false } });
+    const box = wrapper.get("[role=checkbox]");
+    expect(box.attributes()).toMatchObject({ "aria-label": "Select SOC-004", "aria-checked": "false" });
+    await box.trigger("click");
+    await box.trigger("click", { shiftKey: true });
+    expect(wrapper.emitted("select")).toEqual([[false], [true]]);
+    expect(wrapper.emitted("open")).toBeUndefined();
+    await wrapper.setProps({ selected: true });
+    expect(box.attributes("aria-checked")).toBe("true");
+    await wrapper.setProps({ canSelect: false });
+    expect(wrapper.find("[role=checkbox]").exists()).toBe(false);
+  });
+
+  it("is not overdue in a Done column (#257)", async () => {
+    const wrapper = mount(TicketRow, { props: { ticket: { ...ticket, dueDate: "2020-01-01" } } });
+    expect(wrapper.get("[data-testid=ticket-due-date]").attributes("data-due")).toBe("overdue");
+    await wrapper.setProps({ done: true });
+    expect(wrapper.get("[data-testid=ticket-due-date]").attributes("data-due")).toBe("later");
   });
 });
