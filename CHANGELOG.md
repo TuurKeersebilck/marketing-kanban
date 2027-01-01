@@ -15,6 +15,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - The search window shows the text around a match on lines of its own. Next to the name of the board the match itself often fell off (#259)
 
 ### Fixed
+- **A board with many cards opens at once**: a column shows its first 20 cards, and more as you scroll. All cards were drawn together, so a board with 400 cards froze the browser for two seconds, and one whose Done column was never archived for much longer (14 seconds with 3,300 cards on a Raspberry Pi 5). Counts, filters, search and dragging work on the whole column as before. The find of your browser (Ctrl+F) only sees the cards that are shown: use the board's search box (#269)
 - Enter right after typing in the search window (Ctrl+K) opens the first result, also when you press it before the results are there. Nothing happened then, or a result of the text before opened (#259)
 - An update that needs more than 30 seconds for one step in the database, with a lot of data, no longer gives up and fails the same way at every start (#259)
 - The security alerts on `glob`, `minimatch`, `js-beautify` and `ws` are gone. None of them was in the app itself: it is the same, file for file, before and after. The npm overrides from #133 aren't needed any more

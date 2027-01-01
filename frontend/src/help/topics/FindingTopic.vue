@@ -17,7 +17,7 @@ import HelpLink from "../HelpLink.vue";
   <p>Filters are part of the page address: copy it to share a filtered board. "Assigned to me" in a shared link shows each person their own tickets. The Archived tab ignores filters.</p>
 
   <h3>Searching</h3>
-  <p><strong>Search this board</strong>, in the filter bar, finds tickets on the board by key, title, description or what was said in a comment.</p>
+  <p><strong>Search this board</strong>, in the filter bar, finds tickets on the board by key, title, description or what was said in a comment. Use it rather than the find of your browser: a long column shows its next cards only when you scroll, and the browser finds only what is shown.</p>
   <p>To search every board you can see, press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>Cmd</kbd> + <kbd>K</kbd> on a Mac) or click <strong>Search tickets</strong> at the top. Type a key (<code>SOC-12</code>, <code>soc12</code> or just <code>12</code>) or at least two characters of a title, description or comment, then press <kbd>Enter</kbd> or click a result. Tickets with the words in their title come first, those with only a comment last. Archived tickets are found too, marked as archived.</p>
 
   <h3>My tasks</h3>

@@ -22,6 +22,13 @@ function listenFor(list: HTMLElement) {
   } else listening.delete(list);
 }
 
+/** Dropped on the part of a column below its cards while not all of them are drawn: it goes below those too. */
+export function droppedAtEnd(list: HTMLElement) {
+  const atEnd = list.hasAttribute("data-drop-at-end");
+  list.removeAttribute("data-drop-at-end");
+  return atEnd;
+}
+
 /**
  * While a card is dragged, the whole column under the pointer is the drop target, not only its list of
  * cards. SortableJS only reacts to the pointer over the list itself, so over a column's header, its
@@ -34,6 +41,10 @@ function listenFor(list: HTMLElement) {
  * space below), placed just outside the first or last card so SortableJS takes it as such, also when
  * a long column has scrolled those cards out of view.
  *
+ * A long column draws only its first cards (`data-undrawn`, #269). "Last" is then not where SortableJS can put the card,
+ * so the list is marked `data-drop-at-end` for whoever handles the drop (`droppedAtEnd`), until the pointer puts the card
+ * somewhere else. Outside every column it puts it nowhere: the card stays at the end, as it does in a column drawn whole.
+ *
  * The board drags in SortableJS's pointer mode (`pointerDrag`), so this follows `mousemove` and
  * `touchmove` (where the event target is where the touch started, so the element under the finger is
  * looked up instead). In that mode a list doesn't listen for `dragover` itself, so its SortableJS
@@ -45,7 +56,9 @@ export function useColumnDropZones(dragging: Ref<boolean>) {
     if (!(under instanceof Element)) return false;
     const zone = under.closest<HTMLElement>("[data-drop-zone]");
     const list = zone?.querySelector<HTMLElement>("[data-drop-list]");
-    if (!list || list.contains(under)) return false; // over the list itself: SortableJS handles it
+    if (!list) return false;
+    list.toggleAttribute("data-drop-at-end", false);
+    if (list.contains(under)) return false; // over the list itself: SortableJS handles it
 
     const rect = list.getBoundingClientRect();
     const fx = Math.min(Math.max(x, rect.left + 1), rect.right - 1);
@@ -60,6 +73,7 @@ export function useColumnDropZones(dragging: Ref<boolean>) {
       const last = cards[cards.length - 1]?.getBoundingClientRect();
       const visibleTop = Math.max(rect.top, list.parentElement?.getBoundingClientRect().top ?? rect.top);
       if (first && last) fy = y < visibleTop ? first.top - 1 : last.bottom + 1;
+      list.toggleAttribute("data-drop-at-end", y >= visibleTop && list.hasAttribute("data-undrawn"));
     }
     listenFor(list);
     target.dispatchEvent(new MouseEvent("dragover", { bubbles: true, cancelable: true, clientX: fx, clientY: fy }));
