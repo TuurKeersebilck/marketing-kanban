@@ -30,9 +30,8 @@ public sealed class CalendarFeedService(IAppDbContext db, ICurrentUser currentUs
     }
 
     /// <summary>
-    /// Switches the feed on, or replaces its address: the one before stops at once. Holds on to the sign-in it is asked with:
-    /// a password change at this moment either waits and ends this address too, or was first and then this is refused.
-    /// Otherwise someone with a copy of the session could keep an address that outlives it.
+    /// Switches the feed on, or replaces its address: the one before stops at once. Holds on to the sign-in it is asked with
+    /// (<see cref="WayIn"/>), or someone with a copy of the session could keep an address that outlives it.
     /// </summary>
     public async Task<NewCalendarFeedDto> MakeAddressAsync(Guid? sessionId, CancellationToken ct)
     {
@@ -41,10 +40,7 @@ public sealed class CalendarFeedService(IAppDbContext db, ICurrentUser currentUs
         var (hash, now) = (SecureTokens.Hash(token), time.GetUtcNow());
         var address = links.Absolute($"{Path}{token}.ics"); // first: without APP_URL nothing may change
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var signedIn = await db.Database.SqlQuery<Guid>(
-            $"""SELECT "Id" AS "Value" FROM "UserSessions" WHERE "Id" = {sessionId} AND "UserId" = {me} FOR SHARE""").ToListAsync(ct);
-        if (signedIn.Count == 0)
-            throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        await db.HoldSessionAsync(me, sessionId, ct);
         if (await ReplaceAsync(me, hash, now, ct) == 0)
         {
             db.CalendarFeeds.Add(new CalendarFeed { UserId = me, TokenHash = hash, CreatedAt = now });

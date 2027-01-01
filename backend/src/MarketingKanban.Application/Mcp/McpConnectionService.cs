@@ -55,7 +55,7 @@ public sealed class McpConnectionService(
     public string Url => links.Absolute(EndpointPath);
 
     /// <summary>The signed-in user approved a client: returns the one-time code it exchanges for tokens.</summary>
-    public async Task<string> ApproveAsync(string clientId, string clientName, string redirectUri, string codeChallenge, bool canWrite, CancellationToken ct)
+    public async Task<string> ApproveAsync(string clientId, string clientName, string redirectUri, string codeChallenge, bool canWrite, Guid? sessionId, CancellationToken ct)
     {
         var userId = Me();
         var now = time.GetUtcNow();
@@ -66,8 +66,11 @@ public sealed class McpConnectionService(
             CreatedAt = now, ClientIdHash = SecureTokens.Hash(clientId), CodeHash = SecureTokens.Hash(code), CodeChallenge = codeChallenge,
             RedirectUri = redirectUri, CodeExpiresAt = now + CodeLifetime,
         };
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.HoldSessionAsync(userId, sessionId, ct); // or a copied session could leave an assistant that outlives it
         db.McpConnections.Add(connection);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         logger.LogInformation("MCP: user {UserId} approved {Client} ({Host}), connection {ConnectionId}, changes allowed: {CanWrite}",
             userId, connection.ClientName, connection.RedirectHost, connection.Id, canWrite);
         return code;

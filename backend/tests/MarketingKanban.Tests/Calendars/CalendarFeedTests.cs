@@ -86,14 +86,7 @@ public class CalendarFeedTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         await Ok(As(_admin).PutAsJsonAsync(TicketUrl(id), new { title, description, dueDate, version }));
     }
 
-    private async Task<Guid> SessionAsync(User user)
-    {
-        var session = new UserSession { Id = Guid.NewGuid(), UserId = user.Id, CreatedAt = DateTimeOffset.UtcNow, LastSeenAt = DateTimeOffset.UtcNow };
-        var db = NewContext();
-        db.UserSessions.Add(session);
-        await db.SaveChangesAsync();
-        return session.Id;
-    }
+    private Task<Guid> SessionAsync(User user) => TestUsers.AddSessionAsync(NewContext(), user);
 
     private Task<HttpResponseMessage> MakeAsync(User user, Guid? session)
     {
@@ -314,7 +307,7 @@ public class CalendarFeedTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         await change.UserSessions.Where(s => s.UserId == _ann.Id).ExecuteDeleteAsync();
         await change.CalendarFeeds.Where(f => f.UserId == _ann.Id).ExecuteDeleteAsync();
         var asking = MakeAsync(_ann, session);
-        await WaitingAsync();
+        await WaitingForLockAsync();
         await tx.CommitAsync();
         Assert.Equal(HttpStatusCode.Unauthorized, (await asking).StatusCode);
         Assert.Equal(0, await NewContext().CalendarFeeds.CountAsync());
@@ -335,23 +328,10 @@ public class CalendarFeedTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         making.CalendarFeeds.Add(new CalendarFeed { UserId = _ann.Id, TokenHash = new string('a', 64), CreatedAt = DateTimeOffset.UtcNow });
         await making.SaveChangesAsync();
         var changing = As(_ann).PostAsJsonAsync("/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = TestUsers.Password });
-        await WaitingAsync();
+        await WaitingForLockAsync();
         await tx.CommitAsync();
         Assert.True((await Json(await changing)).GetProperty("calendarFeedEnded").GetBoolean());
         Assert.Equal(0, await NewContext().CalendarFeeds.CountAsync());
-    }
-
-    /// <summary>Until a request waits for a lock in this database, or a moment when it never does.</summary>
-    private async Task WaitingAsync()
-    {
-        for (var i = 0; i < 100; i++)
-        {
-            var waiting = await NewContext().Database.SqlQuery<int>(
-                $"""SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'""").SingleAsync();
-            if (waiting > 0)
-                return;
-            await Task.Delay(50);
-        }
     }
 
     [Fact]
