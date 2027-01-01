@@ -2,7 +2,7 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
-## Unreleased
+## 0.15.0 (2027-01-02)
 
 ### Added
 - **Saved filters**: turn on filters on a board, choose **Save** in the filter bar and give them a name, such as "My urgent tickets". One click under **Saved** turns them on again, on any device. Save under the same name to change one, and rename or delete them in the same menu. They are only yours, at most 20 per board; to share filters, send the address of the page as before (#261)
@@ -28,6 +28,8 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - The security alerts on `glob`, `minimatch`, `js-beautify` and `ws` are gone. None of them was in the app itself: it is the same, file for file, before and after. The npm overrides from #133 aren't needed any more
 
 ### Upgrade notes
+- **Before you update: make a backup of the database and the files**, as always (README, "Back up and go back"). The update changes the database
+- Reload tabs that are open during the update. One that stays open for two weeks without reloading asks you to sign in again, once (#279)
 - **Change your reverse proxy before you update**, so the addresses of calendar feeds stay out of its log: whoever has such an address can read the feed. The [README](README.md#behind-your-reverse-proxy) has the lines for nginx and Caddy (#260)
 
 ## 0.14.0 (2026-12-29)
