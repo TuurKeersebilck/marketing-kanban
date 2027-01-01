@@ -49,7 +49,7 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
     }
 
     [Fact]
-    public async Task A_reset_says_how_many_connected_assistants_it_disconnected()
+    public async Task A_reset_says_how_many_connected_assistants_it_disconnected_and_that_the_calendar_feed_ended()
     {
         var member = await TestUsers.AddAsync(Db, "member@example.test");
         var db = NewContext();
@@ -57,13 +57,14 @@ public class PasswordResetTests(PostgresFixture fixture) : EmailLinkTestBase(fix
         db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "a", RefreshTokenHash = "r", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(1), AccessTokenHash = "t", CreatedAt = DateTimeOffset.UtcNow });
         db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "d", RefreshTokenHash = "old", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(-1), CreatedAt = DateTimeOffset.UtcNow });
         db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = member.Id, ClientName = "Claude", RedirectHost = "claude.ai", ClientIdHash = "b", CodeHash = "c", CreatedAt = DateTimeOffset.UtcNow });
+        db.CalendarFeeds.Add(new CalendarFeed { UserId = member.Id, TokenHash = "f", CreatedAt = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
 
         await Forgot("member@example.test");
         var reset = await Reset(await TokenFromMailAsync("member@example.test", "reset-password"));
 
-        Assert.Equal(1, System.Text.Json.JsonDocument.Parse(await reset.Content.ReadAsStringAsync()).RootElement.GetProperty("disconnectedAssistants").GetInt32());
-        Assert.Equal(0, await NewContext().McpConnections.CountAsync());
+        Assert.Equal("{\"disconnectedAssistants\":1,\"calendarFeedEnded\":true}", await reset.Content.ReadAsStringAsync());
+        Assert.Equal((0, 0), (await NewContext().McpConnections.CountAsync(), await NewContext().CalendarFeeds.CountAsync()));
     }
 
     [Fact]

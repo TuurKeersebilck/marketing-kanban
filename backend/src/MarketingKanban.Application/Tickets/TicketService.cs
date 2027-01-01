@@ -100,11 +100,7 @@ public sealed partial class TicketService(
     public async Task<MyTasksDto> MyTasksAsync(CancellationToken ct)
     {
         var me = currentUser.UserId!.Value;
-        var visible = (await access.VisibleBoardsAsync(ct)).Where(b => !b.IsArchived);
-        var tickets = db.Tickets.AsNoTracking()
-            .Where(t => !t.IsArchived && t.Column.Category != ColumnCategory.Done
-                        && visible.Any(b => b.Id == t.BoardId)
-                        && db.TicketAssignees.Any(a => a.TicketId == t.Id && a.UserId == me))
+        var tickets = MyTasks.Of(db, await access.VisibleBoardsAsync(ct), me)
             .OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenBy(t => t.Board.Name).ThenBy(t => t.Number);
         var list = await Project(tickets, withDescription: false).ToListAsync(ct);
         return new MyTasksDto(await BoardsOfAsync(list, me, ct), list);

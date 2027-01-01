@@ -545,6 +545,7 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
     {
         var user = await AddUserAsync("ann@example.test", role: WorkspaceRole.Admin);
         Db.UserSessions.Add(new UserSession { Id = Guid.NewGuid(), UserId = user.Id, CreatedAt = DateTimeOffset.UtcNow, LastSeenAt = DateTimeOffset.UtcNow });
+        Db.CalendarFeeds.Add(new CalendarFeed { UserId = user.Id, TokenHash = "x", CreatedAt = DateTimeOffset.UtcNow });
         Db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = user.Id, ClientName = "Claude", RefreshTokenHash = "x", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
         await Db.SaveChangesAsync();
         var browser = Browser();
@@ -558,7 +559,7 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
         Assert.Null(after.PasswordHash);
         Assert.NotEqual(user.SecurityStamp, after.SecurityStamp);
         Assert.Equal(1, await NewContext().UserSessions.CountAsync()); // only the new one
-        Assert.Equal(0, await NewContext().McpConnections.CountAsync());
+        Assert.Equal((0, 0), (await NewContext().McpConnections.CountAsync(), await NewContext().CalendarFeeds.CountAsync()));
         Assert.Equal("CONNECT_LINK_INVALID", await Code(await Browser().StartAsync("Connect", token)));
     }
 

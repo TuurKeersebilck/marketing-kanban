@@ -152,7 +152,7 @@ describe("AccountView", () => {
   });
 
   it("changes the password and clears the form", async () => {
-    vi.mocked(authService.changePassword).mockResolvedValue({ disconnectedAssistants: 0 });
+    vi.mocked(authService.changePassword).mockResolvedValue({ disconnectedAssistants: 0, calendarFeedEnded: false });
     const wrapper = mountView();
     await wrapper.get("[data-testid=account-current]").setValue("old passphrase");
     await wrapper.get("[data-testid=account-new]").setValue("new passphrase!");
@@ -166,7 +166,7 @@ describe("AccountView", () => {
   });
 
   it("says when the change disconnected a connected AI assistant (#178)", async () => {
-    vi.mocked(authService.changePassword).mockResolvedValue({ disconnectedAssistants: 1 });
+    vi.mocked(authService.changePassword).mockResolvedValue({ disconnectedAssistants: 1, calendarFeedEnded: false });
     const wrapper = mountView();
     await wrapper.get("[data-testid=account-current]").setValue("old passphrase");
     await wrapper.get("[data-testid=account-new]").setValue("new passphrase!");

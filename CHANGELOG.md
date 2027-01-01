@@ -5,6 +5,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ## Unreleased
 
 ### Added
+- **Your due dates in your own calendar**: turn on **Calendar feed** in your settings, and add the address it gives to Google Calendar, Outlook, Apple Calendar or another one. It follows My tasks: a changed due date moves the event, and a ticket that is done or no longer yours goes away. Your calendar gets only titles and dates, and decides itself when it looks for changes, which can take a day. You see the address once, can replace it or turn the feed off, and a new password turns it off too (#260)
 - **Import a board from Trello**: at the bottom of **Create board**. Choose the file from Trello's "Export as JSON", check what comes along, and get a new board with its columns, tickets, labels, due dates, checklists and comments in the same order. You say what each list is for and who the people are here; they become members of the board and get the usual email about that, and nobody hears about each ticket. Reminders about due dates do start, as for any ticket. Files don't come along, because Trello doesn't export them: their names are in the descriptions (#255)
 - **A board as a list, and several tickets at once**: choose **List** next to the tabs of a board to see its tickets as lines under their column. Tick tickets there or on the Backlog tab, one by one, a range with Shift or a whole column, and move them, assign someone, add a label, set the priority or due date, or archive them together. Moving and archiving have Undo. At most 100 at a time; the people who follow them get one email (#257)
 - **Calendar**: a new tab on each board, and **Calendar** in the sidebar with all your boards together, show tickets on their due date, by month or by week. Drag a ticket to another day to change its due date, with Undo. Done and backlog tickets are on it too, overdue ones are red, and the filters work as on the board. On a phone it is a list per day (#256)
@@ -22,6 +23,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - Enter right after typing in the search window (Ctrl+K) opens the first result, also when you press it before the results are there. Nothing happened then, or a result of the text before opened (#259)
 - An update that needs more than 30 seconds for one step in the database, with a lot of data, no longer gives up and fails the same way at every start (#259)
 - The security alerts on `glob`, `minimatch`, `js-beautify` and `ws` are gone. None of them was in the app itself: it is the same, file for file, before and after. The npm overrides from #133 aren't needed any more
+
+### Upgrade notes
+- **Change your reverse proxy before you update**, so the addresses of calendar feeds stay out of its log: whoever has such an address can read the feed. The [README](README.md#behind-your-reverse-proxy) has the lines for nginx and Caddy (#260)
 
 ## 0.14.0 (2026-12-29)
 

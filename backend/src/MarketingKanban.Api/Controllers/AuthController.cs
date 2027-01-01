@@ -23,8 +23,11 @@ public sealed record ResetPasswordRequest(
 
 public sealed record UpdateProfileRequest([Required, MaxLength(AccountService.MaxDisplayNameLength * 2)] string? DisplayName);
 
-/// <summary>After a password change or reset: how many connected AI assistants it disconnected, so the page can say so (#178).</summary>
-public sealed record PasswordChangedDto(int DisconnectedAssistants);
+/// <summary>After a password change or reset: what else stopped working, so the page can say so (#178, #260).</summary>
+public sealed record PasswordChangedDto(int DisconnectedAssistants, bool CalendarFeedEnded)
+{
+    public PasswordChangedDto(EndedAccess ended) : this(ended.Assistants, ended.CalendarFeed) { }
+}
 
 public sealed record ChangePasswordRequest(
     [Required, MaxLength(PasswordRules.MaxLength)] string? CurrentPassword,

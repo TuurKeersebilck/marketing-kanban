@@ -50,6 +50,7 @@ public interface IAppDbContext
     DbSet<SentReminder> SentReminders { get; }
     DbSet<McpConnection> McpConnections { get; }
     DbSet<McpCall> McpCalls { get; }
+    DbSet<CalendarFeed> CalendarFeeds { get; }
     DbSet<FeedbackReport> FeedbackReports { get; }
     DbSet<Deletion> Deletions { get; }
 

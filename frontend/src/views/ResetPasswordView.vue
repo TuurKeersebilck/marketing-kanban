@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { useApiCall } from "@/composables/useApiCall";
 import { useLinkToken } from "@/composables/useLinkToken";
-import { assistantsDisconnected, authService } from "@/services/auth";
+import { alsoEnded, authService } from "@/services/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 const workspace = useWorkspaceStore();
@@ -25,14 +25,14 @@ const confirmError = computed(() =>
 
 const { execute: reset, loading, error } = useApiCall((p: string) => authService.resetPassword(token, p));
 /** "Your connected AI assistant was disconnected too…", or "" (#178). */
-const assistants = ref("");
+const ended = ref("");
 
 async function submit() {
   touched.value = true;
   if (passwordError.value || confirmError.value || loading.value) return;
   const changed = await reset(password.value);
   if (error.value || !changed) return;
-  assistants.value = assistantsDisconnected(changed.disconnectedAssistants);
+  ended.value = alsoEnded(changed);
   done.value = true;
 }
 
@@ -49,7 +49,7 @@ const formError = computed(() => (error.value && !fieldError.value ? error.value
       <p class="text-sm text-muted-foreground">
         Your password is changed. You were signed out everywhere; sign in with the new one.
       </p>
-      <p v-if="assistants" class="text-sm text-muted-foreground" data-testid="reset-assistants">{{ assistants }}</p>
+      <p v-if="ended" class="text-sm text-muted-foreground" data-testid="reset-ended">{{ ended }}</p>
       <!-- A page load: this browser may still think it is signed in, with the session that just ended. -->
         <Button variant="highlight" size="lg" as-child class="w-full"><a href="/login">Sign in</a></Button>
     </div>

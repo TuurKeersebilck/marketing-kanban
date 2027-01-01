@@ -72,7 +72,7 @@ public sealed class GoogleSignInService(
         user.PasswordHash = null;
         user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.UserSessions.Where(s => s.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.DisconnectAssistantsAsync(userId, now, ct);
+        await db.EndOtherAccessAsync(userId, now, ct);
         try
         {
             await db.SaveChangesAsync(ct);

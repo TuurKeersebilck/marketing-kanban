@@ -154,6 +154,13 @@ public class AuthorizationContractTests
         ["GET /api/search"] = EndpointInventory.Authenticated,
         ["GET /api/me/tasks"] = EndpointInventory.Authenticated,
         ["GET /api/calendar"] = EndpointInventory.Authenticated,
+        ["GET /api/me/calendar-feed"] = EndpointInventory.Authenticated,
+        ["POST /api/me/calendar-feed"] = EndpointInventory.Authenticated,
+        ["DELETE /api/me/calendar-feed"] = EndpointInventory.Authenticated,
+        // A calendar can't sign in (#260): the 256-bit secret in the address says whose feed it is. Read only, titles and dates,
+        // the same 404 for anything else. Rate-limited per IP.
+        ["GET /api/calendar/feed/{token}.ics"] = Anonymous,
+        ["HEAD /api/calendar/feed/{token}.ics"] = Anonymous,
         ["GET /api/boards/overview"] = EndpointInventory.Authenticated,
         // Live updates (#35): signing in is enough to connect; joining a board checks BoardView in the hub.
         ["ANY /api/hubs/boards"] = EndpointInventory.Authenticated,

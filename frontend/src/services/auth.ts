@@ -71,14 +71,17 @@ export interface GoogleStart {
   chooseAccount?: boolean;
 }
 
-/** A new password disconnects every connected AI assistant (#156); the page says how many (#178). */
+/** A new password disconnects every connected AI assistant (#156) and turns off the calendar feed (#260); the page says so (#178). */
 export interface PasswordChanged {
   disconnectedAssistants: number;
+  calendarFeedEnded: boolean;
 }
 
-/** The sentence after "signed out", or "" when no assistant was connected. */
-export function assistantsDisconnected(count: number): string {
-  if (count <= 0) return "";
+/** What else stopped working, after "signed out"; "" for nothing. */
+export function alsoEnded({ disconnectedAssistants: count, calendarFeedEnded }: PasswordChanged): string {
   const which = count === 1 ? "Your connected AI assistant was" : `Your ${count} connected AI assistants were`;
-  return `${which} disconnected too: connect ${count === 1 ? "it" : "them"} again under Settings, AI assistants.`;
+  return [
+    count > 0 && `${which} disconnected too: connect ${count === 1 ? "it" : "them"} again under Settings, AI assistants.`,
+    calendarFeedEnded && "Your calendar feed was turned off too: turn it on again under Settings, Calendar feed, and add the new address to your calendar.",
+  ].filter(Boolean).join(" ");
 }

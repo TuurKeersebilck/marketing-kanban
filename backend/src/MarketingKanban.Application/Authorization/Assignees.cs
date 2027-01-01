@@ -16,6 +16,14 @@ public static class Assignees
                             && (SeeEveryBoard.Contains(u.WorkspaceRole)
                                 || db.BoardMembers.Any(m => m.BoardId == boardId && m.UserId == u.Id)));
 
+    /// <summary>
+    /// The boards this user can see, for work without them being signed in (the calendar feed). Must agree with
+    /// <see cref="IAccessService.VisibleBoardsAsync"/>; none for a disabled account.
+    /// </summary>
+    public static IQueryable<Board> BoardsSeenBy(IAppDbContext db, Guid userId) =>
+        db.Boards.Where(b => db.Users.Any(u => u.Id == userId && !u.IsDisabled
+                                               && (SeeEveryBoard.Contains(u.WorkspaceRole) || b.Members.Any(m => m.UserId == u.Id))));
+
     /// <summary>Who can be assigned on at least one of these boards; nobody when there are none.</summary>
     public static IQueryable<User> AssignableOnAny(IAppDbContext db, IQueryable<Board> boards) =>
         db.Users.Where(u => !u.IsDisabled

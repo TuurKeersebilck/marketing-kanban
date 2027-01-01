@@ -37,9 +37,9 @@ import RolesTable from "../RolesTable.vue";
   <h3>Signing in</h3>
   <p>You sign in with a password, or with Google when your workspace offers it. You choose when you accept your invitation, and can change it later: your account has one of the two at a time.</p>
   <ul>
-    <li><strong>With a password:</strong> you change it in Settings → Profile with your current one. That signs you out on every other device, and a link you asked for by email earlier stops working. The eye button in a password field shows what you typed. Forgot it? Use "Forgot password?" on the sign-in page.</li>
+    <li><strong>With a password:</strong> you change it in Settings → Profile with your current one. That signs you out on every other device, disconnects your AI assistants and ends your calendar feed, and a link you asked for by email earlier stops working. The eye button in a password field shows what you typed. Forgot it? Use "Forgot password?" on the sign-in page.</li>
     <li><strong>With Google:</strong> choose "Continue with Google" and pick the account with the address you were invited with. If Google says the app is only for people inside an organization, use a password instead.</li>
-    <li><strong>From one to the other:</strong> in Settings → Profile, ask for a link by email. "Connect Google" replaces your password, "Use a password" replaces Google. It signs you out on every other device and disconnects your AI assistants. Your boards and tickets stay.</li>
+    <li><strong>From one to the other:</strong> in Settings → Profile, ask for a link by email. "Connect Google" replaces your password, "Use a password" replaces Google. It signs you out on every other device, disconnects your AI assistants and ends your calendar feed. Your boards and tickets stay.</li>
     <li><strong>You can't get in, or you have a new Google account:</strong> "Connect Google" and "Forgot password?" on the sign-in page send the same links. If you never had an account, ask a Workspace Admin to invite you.</li>
   </ul>
 </template>

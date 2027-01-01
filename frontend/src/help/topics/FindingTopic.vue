@@ -30,4 +30,15 @@ import HelpLink from "../HelpLink.vue";
     <li>The filters work here too. The calendar of all boards has a <strong>Board</strong> filter, and no labels: those belong to one board.</li>
     <li>On a phone you see a list of the days that have tickets. Change a due date in the ticket there.</li>
   </ul>
+
+  <h3>Your due dates in your own calendar</h3>
+  <p>Turn on the calendar feed in <RouterLink to="/settings/calendar">Settings → Calendar feed</RouterLink>. You get an address that you add to Google Calendar, Outlook, Apple Calendar or another calendar once; the page says how. From then on that calendar shows every ticket of My tasks that has a due date as an all-day event, and follows it: a changed title or due date changes the event, and a ticket that is done, archived, deleted or no longer yours goes away.</p>
+  <ul>
+    <li>Your calendar gets only the title and the date. To change a ticket, open it here.</li>
+    <li>Calendars decide themselves when they look for changes. That can take a few hours, and with Google or Outlook sometimes more than a day. We can't make it go faster.</li>
+    <li>Anyone with the address can read those titles and dates, and the company behind your calendar keeps a copy. Don't share it, and keep confidential things out of titles.</li>
+    <li>You see the address once. Lost it, or did someone else see it? <strong>Make a new address</strong> stops the old one at once. You can end the feed on the same page.</li>
+    <li>The calendar feed stopped? A new password, or connecting your Google account, ends it. Make a new address and add that to your calendar.</li>
+    <li>Nothing shows up? Google and Outlook read the address from the internet, so this app has to be reachable from there. Ask your Workspace Admin.</li>
+  </ul>
 </template>

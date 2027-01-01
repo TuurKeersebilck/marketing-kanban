@@ -136,20 +136,30 @@ describe("ResetPasswordView", () => {
   }
 
   it("saves the new password with the token from the fragment", async () => {
-    vi.mocked(authService.resetPassword).mockResolvedValue({ disconnectedAssistants: 0 });
+    vi.mocked(authService.resetPassword).mockResolvedValue({ disconnectedAssistants: 0, calendarFeedEnded: false });
     const { wrapper } = await submit("/reset-password#tok456");
 
     expect(authService.resetPassword).toHaveBeenCalledWith("tok456", "a brand new password");
     expect(wrapper.find("[data-testid=reset-done]").exists()).toBe(true);
-    expect(wrapper.find("[data-testid=reset-assistants]").exists()).toBe(false);
+    expect(wrapper.find("[data-testid=reset-ended]").exists()).toBe(false);
   });
 
   it("says when connected AI assistants were disconnected too (#178)", async () => {
-    vi.mocked(authService.resetPassword).mockResolvedValue({ disconnectedAssistants: 2 });
+    vi.mocked(authService.resetPassword).mockResolvedValue({ disconnectedAssistants: 2, calendarFeedEnded: false });
     const { wrapper } = await submit("/reset-password#tok456");
 
-    expect(wrapper.get("[data-testid=reset-assistants]").text()).toBe(
+    expect(wrapper.get("[data-testid=reset-ended]").text()).toBe(
       "Your 2 connected AI assistants were disconnected too: connect them again under Settings, AI assistants.",
+    );
+  });
+
+  it("says when the calendar feed was turned off too (#260)", async () => {
+    vi.mocked(authService.resetPassword).mockResolvedValue({ disconnectedAssistants: 1, calendarFeedEnded: true });
+    const { wrapper } = await submit("/reset-password#tok456");
+
+    expect(wrapper.get("[data-testid=reset-ended]").text()).toBe(
+      "Your connected AI assistant was disconnected too: connect it again under Settings, AI assistants. "
+      + "Your calendar feed was turned off too: turn it on again under Settings, Calendar feed, and add the new address to your calendar.",
     );
   });
 

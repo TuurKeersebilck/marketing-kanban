@@ -25,6 +25,7 @@ Look at it again when you update the app or change something on your server.
 | Emails: the text until it is sent; address, subject and time after that | 30 days |
 | Invitations: the email address, who invited them and for which boards | Until they are withdrawn, or 30 days after they expired. Accepted ones until that person is erased |
 | Connected AI assistants, and what they changed | The connection until it is ended or not used for 60 days; what they changed 30 days |
+| That someone has a calendar feed, and since when. The address only as a hash | Until they turn it off, their account is disabled or erased, or the way they sign in changes |
 | Reports sent through an AI assistant, with the name of who sent them | Until an admin deletes them |
 
 ### Erasing someone
@@ -50,7 +51,7 @@ The app has no analytics, no advertising and no cookies of others.
 
 ### What your server adds
 
-- **Logs:** the app's web server writes every request to its log, with the visitor's IP address, the page and the browser. `docker-compose.yml` keeps at most 50 MB of logs per container, the oldest go first. Your reverse proxy has logs of its own
+- **Logs:** the app's web server writes every request to its log, with the visitor's IP address, the page and the browser, except when a calendar reads someone's calendar feed: its address is secret. Keep it out of the logs of your reverse proxy too (everything under `/api/calendar/feed/`). `docker-compose.yml` keeps at most 50 MB of logs per container, the oldest go first. Your reverse proxy has logs of its own
 - **Backups** hold everything that was in the app at that moment, also what was deleted since. Decide how long you keep them
 
 ### Who else can receive data
@@ -61,6 +62,7 @@ The app has no analytics, no advertising and no cookies of others.
 | Your mail service (`SMTP_HOST`) | Email addresses, and the text of the emails: names, ticket titles, comments | Always |
 | A CDN such as Cloudflare | All traffic, IP addresses included. It may set cookies of its own | When one is in front of the app |
 | Google | That someone signs in, and when | Only for who uses Google sign-in |
+| The company behind someone's own calendar, such as Google or Microsoft | The titles and due dates of the open tickets assigned to that person | Only for who turns on their calendar feed |
 | The company behind an AI assistant | The tickets the assistant reads | Only when an admin allows assistants and someone connects one |
 
 ---
@@ -100,6 +102,8 @@ These companies process data for us:
 - [Mail service, country]: sends our emails.
 - [CDN, country]: protects the app and passes on its traffic.
 - Google: only if you choose to sign in with Google.
+
+Colleagues can add their due dates to their own calendar. The company behind that calendar then receives the titles and due dates of their tickets.
 
 [Only if you allow AI assistants:] Colleagues can connect an AI assistant to their account. The company behind it then receives the tickets that the assistant reads.
 
