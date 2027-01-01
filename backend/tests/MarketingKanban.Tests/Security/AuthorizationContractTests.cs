@@ -94,6 +94,7 @@ public class AuthorizationContractTests
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/duplicate"] = Requires(Permission.TicketCreate),
         ["PUT /api/boards/{boardId:guid}/tickets/{ticketId:guid}"] = Requires(Permission.TicketEdit),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/move"] = Requires(Permission.TicketEdit),
+        ["PUT /api/boards/{boardId:guid}/tickets/{ticketId:guid}/due-date"] = Requires(Permission.TicketEdit),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/move-to-board"] = Requires(Permission.TicketEdit),
         ["GET /api/boards/{boardId:guid}/assignable-users"] = Requires(Permission.BoardView),
         ["POST /api/boards/{boardId:guid}/tickets/{ticketId:guid}/labels"] = Requires(Permission.TicketEdit),
@@ -148,6 +149,7 @@ public class AuthorizationContractTests
         ["POST /api/me/inbox/read-all"] = EndpointInventory.Authenticated,
         ["GET /api/search"] = EndpointInventory.Authenticated,
         ["GET /api/me/tasks"] = EndpointInventory.Authenticated,
+        ["GET /api/calendar"] = EndpointInventory.Authenticated,
         ["GET /api/boards/overview"] = EndpointInventory.Authenticated,
         // Live updates (#35): signing in is enough to connect; joining a board checks BoardView in the hub.
         ["ANY /api/hubs/boards"] = EndpointInventory.Authenticated,

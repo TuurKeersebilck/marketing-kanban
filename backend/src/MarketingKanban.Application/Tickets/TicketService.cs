@@ -79,6 +79,11 @@ public sealed record MyTasksBoardDto(Guid Id, string Name, string Prefix, IReadO
 /// <summary>The caller's open tickets (#34), soonest due first, undated last.</summary>
 public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnlyList<TicketDto> Tickets);
 
+/// <summary>The calendar of all boards (#256).</summary>
+/// <param name="Boards">Those the tickets are on.</param>
+/// <param name="People">For the assignee filter: who can be assigned on a board the caller sees, and who still is on a ticket with a due date there.</param>
+public sealed record CalendarDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnlyList<TicketDto> Tickets, IReadOnlyList<UserRefDto> People);
+
 /// <summary>
 /// Tickets (business-rules#Tickets). Every query is scoped to the board in the URL, after the
 /// permission check on that board: a ticket of another board is 404 <c>TICKET_NOT_FOUND</c>. Every
@@ -86,7 +91,7 @@ public sealed record MyTasksDto(IReadOnlyList<MyTasksBoardDto> Boards, IReadOnly
 /// </summary>
 public sealed class TicketService(
     IAppDbContext db, IAccessService access, ICurrentUser currentUser, TimeProvider time, IDescriptionSanitizer sanitizer,
-    TicketNotifier notifier, Realtime.IBoardEvents events, ILogger<TicketService> logger)
+    TicketNotifier notifier, Realtime.IBoardEvents events, ITicketSearch search, ILogger<TicketService> logger)
 {
     /// <summary>
     /// My tasks (business-rules#My tasks, #34): active tickets assigned to the caller, not in a Done column,
@@ -102,8 +107,48 @@ public sealed class TicketService(
                         && db.TicketAssignees.Any(a => a.TicketId == t.Id && a.UserId == me))
             .OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenBy(t => t.Board.Name).ThenBy(t => t.Number);
         var list = await Project(tickets, withDescription: false).ToListAsync(ct);
+        return new MyTasksDto(await BoardsOfAsync(list, me, ct), list);
+    }
 
-        var boardIds = list.Select(t => t.BoardId).Distinct().ToList();
+    /// <summary>More than the six weeks a month can touch; a longer period is refused.</summary>
+    public const int MaxCalendarDays = 62;
+
+    /// <summary>
+    /// The calendar of all boards (business-rules#Calendar, #256): active tickets due from <paramref name="from"/> through
+    /// <paramref name="to"/>, done and backlog ones included, on boards the caller can see that aren't archived. With
+    /// <paramref name="q"/> only those a board's search box would find; text too short to search for leaves nothing out.
+    /// </summary>
+    public async Task<CalendarDto> CalendarAsync(DateOnly from, DateOnly to, string? q, CancellationToken ct)
+    {
+        if (to < from || to.DayNumber - from.DayNumber >= MaxCalendarDays)
+            throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.",
+                new Dictionary<string, string[]> { ["to"] = [$"At most {MaxCalendarDays} days, starting at from."] });
+        var me = currentUser.UserId!.Value;
+        var visible = (await access.VisibleBoardsAsync(ct)).Where(b => !b.IsArchived);
+        var tickets = db.Tickets.AsNoTracking()
+            .Where(t => !t.IsArchived && t.DueDate >= from && t.DueDate <= to && visible.Any(b => b.Id == t.BoardId));
+        if (Search.SearchService.Parse(q) is { } query)
+        {
+            var found = await search.IdsAsync(tickets, query, Search.SearchService.BoardLimit, ct);
+            tickets = tickets.Where(t => found.Contains(t.Id));
+        }
+        var list = await Project(tickets.OrderBy(t => t.DueDate).ThenBy(t => t.Board.Name).ThenBy(t => t.Number), withDescription: false)
+            .AsSplitQuery().ToListAsync(ct);
+
+        // Not only the people on these tickets: the filter must offer the same names in every month.
+        var assignable = Assignees.AssignableOnAny(db, visible);
+        var people = await db.Users.AsNoTracking()
+            .Where(u => assignable.Any(a => a.Id == u.Id)
+                        || db.Tickets.Any(t => !t.IsArchived && t.DueDate != null && t.Assignees.Any(a => a.UserId == u.Id) && visible.Any(b => b.Id == t.BoardId)))
+            .OrderBy(u => u.DisplayName).ThenBy(u => u.Id)
+            .Select(u => new UserRefDto(u.Id, u.DisplayName, User.AvatarUrlOf(u.Id, u.HasAvatar, u.AvatarVersion))).ToListAsync(ct);
+        return new CalendarDto(await BoardsOfAsync(list, me, ct), list, people);
+    }
+
+    /// <summary>The boards these tickets are on, by name, with what the caller may do there.</summary>
+    private async Task<IReadOnlyList<MyTasksBoardDto>> BoardsOfAsync(IReadOnlyList<TicketDto> tickets, Guid me, CancellationToken ct)
+    {
+        var boardIds = tickets.Select(t => t.BoardId).Distinct().ToList();
         // The caller's roles in the same query: one permission check per board would be a query each.
         var workspaceRole = await db.Users.Where(u => u.Id == me).Select(u => u.WorkspaceRole).SingleAsync(ct);
         var boards = await db.Boards.AsNoTracking().Where(b => boardIds.Contains(b.Id)).OrderBy(b => b.Name)
@@ -114,8 +159,8 @@ public sealed class TicketService(
                 Columns = b.Columns.OrderBy(c => c.Position).Select(c => new Boards.ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
             })
             .ToListAsync(ct);
-        return new MyTasksDto(boards.Select(b => new MyTasksBoardDto(b.Id, b.Name, b.Prefix, b.Columns,
-            RolePermissions.Grants(workspaceRole, b.Role, Permission.TicketEdit, b.IsArchived))).ToList(), list);
+        return boards.Select(b => new MyTasksBoardDto(b.Id, b.Name, b.Prefix, b.Columns,
+            RolePermissions.Grants(workspaceRole, b.Role, Permission.TicketEdit, b.IsArchived))).ToList();
     }
 
     /// <summary>The Archived tab's page (#37): it grows for ever (auto-archive), the board doesn't.</summary>
@@ -376,6 +421,36 @@ public sealed class TicketService(
                 throw;
             }
         }
+        return await ChangedAsync(boardId, ticketId, ct);
+    }
+
+    /// <summary>
+    /// A drag on the calendar (#256): another due date and nothing else. Without the row version, because the calendar doesn't
+    /// show the rest of the ticket: someone's edit of the title at the same moment must not stop it, nor be undone by it.
+    /// Instead it says which date it moves the ticket from, so it never overwrites a date someone else chose meanwhile, also
+    /// not with Undo. One statement that checks it all, like archive.
+    /// </summary>
+    public async Task<TicketDto> MoveDueDateAsync(Guid boardId, Guid ticketId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        if (from == to)
+            return await ReadAsync(boardId, ticketId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var now = time.GetUtcNow();
+        var moved = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId && !t.IsArchived && t.DueDate == from)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.DueDate, to).SetProperty(t => t.UpdatedAt, now), ct);
+        if (moved == 0)
+        {
+            var archived = await db.Tickets.Where(t => t.Id == ticketId && t.BoardId == boardId)
+                .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw NotFound();
+            throw archived
+                ? new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.")
+                : new ConflictException("DUE_DATE_CHANGED", "Someone else changed the due date of this ticket meanwhile.");
+        }
+        await notifier.QueueAsync(ticketId, NotificationEvent.DueDateChanged, TicketNotifier.DueDateText(from, to), ct);
+        Log(boardId, ticketId, TicketActivityType.DueDateChanged, Text(from), Text(to), now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return await ChangedAsync(boardId, ticketId, ct);
     }
 

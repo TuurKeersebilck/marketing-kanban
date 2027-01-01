@@ -148,6 +148,10 @@ export const ticketService = {
     const body = { ...fields, description: fields.description ?? "", version };
     return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}`, body)).data;
   },
+  /** Only the due date, for a drag on the calendar (#256). 409 DUE_DATE_CHANGED when it isn't due on `from` any more. */
+  async moveDueDate(boardId: string, ticketId: string, from: string, to: string): Promise<Ticket> {
+    return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}/due-date`, { from, to })).data;
+  },
   /**
    * Into `columnId` between two neighbours: `beforeId` ends up directly above, `afterId` directly
    * below; both null for an empty column. The server computes the position.

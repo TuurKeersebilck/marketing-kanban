@@ -32,6 +32,9 @@ public sealed record UpdateTicketRequest(
 /// </summary>
 public sealed record MoveTicketRequest([Required] Guid? ColumnId, Guid? BeforeId, Guid? AfterId, LaneChange? Lane = null);
 
+/// <summary>From: the date the ticket was dragged from (409 DUE_DATE_CHANGED when it has another one by now).</summary>
+public sealed record MoveDueDateRequest([Required] DateOnly? From, [Required] DateOnly? To);
+
 public sealed record AssignRequest([Required] Guid? UserId);
 
 public sealed record SetReporterRequest([Required] Guid? UserId);
@@ -96,6 +99,12 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [RequiresPermission(Permission.TicketEdit)]
     public Task<TicketDto> Move(Guid boardId, Guid ticketId, MoveTicketRequest request, CancellationToken ct) =>
         tickets.MoveAsync(boardId, ticketId, request.ColumnId!.Value, request.BeforeId, request.AfterId, ct, request.Lane);
+
+    /// <summary>Only the due date, for a drag on the calendar (#256).</summary>
+    [HttpPut("{ticketId:guid}/due-date")]
+    [RequiresPermission(Permission.TicketEdit)]
+    public Task<TicketDto> MoveDueDate(Guid boardId, Guid ticketId, MoveDueDateRequest request, CancellationToken ct) =>
+        tickets.MoveDueDateAsync(boardId, ticketId, request.From!.Value, request.To!.Value, ct);
 
     /// <summary>Board members and Workspace Admins, enabled ones only: who the pickers offer.</summary>
     [HttpGet("~/api/boards/{boardId:guid}/assignable-users")]

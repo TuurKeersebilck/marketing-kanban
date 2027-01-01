@@ -5,6 +5,7 @@ import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
 import { Archive, Inbox, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
+import TicketCalendar from "@/components/calendar/TicketCalendar.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
 import BoardAddColumn from "@/components/boards/BoardAddColumn.vue";
 import BoardColumnHeader from "@/components/boards/BoardColumnHeader.vue";
@@ -38,6 +39,8 @@ import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
+import { useCalendarPeriod } from "@/composables/useCalendarPeriod";
+import { useDueDateMoves } from "@/composables/useDueDateMoves";
 import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory } from "@/services/boards";
 import { useColumnActions } from "@/composables/useColumnActions";
 import { useColumnDropZones } from "@/composables/useColumnDropZones";
@@ -87,16 +90,17 @@ usePageTitle(title);
 
 /**
  * One view for every tab: the board shows every column except the Backlog, the Backlog tab only that
- * one, Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity
+ * one, Calendar both on their due date (#256), Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity
  * what happened on the board (#232) and what was deleted (#231).
  */
-const TABS = { board: "board", "board-backlog": "backlog", "board-archived": "archived", "board-recurring": "recurring", "board-activity": "activity" } as const;
+const TABS = { board: "board", "board-backlog": "backlog", "board-calendar": "calendar", "board-archived": "archived", "board-recurring": "recurring", "board-activity": "activity" } as const;
 const tab = computed(() => TABS[route.name as keyof typeof TABS] ?? "board");
 const tabs = computed(() => {
   const base = `/b/${board.value?.prefix}`;
   return [
     { id: "board", label: "Board", to: base },
     { id: "backlog", label: "Backlog", to: `${base}/backlog` },
+    { id: "calendar", label: "Calendar", to: `${base}/calendar` },
     { id: "archived", label: "Archived", to: `${base}/archived` },
     { id: "recurring", label: "Recurring", to: `${base}/recurring` },
     ...(can("BoardManage") ? [{ id: "activity", label: "Activity", to: `${base}/activity` }] : []),
@@ -384,11 +388,16 @@ const matches = computed(() =>
   }),
 );
 const visible = computed(() => (filterCount.value ? tickets.value.filter(matches.value) : tickets.value));
+/** The tabs the filter bar is on. */
+const isFiltered = computed(() => tab.value === "board" || tab.value === "backlog" || tab.value === "calendar");
 /** Hidden by the filters on this tab, while the tab has tickets: say so instead of "empty". */
 const tabTickets = (list: Ticket[]) =>
-  list.filter((t) => (tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId)));
+  list.filter((t) => {
+    if (tab.value === "calendar") return !!t.dueDate;
+    return tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId);
+  });
 const filtersHideAll = computed(
-  () => (tab.value === "board" || tab.value === "backlog") && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
+  () => isFiltered.value && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
 );
 
 /** Nothing planned at all; with filters on that hide everything, the note above says so instead. */
@@ -606,6 +615,24 @@ async function deleteArchived() {
 }
 
 const canMove = computed(() => can("TicketEdit"));
+
+/** The Calendar tab (#256). A ticket being dragged to another day is filtered by that day already, so it doesn't jump back. */
+const calendar = useCalendarPeriod(today);
+const calendarPeriod = calendar.period;
+const { moving: movingDay, withMoves, move: moveToDay } = useDueDateMoves({
+  changed: (ticket) => {
+    if (board.value?.id === ticket.boardId) upsert(ticket);
+  },
+  reload: () => void loadTickets(),
+});
+const calendarTickets = computed(() => (tab.value === "calendar" ? withMoves(tickets.value).filter((t) => t.dueDate && matches.value(t)) : []));
+const isDone = (ticket: Ticket) => board.value?.columns.find((c) => c.id === ticket.columnId)?.category === "Done";
+const calendarLink = (ticket: Ticket) => ({ name: "board-calendar", params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
+/** Nothing could be loaded: say that in place of the days, which would look as if nothing is due. */
+const calendarFailed = computed(() => tab.value === "calendar" && !!ticketsError.value && !tickets.value.length);
+const calendarHint = computed(() =>
+  tickets.value.some((t) => t.dueDate) ? undefined : "No ticket on this board has a due date yet. Give one a due date and it shows here.",
+);
 
 /** A drop: the lists already show it; tell the server its new neighbours there. */
 async function onDragEnd(event: SortableEvent) {
@@ -883,7 +910,7 @@ async function onRestore() {
 
 <template>
   <div class="enter-children-fade flex h-full flex-col">
-    <BoardSkeleton v-if="(loading && !board) || (board && !ticketsReady && (tab === 'board' || tab === 'backlog'))" />
+    <BoardSkeleton v-if="(loading && !board) || (board && !ticketsReady && isFiltered)" />
     <EmptyState
       v-else-if="notFound"
       :icon="SearchX"
@@ -969,16 +996,34 @@ async function onRestore() {
         </div>
       </nav>
 
-      <BoardFilterBar v-if="tab === 'board' || tab === 'backlog'" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <BoardFilterBar v-if="isFiltered" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
       <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
         No tickets match these filters.
         <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
       </p>
-      <p v-if="ticketsError || error" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
+      <p v-if="(ticketsError || error) && !calendarFailed" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
         {{ ticketsError ?? error?.message }} <button class="underline" @click="retry">Try again</button>
       </p>
 
-      <div v-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
+      <TicketCalendar
+        v-if="tab === 'calendar'"
+        :key="board.id"
+        :tickets="calendarTickets"
+        :period="calendarPeriod"
+        :today="today"
+        :to="calendarLink"
+        :is-done="isDone"
+        :can-move="(ticket: Ticket) => canMove && !movingDay.has(ticket.id)"
+        :empty-hint="calendarHint"
+        :error="calendarFailed ? ticketsError : null"
+        @go="calendar.go"
+        @today="calendar.goToday"
+        @mode="calendar.setMode"
+        @move="moveToDay"
+        @retry="retry"
+      />
+
+      <div v-else-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
         <RecurringList
           ref="recurringList"
           :board-id="board.id"

@@ -1,0 +1,60 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises } from "@vue/test-utils";
+import { useDueDateMoves } from "@/composables/useDueDateMoves";
+import { ticketService, type Ticket } from "@/services/tickets";
+
+vi.mock("@/services/tickets", async (orig) => ({ ...(await orig<typeof import("@/services/tickets")>()), ticketService: { moveDueDate: vi.fn() } }));
+const toast = { success: vi.fn(), error: vi.fn(), successWithUndo: vi.fn() };
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => toast }));
+
+const ticket = { id: "t1", boardId: "b1", key: "SOC-001", dueDate: "2027-01-05" } as Ticket;
+const other = { id: "t2", boardId: "b1", key: "SOC-002", dueDate: null } as Ticket;
+const days = (tickets: Ticket[]) => tickets.map((t) => t.dueDate);
+const refusal = (status: number) => ({ isAxiosError: true, response: { status, data: { code: "DUE_DATE_CHANGED", message: "Someone changed it" } } });
+
+describe("useDueDateMoves (#256)", () => {
+  const page = { changed: vi.fn(), reload: vi.fn() };
+  const save = vi.mocked(ticketService.moveDueDate);
+  beforeEach(() => vi.resetAllMocks());
+
+  it("shows the ticket on its new day at once, and then what the server has", async () => {
+    let answer!: (t: Ticket) => void;
+    save.mockReturnValue(new Promise((r) => (answer = r)));
+    const moves = useDueDateMoves(page);
+    void moves.move(ticket, "2027-01-05", "2027-01-15");
+    expect(days(moves.withMoves([ticket, other]))).toEqual(["2027-01-15", null]);
+    expect(page.changed).not.toHaveBeenCalled();
+
+    void moves.move(ticket, "2027-01-05", "2027-01-20"); // while it is being saved
+    expect(save.mock.calls).toEqual([["b1", "t1", "2027-01-05", "2027-01-15"]]);
+
+    const saved = { ...ticket, dueDate: "2027-01-15" };
+    answer(saved);
+    await flushPromises();
+    expect(page.changed).toHaveBeenCalledWith(saved);
+    expect(days(moves.withMoves([ticket]))).toEqual(["2027-01-05"]); // from here on the page's own list counts
+    expect(toast.successWithUndo.mock.calls[0]![0]).toMatch(/^SOC-001 moved to .*15/);
+  });
+
+  it("Undo asks for the way back, from the day it was dropped on", async () => {
+    save.mockImplementation(async (_b, _t, _from, to) => ({ ...ticket, dueDate: to }));
+    await useDueDateMoves(page).move(ticket, "2027-01-05", "2027-01-15");
+    toast.successWithUndo.mock.calls[0]![1]();
+    await flushPromises();
+    expect(save.mock.calls[1]).toEqual(["b1", "t1", "2027-01-15", "2027-01-05"]);
+    expect(page.changed).toHaveBeenLastCalledWith({ ...ticket, dueDate: "2027-01-05" });
+    expect(toast.success.mock.calls[0]![0]).toMatch(/^SOC-001 is back on/);
+    expect(toast.successWithUndo).toHaveBeenCalledTimes(1); // no Undo of the Undo
+  });
+
+  it.each([[409, true], [404, true], [403, false], [500, false]])("a refusal (%i) puts it back and says why", async (status, reloads) => {
+    save.mockRejectedValue(refusal(status));
+    const moves = useDueDateMoves(page);
+    await moves.move(ticket, "2027-01-05", "2027-01-15");
+    expect(days(moves.withMoves([ticket]))).toEqual(["2027-01-05"]);
+    expect(moves.moving.value.size).toBe(0);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.successWithUndo).not.toHaveBeenCalled();
+    expect(page.reload).toHaveBeenCalledTimes(reloads ? 1 : 0);
+  });
+});

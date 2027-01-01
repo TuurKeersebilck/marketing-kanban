@@ -58,6 +58,16 @@ describe("app shell", () => {
     wrapper.unmount();
   });
 
+  it("has the calendar of all boards in the sidebar (#256)", async () => {
+    const { wrapper, router } = await mountAt("/");
+    const link = wrapper.get("[data-testid=calendar-link]");
+    expect(link.attributes("href")).toBe("/calendar");
+    expect(router.resolve("/calendar").name).toBe("calendar");
+    expect(router.resolve("/b/SOC/calendar")).toMatchObject({ name: "board-calendar", params: { prefix: "SOC" } });
+    expect(router.resolve("/b/SOC/calendar/SOC-012")).toMatchObject({ name: "board-calendar", params: { ticketKey: "SOC-012" } });
+    wrapper.unmount();
+  });
+
   it("reads the boards again when you come back to the tab (#219)", async () => {
     const { wrapper } = await mountAt("/");
     vi.mocked(boardService.list).mockResolvedValueOnce([{ id: "1", name: "Just added", prefix: "NEW", isArchived: false }]);

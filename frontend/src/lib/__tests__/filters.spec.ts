@@ -108,6 +108,18 @@ describe("board filters", () => {
     expect(pruneFilters(shared, { labelIds: null, personIds: null, userId: "x" })).toEqual(shared);
   });
 
+  it("boards: only where a page lets you choose them (#256)", () => {
+    const tickets = [ticket({ id: "1" }), ticket({ id: "2", boardId: "b2" }), ticket({ id: "3", boardId: "b3" })];
+    const chosen = parseFilters({ board: "b1,b3,gone" });
+    expect(keep(chosen, tickets)).toEqual(["1", "3"]);
+    expect(filtersToQuery(f({ board: ["b1", "b3"] }), {})).toEqual({ board: "b1,b3" });
+
+    const known = { labelIds: null, personIds: null, userId: "ann" };
+    expect(pruneFilters(chosen, { ...known, boardIds: null }).board).toEqual(["b1", "b3", "gone"]); // not loaded yet
+    expect(pruneFilters(chosen, { ...known, boardIds: new Set(["b1", "b2", "b3"]) }).board).toEqual(["b1", "b3"]);
+    expect(pruneFilters(chosen, known).board).toEqual([]); // a board's own page: it would hide everything
+  });
+
   it("uses the given today, so a board left open moves on", () => {
     const due = [ticket({ id: "monday", dueDate: "2026-12-14" })];
     const week = f({ due: ["week"] });

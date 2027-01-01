@@ -15,4 +15,10 @@ public static class Assignees
         db.Users.Where(u => !u.IsDisabled
                             && (SeeEveryBoard.Contains(u.WorkspaceRole)
                                 || db.BoardMembers.Any(m => m.BoardId == boardId && m.UserId == u.Id)));
+
+    /// <summary>Who can be assigned on at least one of these boards; nobody when there are none.</summary>
+    public static IQueryable<User> AssignableOnAny(IAppDbContext db, IQueryable<Board> boards) =>
+        db.Users.Where(u => !u.IsDisabled
+                            && ((SeeEveryBoard.Contains(u.WorkspaceRole) && boards.Any())
+                                || db.BoardMembers.Any(m => m.UserId == u.Id && boards.Any(b => b.Id == m.BoardId))));
 }
