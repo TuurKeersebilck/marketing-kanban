@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { useDueDateMoves } from "@/composables/useDueDateMoves";
+import { queryClient } from "@/lib/queryClient";
+import { boardOverviewQuery } from "@/services/boards";
+import { myTasksQuery } from "@/services/myTasks";
 import { ticketService, type Ticket } from "@/services/tickets";
 
 vi.mock("@/services/tickets", async (orig) => ({ ...(await orig<typeof import("@/services/tickets")>()), ticketService: { moveDueDate: vi.fn() } }));
@@ -57,6 +60,21 @@ describe("useDueDateMoves (#256)", () => {
     expect(toast.dismiss.mock.calls).toEqual([[7]]);
     await moves.move(other, "2027-01-05", "2027-01-15");
     expect(toast.dismiss).toHaveBeenCalledTimes(1); // another ticket keeps its own
+  });
+
+  it("says it when the filters hide the ticket on its new day", async () => {
+    save.mockImplementation(async (_b, _t, _from, to) => ({ ...ticket, dueDate: to }));
+    await useDueDateMoves({ ...page, hides: (t) => t.dueDate === "2027-01-15" }).move(ticket, "2027-01-05", "2027-01-15");
+    expect(toast.successWithUndo.mock.lastCall![0]).toMatch(/^SOC-001 moved to .*15.*\. Your filters hide it\.$/);
+    await useDueDateMoves({ ...page, hides: () => false }).move(ticket, "2027-01-05", "2027-01-15");
+    expect(toast.successWithUndo.mock.lastCall![0]).not.toContain("filters");
+  });
+
+  it("other pages with due dates read again too: My tasks and Home", async () => {
+    save.mockImplementation(async (_b, _t, _from, to) => ({ ...ticket, dueDate: to }));
+    for (const q of [myTasksQuery, boardOverviewQuery]) queryClient.setQueryData(q.queryKey, {} as never);
+    await useDueDateMoves(page).move(ticket, "2027-01-05", "2027-01-15");
+    for (const q of [myTasksQuery, boardOverviewQuery]) expect(queryClient.getQueryState(q.queryKey)!.isInvalidated, q.queryKey.join()).toBe(true);
   });
 
   it.each([[409, true], [404, true], [403, true], [500, false]])("a refusal (%i) puts it back and says why", async (status, reloads) => {

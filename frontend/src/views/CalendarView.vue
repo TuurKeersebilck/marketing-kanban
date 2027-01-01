@@ -109,6 +109,7 @@ const canMove = (t: Ticket) => !!boardOf(t)?.canEdit && !moving.value.has(t.id);
       :board-of="boardOf"
       :loading="query.isFetching.value && (!data || query.isPlaceholderData.value)"
       :pending="!data"
+      :filtered="nothingMatches"
       :error="data ? null : failed"
       @go="go"
       @today="goToday"

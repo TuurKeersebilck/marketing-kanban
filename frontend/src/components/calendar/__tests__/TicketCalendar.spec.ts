@@ -82,6 +82,10 @@ describe("TicketCalendar (#256)", () => {
     expect(w.text()).not.toContain("Nothing due in");
     await w.setProps({ loading: false });
     expect(w.text()).toContain("Nothing due in February 2027");
+    await w.setProps({ period: periodOf("week", "2027-02-10") });
+    expect(w.text()).toMatch(/Nothing due in the week of .*8/); // not "this week"
+    await w.setProps({ filtered: true }); // the page says that, with a button to clear them
+    expect(w.text()).not.toContain("Nothing due");
   });
 
   it("shows the board where there are several", () => {

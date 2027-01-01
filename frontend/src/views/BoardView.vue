@@ -625,6 +625,7 @@ const { moving: movingDay, withMoves, move: moveToDay } = useDueDateMoves({
     if (board.value?.id === ticket.boardId) upsert(ticket);
   },
   reload: () => void loadTickets(),
+  hides: (ticket) => board.value?.id === ticket.boardId && filterCount.value > 0 && !matches.value(ticket),
 });
 const calendarTickets = computed(() => (tab.value === "calendar" ? withMoves(tickets.value).filter((t) => t.dueDate && matches.value(t)) : []));
 const isDone = (ticket: Ticket) => board.value?.columns.find((c) => c.id === ticket.columnId)?.category === "Done";
@@ -1016,6 +1017,7 @@ async function onRestore() {
         :is-done="isDone"
         :can-move="(ticket: Ticket) => canMove && !movingDay.has(ticket.id)"
         :empty-hint="calendarHint"
+        :filtered="filtersHideAll"
         :error="calendarFailed ? ticketsError : null"
         @go="calendar.go"
         @today="calendar.goToday"

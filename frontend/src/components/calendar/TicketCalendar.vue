@@ -36,6 +36,8 @@ const props = defineProps<{
   pending?: boolean;
   /** This period couldn't be loaded. In place of the days: the buttons stay, to try another one. */
   error?: string | null;
+  /** The page already says that its filters hide everything here. */
+  filtered?: boolean;
   /** Why there is nothing here at all, when that isn't just this period. */
   emptyHint?: string;
 }>();
@@ -122,7 +124,12 @@ function openDay(day: string) {
     <div v-else-if="asList" class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-6" data-testid="calendar-list">
       <!-- Also in another month while the tickets still are those of the one before: "nothing due" would be a guess. -->
       <LoadingState v-if="pending || (loading && !listed.length)" :rows="4" />
-      <EmptyState v-else-if="!listed.length" :icon="CalendarDays" :title="`Nothing due in ${period.mode === 'month' ? label : 'this week'}`" :description="emptyHint ?? 'Tickets show here on their due date.'" />
+      <EmptyState
+        v-else-if="!listed.length && !filtered"
+        :icon="CalendarDays"
+        :title="`Nothing due in ${period.mode === 'month' ? label : `the week of ${dayNumber(period.from, true)}`}`"
+        :description="emptyHint ?? 'Tickets show here on their due date.'"
+      />
       <section v-for="day in listed" v-else :key="day" :data-testid="`calendar-list-${day}`">
         <h4 :class="['mb-2 flex items-center gap-2 px-1 font-display text-sm font-semibold', day === today && 'text-ring']">
           {{ dayLabel(day, today) }}

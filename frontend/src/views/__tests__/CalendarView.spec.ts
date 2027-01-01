@@ -136,6 +136,23 @@ describe("CalendarView (#256)", () => {
     expect(shown(wrapper)).toEqual(["SOC-001"]);
   });
 
+  it("a month that was still loading when a ticket moved is asked again", async () => {
+    get.mockResolvedValue(answer([ticket("1", "SOC-001", "2026-12-29")]));
+    const { wrapper } = await mountAt();
+    let old!: (v: CalendarTickets) => void;
+    get.mockReturnValueOnce(new Promise((r) => (old = r))); // December, read before the move
+    await wrapper.get("[data-testid=calendar-previous]").trigger("click");
+    await flushPromises();
+    const moved = ticket("1", "SOC-001", "2026-12-31");
+    get.mockResolvedValue(answer([moved]));
+    vi.mocked(ticketService.moveDueDate).mockResolvedValue(moved);
+    calendar(wrapper).vm.$emit("move", ticket("1", "SOC-001", "2026-12-29"), "2026-12-29", "2026-12-31");
+    await flushPromises();
+    old(answer([ticket("1", "SOC-001", "2026-12-29")]));
+    await flushPromises();
+    expect(wrapper.get("[data-testid=calendar-SOC-001]").element.closest<HTMLElement>("[data-day]")!.dataset.day).toBe("2026-12-31");
+  });
+
   it("follows an Undo of a move made on a board's own calendar", async () => {
     vi.mocked(ticketService.moveDueDate).mockImplementation(async (_b, _t, _from, to) => ticket("1", "SOC-001", to));
     await useDueDateMoves({ changed: vi.fn(), reload: vi.fn() }).move(ticket("1", "SOC-001", "2027-01-05"), "2027-01-05", "2027-01-20");

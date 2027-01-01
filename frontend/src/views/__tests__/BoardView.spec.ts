@@ -789,6 +789,7 @@ describe("BoardView: the Calendar tab (#256)", () => {
     vi.mocked(ticketService.list).mockResolvedValue([due(1, "2027-01-05"), due(2, "2027-03-05", { priority: "High" }), due(3, "2026-12-29", { priority: "High" })]);
     const wrapper = await openCalendar(member, "/b/SOC/calendar?priority=High");
     expect(wrapper.get("[data-testid=filters-hide-all]").text()).toContain("No tickets in this month match these filters");
+    expect(wrapper.findComponent({ name: "TicketCalendar" }).props("filtered")).toBe(true);
     await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-03-01");
     await flushPromises();
     expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(false);
@@ -806,6 +807,14 @@ describe("BoardView: the Calendar tab (#256)", () => {
     await flushPromises();
     expect(ticketService.moveDueDate).toHaveBeenCalledWith("b1", "t1", "2027-01-05", "2027-01-15");
     expect(on(wrapper, "SOC-001")).toBe("2027-01-15");
+  });
+
+  it("says where a ticket went that the filters hide on its new day", async () => {
+    vi.mocked(ticketService.moveDueDate).mockResolvedValue(due(1, "2027-02-15", { version: 2, updatedAt: "2027-01-01T09:00:00Z" }));
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?due=week");
+    wrapper.findComponent({ name: "TicketCalendar" }).vm.$emit("move", due(1, "2027-01-05"), "2027-01-05", "2027-02-15");
+    await flushPromises();
+    expect(successWithUndo.mock.lastCall![0]).toContain("Your filters hide it.");
   });
 
   it("follows what someone else changes", async () => {
