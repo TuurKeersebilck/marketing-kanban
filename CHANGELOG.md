@@ -29,6 +29,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ### Upgrade notes
 - **Before you update: make a backup of the database and the files**, as always (README, "Back up and go back"). The update changes the database
+- Reload tabs that are open during the update. One that stays open for two weeks without reloading asks you to sign in again, once (#279)
 - **Change your reverse proxy before you update**, so the addresses of calendar feeds stay out of its log: whoever has such an address can read the feed. The [README](README.md#behind-your-reverse-proxy) has the lines for nginx and Caddy (#260)
 
 ## 0.14.0 (2026-12-29)
