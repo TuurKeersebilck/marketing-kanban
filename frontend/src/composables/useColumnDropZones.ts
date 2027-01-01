@@ -42,7 +42,8 @@ export function droppedAtEnd(list: HTMLElement) {
  * a long column has scrolled those cards out of view.
  *
  * A long column draws only its first cards (`data-undrawn`, #269). "Last" is then not where SortableJS can put the card,
- * so the list is marked `data-drop-at-end` while the pointer is there, for whoever handles the drop (`droppedAtEnd`).
+ * so the list is marked `data-drop-at-end` for whoever handles the drop (`droppedAtEnd`), until the pointer puts the card
+ * somewhere else. Outside every column it puts it nowhere: the card stays at the end, as it does in a column drawn whole.
  *
  * The board drags in SortableJS's pointer mode (`pointerDrag`), so this follows `mousemove` and
  * `touchmove` (where the event target is where the touch started, so the element under the finger is

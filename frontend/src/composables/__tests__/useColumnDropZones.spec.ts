@@ -98,6 +98,9 @@ describe("useColumnDropZones (#117)", () => {
     moveOver(add, 150, 290);
     expect(droppedAtEnd(list)).toBe(true);
     expect(droppedAtEnd(list)).toBe(false); // the next drag starts without it
+    moveOver(add, 150, 290);
+    moveOver(document.getElementById("outside")!, 900, 900);
+    expect(droppedAtEnd(list)).toBe(true); // let go outside every column: it stays where it was last
 
     moveOver(add, 150, 290);
     moveOver(document.getElementById("card1")!, 150, 100);
