@@ -91,4 +91,18 @@ public class AccessDuringChangeTests(PostgresFixture fixture) : DatabaseTestBase
         Assert.True(changed.IsSuccessStatusCode, await changed.Content.ReadAsStringAsync());
         Assert.Equal(0, await NewContext().UserSessions.CountAsync());
     }
+
+    [Fact]
+    public async Task An_account_that_is_being_disabled_keeps_its_password()
+    {
+        var ann = await TestUsers.AddAsync(NewContext(), "ann@example.test");
+        var disabling = NewContext();
+        await using var tx = await disabling.Database.BeginTransactionAsync();
+        await disabling.Users.Where(u => u.Id == ann.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, true));
+        var changing = Api.CreateClient().As(ann.Id).PostAsJsonAsync("/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = NewPassword });
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await changing).StatusCode);
+        Assert.Equal(ann.PasswordHash, await NewContext().Users.Select(u => u.PasswordHash).SingleAsync());
+    }
 }

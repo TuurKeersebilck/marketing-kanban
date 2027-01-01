@@ -145,7 +145,10 @@ public static class GoogleSignIn
                 GoogleFlow.Connect => await service.ConnectAsync(token, google, ct),
                 _ => await service.SignInAsync(google, ct),
             };
-            var signedIn = await http.RequestServices.GetRequiredService<AuthService>().StartSessionAsync(user, ct)
+            var auth = http.RequestServices.GetRequiredService<AuthService>();
+            // Changed or disabled just now: looking the Google account up again says which.
+            var signedIn = await auth.StartSessionAsync(user, ct)
+                ?? await auth.StartSessionAsync(await service.SignInAsync(google, ct), ct)
                 ?? throw GoogleSignInService.NotConnected();
             await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn),
                 new AuthenticationProperties { IsPersistent = true });

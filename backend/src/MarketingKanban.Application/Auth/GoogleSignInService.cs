@@ -67,7 +67,8 @@ public sealed class GoogleSignInService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await links.ClaimAsync(token, now, ct))
             throw PasswordResetService.ConnectLinkInvalid();
-        await db.HoldAccountAsync(userId, ct);
+        if (!await db.HoldAccountAsync(userId, ct))
+            throw PasswordResetService.ConnectLinkInvalid(); // disabled just now
         await db.UserLogins.Where(l => l.LoginProvider == Provider && l.UserId == userId).ExecuteDeleteAsync(ct);
         db.UserLogins.Add(LoginOf(userId, google));
         user.PasswordHash = null;

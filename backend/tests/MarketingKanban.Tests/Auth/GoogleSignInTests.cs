@@ -319,6 +319,20 @@ public class GoogleAttackTests(PostgresFixture fixture) : GoogleTestBase(fixture
     }
 
     [Fact]
+    public async Task Someone_disabled_while_signing_in_is_told_they_have_no_access()
+    {
+        var ann = await AddUserAsync("ann@example.test", "google-ann");
+        var disabling = NewContext();
+        await using var tx = await disabling.Database.BeginTransactionAsync();
+        await disabling.Users.Where(u => u.Id == ann.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, true));
+        var browser = Browser();
+        var signingIn = browser.GoAsync("Login", Ann);
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        await AssertRefusedAsync(browser, "/login?error=GOOGLE_NO_ACCESS", await signingIn);
+    }
+
+    [Fact]
     public async Task A_callback_works_once()
     {
         await AddUserAsync("ann@example.test", Ann.Subject);
@@ -594,6 +608,23 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
         Assert.Equal("/", await connecting);
         Assert.DoesNotContain(old, await NewContext().UserSessions.Select(s => s.Id).ToListAsync());
         await AssertSignedInAsync(browser, "ann@example.test");
+    }
+
+    [Fact]
+    public async Task An_account_that_is_being_disabled_is_not_connected()
+    {
+        var user = await AddUserAsync("ann@example.test");
+        var browser = Browser();
+        var token = await ConnectTokenAsync(browser, "ann@example.test");
+        var disabling = NewContext();
+        await using var tx = await disabling.Database.BeginTransactionAsync();
+        await disabling.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, true));
+        var connecting = browser.GoAsync("Connect", Ann, token);
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        Assert.Contains("error=CONNECT_LINK_INVALID", await connecting);
+        Assert.Equal(0, await NewContext().UserLogins.CountAsync());
+        Assert.Equal(user.PasswordHash, await NewContext().Users.Select(u => u.PasswordHash).SingleAsync());
     }
 
     [Fact]

@@ -17,13 +17,14 @@ public sealed record ProvenUser(Guid Id, string? Stamp);
 /// <item>A change holds the account first, then ends the sessions, and then what was given from them. Keep that order: another
 /// one lets something through, or makes two requests wait for each other</item>
 /// </list>
-/// All of it inside the caller's transaction.
+/// All of it inside the caller's transaction. Someone who changes their own password stays signed in there, so a copy of that
+/// very session keeps working too: during the change, and after it.
 /// </summary>
 internal static class WayIn
 {
-    /// <summary>For a change: nobody can finish signing in from here until it is done.</summary>
-    public static Task HoldAccountAsync(this IAppDbContext db, Guid userId, CancellationToken ct) =>
-        db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Users" WHERE "Id" = {userId} FOR NO KEY UPDATE""", ct);
+    /// <summary>For a change: nobody can finish signing in from here until it is done. False when the account is disabled by now.</summary>
+    public static async Task<bool> HoldAccountAsync(this IAppDbContext db, Guid userId, CancellationToken ct) =>
+        (await db.Database.SqlQuery<bool>($"""SELECT NOT "IsDisabled" AS "Value" FROM "Users" WHERE "Id" = {userId} FOR NO KEY UPDATE""").ToListAsync(ct)) is [true];
 
     /// <summary>For opening a session. False when the way in changed since they used it, or the account is disabled.</summary>
     public static async Task<bool> HoldAccountAsync(this IAppDbContext db, ProvenUser user, CancellationToken ct)
