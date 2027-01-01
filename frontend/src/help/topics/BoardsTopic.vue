@@ -9,6 +9,16 @@ import HelpLink from "../HelpLink.vue";
   <p>Every board has a short prefix of 2 to 6 letters, such as <code>SOC</code>. Its tickets are numbered from 1 and get keys like <code>SOC-001</code>, <code>SOC-012</code> or <code>SOC-1000</code>. A number is never used twice on a board, not even after a ticket is deleted, so a key you shared always means the same ticket.</p>
   <p>The prefix can only change while the board has never had a ticket, and only a Workspace Admin can change it. Anyone who manages the board can rename it at any time.</p>
 
+  <h3>Coming from Trello</h3>
+  <p>Bring a Trello board along with <strong>Import a board</strong>, at the bottom of the window for a new board. In Trello, open the board's menu, choose <strong>Print, export and share</strong> and then <strong>Export as JSON</strong>; that file is what you choose here.</p>
+  <ul>
+    <li>You first see what comes along, and nothing is saved until you import it. Say what each list is for, and who the people on the cards are here: everyone you choose becomes a member of the new board.</li>
+    <li>Lists become columns and cards become tickets, in the same order and with new numbers. Descriptions, labels, due dates and comments come along, comments with their own date. Checklists are at the bottom of the description, ticks included.</li>
+    <li>Archived cards, and cards in archived lists, are under <strong>Archived</strong>.</li>
+    <li>Files don't come along, only their names: Trello doesn't put them in the export. It also leaves out older comments of a busy board. What is in custom fields and votes stays in Trello.</li>
+    <li>It is always a new board. Not what you wanted? Archive and delete it, and import again.</li>
+  </ul>
+
   <h3>Columns and their categories</h3>
   <p>Columns show where a ticket stands. A new board starts with <strong>Backlog, To Do, In Progress, Review</strong> and <strong>Done</strong>. Board Admins change them right on the board: the <strong>⋯</strong> menu on a column header (it appears when you point at the column; on a phone it is always there) renames it, changes its category, moves it left or right, or deletes it; <strong>+ Add column</strong> after the last column adds one; and dragging a column header moves the column. <strong>Board settings → Columns</strong> does the same in a list, and is where the Backlog column is renamed.</p>
   <p>Each column has a <strong>category</strong> that tells the app what it means:</p>

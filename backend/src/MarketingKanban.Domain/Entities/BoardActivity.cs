@@ -44,6 +44,8 @@ public enum BoardAction
     Restored,
     /// <summary>By a Board Admin, or by the cleanup (no actor). Old value: who had deleted it, when that was someone else.</summary>
     DeletedForGood,
+    /// <summary>The board, instead of Added: made from another tool's export (#255). New value: how many tickets.</summary>
+    Imported,
 }
 
 /// <summary>What changed, for <see cref="BoardAction.Changed"/>.</summary>

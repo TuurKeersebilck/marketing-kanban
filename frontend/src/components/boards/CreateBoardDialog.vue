@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { Loader2 } from "@lucide/vue";
+import NewBoardFields from "./NewBoardFields.vue";
 import BoardMark from "@/components/common/BoardMark.vue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { boardService, isValidPrefix, suggestPrefix } from "@/services/boards";
+import { boardService, isValidPrefix } from "@/services/boards";
 
 const open = defineModel<boolean>("open", { required: true });
 
@@ -20,8 +19,6 @@ const workspace = useWorkspaceStore();
 
 const name = ref("");
 const prefix = ref("");
-/** The prefix follows the name until the user types one themselves. */
-const prefixEdited = ref(false);
 const touched = ref(false);
 
 const { execute: create, loading, error } = useApiCall((n: string, p: string) => boardService.create(n, p));
@@ -30,30 +27,10 @@ watch(open, (isOpen) => {
   if (!isOpen) return;
   name.value = "";
   prefix.value = "";
-  prefixEdited.value = false;
   touched.value = false;
   error.value = null;
 });
 
-watch(name, (value) => {
-  if (!prefixEdited.value) prefix.value = suggestPrefix(value);
-});
-
-function onPrefixInput(value: string | number) {
-  prefixEdited.value = true;
-  // Letters A to Z only, removed before uppercasing: "ı".toUpperCase() would turn into "I".
-  prefix.value = String(value).replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 6);
-}
-
-const nameError = computed(() => {
-  if (touched.value && !name.value.trim()) return "Enter a name.";
-  return error.value?.fieldErrors.name?.[0] ?? null;
-});
-const prefixError = computed(() => {
-  if (touched.value && !isValidPrefix(prefix.value)) return "Use 2 to 6 letters, A to Z.";
-  if (error.value?.code === "PREFIX_TAKEN") return error.value.message;
-  return error.value?.fieldErrors.prefix?.[0] ?? null;
-});
 const formError = computed(() =>
   error.value && error.value.code !== "PREFIX_TAKEN" && Object.keys(error.value.fieldErrors).length === 0
     ? error.value.message
@@ -62,7 +39,7 @@ const formError = computed(() =>
 
 async function submit() {
   touched.value = true;
-  if (nameError.value || !isValidPrefix(prefix.value) || loading.value) return;
+  if (!name.value.trim() || !isValidPrefix(prefix.value) || loading.value) return;
   error.value = null;
   const board = await create(name.value.trim(), prefix.value);
   if (!board) return;
@@ -101,33 +78,7 @@ async function submit() {
         >
           {{ formError }}
         </p>
-        <div class="flex flex-col gap-1.5">
-          <Label for="board-name">Name</Label>
-          <Input
-            id="board-name"
-            v-model="name"
-            maxlength="100"
-            placeholder="Social media"
-            :aria-invalid="!!nameError"
-            data-testid="board-name"
-          />
-          <p v-if="nameError" class="text-xs text-destructive">{{ nameError }}</p>
-        </div>
-        <div class="flex flex-col gap-1.5">
-          <Label for="board-prefix">Prefix</Label>
-          <Input
-            id="board-prefix"
-            :model-value="prefix"
-            maxlength="6"
-            class="w-32 font-mono tracking-wider uppercase"
-            placeholder="SOC"
-            :aria-invalid="!!prefixError"
-            data-testid="board-prefix"
-            @update:model-value="onPrefixInput"
-          />
-          <p v-if="prefixError" class="text-xs text-destructive" data-testid="prefix-error">{{ prefixError }}</p>
-          <p v-else class="text-xs text-muted-foreground">2 to 6 letters. It can't change once the board has tickets.</p>
-        </div>
+        <NewBoardFields v-model:name="name" v-model:prefix="prefix" :touched="touched" :error="error" />
 
         <DialogFooter>
           <Button type="button" variant="outline" @click="open = false">Cancel</Button>
@@ -137,6 +88,10 @@ async function submit() {
           </Button>
         </DialogFooter>
       </form>
+      <p class="border-t pt-4 text-sm text-muted-foreground">
+        Coming from Trello?
+        <RouterLink to="/import/trello" class="font-medium text-foreground underline underline-offset-4" data-testid="import-trello-link" @click="open = false">Import a board</RouterLink>
+      </p>
     </DialogContent>
   </Dialog>
 </template>

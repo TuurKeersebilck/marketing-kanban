@@ -48,6 +48,8 @@ public class AuthorizationContractTests
         ["POST /api/auth/reset-password"] = Anonymous,
         ["GET /api/boards"] = EndpointInventory.Authenticated,
         ["POST /api/boards"] = Requires(Permission.BoardCreate),
+        ["POST /api/boards/import/trello"] = Requires(Permission.BoardCreate),
+        ["POST /api/boards/import/trello/preview"] = Requires(Permission.BoardCreate),
         ["GET /api/boards/{boardId:guid}"] = Requires(Permission.BoardView),
         // Changing the prefix also needs BoardChangePrefix, checked in BoardService.UpdateAsync with HasAsync
         // (without it the sent prefix is ignored). Guarded by BoardTests.A_board_admin_renames_but_their_prefix_is_ignored.
