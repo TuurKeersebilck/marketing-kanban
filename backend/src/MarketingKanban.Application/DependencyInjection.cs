@@ -67,6 +67,7 @@ public static class DependencyInjection
         services.AddScoped<Realtime.BoardViewCheck>();
         services.AddScoped<Search.SearchService>();
         services.AddScoped<Mcp.McpConnectionService>();
+        services.AddScoped<Calendars.CalendarFeedService>();
         services.AddScoped<Feedback.FeedbackService>();
         services.AddScoped<NotificationDigestProcessor>();
         services.AddScoped<Deletions.DeletionService>();

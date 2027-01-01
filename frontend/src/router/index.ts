@@ -97,6 +97,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: "Notifications" },
       },
       {
+        path: "settings/calendar",
+        name: "settings-calendar",
+        component: () => import("@/views/CalendarFeedView.vue"),
+        meta: { title: "Calendar feed" },
+      },
+      {
         path: "settings/assistants",
         name: "settings-assistants",
         component: () => import("@/views/AssistantsView.vue"),

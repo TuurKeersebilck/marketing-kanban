@@ -217,6 +217,27 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("BoardMembers");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CalendarFeed", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("CalendarFeeds");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Column", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1720,6 +1741,17 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Board");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CalendarFeed", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("MarketingKanban.Domain.Entities.CalendarFeed", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("User");
                 });

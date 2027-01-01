@@ -51,6 +51,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<RecurringOccurrence> RecurringOccurrences => Set<RecurringOccurrence>();
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<McpConnection> McpConnections => Set<McpConnection>();
+    public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
     public DbSet<McpCall> McpCalls => Set<McpCall>();
     public DbSet<FeedbackReport> FeedbackReports => Set<FeedbackReport>();
     public DbSet<Deletion> Deletions => Set<Deletion>();

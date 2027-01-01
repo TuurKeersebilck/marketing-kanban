@@ -88,6 +88,16 @@ location / {
     client_max_body_size 26m;
     proxy_read_timeout 1h;
 }
+
+# The address of someone's calendar feed is the key to it: keep it out of the logs.
+location /api/calendar/feed/ {
+    access_log off;
+    error_log /dev/null;
+    proxy_pass http://127.0.0.1:8091;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+}
 ```
 
 Caddy does this by itself. Behind a CDN it also needs [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), or it leaves out the visitor's address. With a CDN, also make sure that nobody can reach your server around it (allow only the CDN's addresses in the firewall): whoever does has one proxy less in front, and can make up an address.

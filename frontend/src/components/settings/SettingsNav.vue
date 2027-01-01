@@ -25,6 +25,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { to: "/settings/account", label: "Profile" },
       { to: "/settings/notifications", label: "Notifications" },
+      { to: "/settings/calendar", label: "Calendar feed" },
       { to: "/settings/assistants", label: "AI assistants" },
     ],
   },

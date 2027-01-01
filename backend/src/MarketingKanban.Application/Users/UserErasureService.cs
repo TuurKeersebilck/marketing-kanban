@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Calendars;
 using MarketingKanban.Application.Activity;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Authorization;
@@ -91,6 +92,7 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
         await db.UserLogins.Where(l => l.UserId == userId).ExecuteDeleteAsync(ct);
         await db.UserSessions.Where(s => s.UserId == userId).ExecuteDeleteAsync(ct);
         await db.McpConnections.Where(c => c.UserId == userId).ExecuteDeleteAsync(ct); // with the record of what they did
+        await db.EndCalendarFeedAsync(userId, ct);
         await db.PasswordResetTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync(ct);
         await db.UserNotificationPreferences.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
         await db.InboxItems.WithDeleted().Where(i => i.RecipientId == userId).ExecuteDeleteAsync(ct);

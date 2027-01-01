@@ -23,7 +23,7 @@ const invalid = computed(() => !token || refused?.code === "CONNECT_LINK_INVALID
       <div v-else class="flex flex-col gap-5">
         <p class="text-sm text-muted-foreground">
           Choose the Google account with the email address this link was sent to. From then on you sign in with that account instead of a password.
-          You are signed out on your other devices, and connected AI assistants are disconnected.
+          You are signed out on your other devices, connected AI assistants are disconnected, and your calendar feed is turned off.
         </p>
         <GoogleButton :start="{ flow: 'Connect', token }" :refused="refused" />
         <RouterLink to="/connect-link" class="self-center text-sm text-muted-foreground hover:text-foreground hover:underline">

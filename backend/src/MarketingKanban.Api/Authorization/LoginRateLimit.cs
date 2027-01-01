@@ -22,6 +22,9 @@ public static class LoginRateLimit
     /// <summary>AI assistants registering and getting tokens (#156), per IP: one provider's servers sign in many people.</summary>
     public const string McpSignInPolicy = "mcp-sign-in";
     public const int McpSignInsPerMinute = 60;
+    /// <summary>Calendars reading a feed (#260), per IP: one provider's servers read for many people, each a few times a day.</summary>
+    public const string CalendarFeedPolicy = "calendar-feed";
+    public const int CalendarReadsPerMinute = 120;
     /// <summary>Calls of one connected assistant.</summary>
     public const string McpPolicy = "mcp";
     public const int McpCallsPerMinute = 120;
@@ -40,6 +43,7 @@ public static class LoginRateLimit
         PerMinute(EmailLinkPolicy, PermitsPerMinute, Ip);
         PerMinute(GooglePolicy, GoogleStartsPerMinute, Ip);
         PerMinute(McpSignInPolicy, McpSignInsPerMinute, Ip);
+        PerMinute(CalendarFeedPolicy, CalendarReadsPerMinute, Ip);
         PerMinute(McpPolicy, McpCallsPerMinute, ctx => ctx.User.FindFirstValue(Mcp.McpTokenHandler.ConnectionClaim) ?? Ip(ctx));
 
         o.OnRejected = async (ctx, ct) =>
