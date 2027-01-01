@@ -75,11 +75,11 @@ export function useDayDrag<T extends { id: string }>(box: Ref<HTMLElement | null
   function scrollAlong() {
     const rect = box.value?.getBoundingClientRect();
     if (box.value && rect && at.x >= rect.left && at.x <= rect.right) {
-      const before = box.value.scrollTop;
       if (at.y < rect.top + EDGE) box.value.scrollTop -= 8;
       else if (at.y > rect.bottom - EDGE) box.value.scrollTop += 8;
-      if (box.value.scrollTop !== before) follow(); // another day came under the pointer
     }
+    // Every time, also when the pointer rests: the wheel, or a row that grows by someone else's change, puts another day under it.
+    follow();
     frame = requestAnimationFrame(scrollAlong);
   }
 

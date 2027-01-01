@@ -54,6 +54,16 @@ describe("useDayDrag (#256)", () => {
     expect(copies()).toBe(0);
   });
 
+  it("follows the day under a pointer that doesn't move, as with the wheel", async () => {
+    press();
+    moveTo(60, "#inside");
+    under = document.querySelector("#elsewhere"); // scrolled along under the mouse
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    expect(drag.over.value).toBeNull();
+    release();
+    expect(drop).not.toHaveBeenCalled();
+  });
+
   it("a click with a slight wobble stays a click", () => {
     press();
     moveTo(12, "#ticket");
