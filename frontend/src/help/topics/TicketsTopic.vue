@@ -35,4 +35,17 @@ import HelpLink from "../HelpLink.vue";
   <h3>Working together</h3>
   <p>Boards update live: when someone adds, edits, moves or deletes a ticket, you see it without reloading. If someone changes a ticket you have open, their change appears in the fields you haven't touched, and what you are typing stays.</p>
   <p>When you both changed the same field, whoever saves second is told that someone else changed the ticket at the same time: it reloads with their change, and you make yours again. Nobody overwrites the other without noticing. Changes to different fields are simply combined.</p>
+
+  <h3>Board or list</h3>
+  <p>Next to the tabs of a board (on a phone: next to its name) you choose how the Board tab shows your tickets: <strong>Board</strong>, with cards in columns, or <strong>List</strong>, with a line per ticket under each column. The tickets, filters and search are the same. Your choice is remembered for this board, in this browser.</p>
+
+  <h3>Changing several tickets at once</h3>
+  <p>In the list and on the Backlog tab each ticket has a box. Tick the ones you want and a bar appears at the bottom: move them to a column, assign or unassign someone, add or remove a label, set the priority or the due date, or archive them.</p>
+  <ul>
+    <li>Hold <kbd>Shift</kbd> and click a second box to tick everything in between. The box next to a column's name ticks the whole column. At most 100 tickets at a time.</li>
+    <li>In the menus a tick means all of them have it, a dash only some. Choose one with a dash to give it to all.</li>
+    <li><strong>Undo</strong> on the message puts moved and archived tickets back where they were.</li>
+    <li><strong>Clear</strong> or <kbd>Esc</kbd> unticks everything. A ticket that a filter hides is unticked too, so you never change one you don't see.</li>
+    <li>It counts as changing each ticket yourself: everyone who follows them is told, in one email for all of them.</li>
+  </ul>
 </template>

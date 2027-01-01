@@ -12,11 +12,11 @@ const emit = defineEmits<{ more: [] }>();
 const button = useTemplateRef("button");
 
 async function show() {
-  const before = button.value?.previousElementSibling;
-  const last = before?.matches("ol") ? before.lastElementChild : before;
+  const around = button.value?.parentElement;
+  const before = around?.querySelectorAll("li").length ?? 0;
   emit("more");
   await nextTick();
-  last?.nextElementSibling?.querySelector<HTMLElement>("button")?.focus();
+  around?.querySelectorAll("li")[before]?.querySelector<HTMLElement>("button")?.focus();
 }
 </script>
 

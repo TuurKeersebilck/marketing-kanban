@@ -23,16 +23,18 @@ const props = withDefaults(defineProps<{
   emptyText?: string;
   /** Only shows who is on the list. */
   readonly?: boolean;
+  /** For several tickets (#257): who is on some of them (`assignees`: on all of them). Each choice closes the menu. */
+  partly?: Assignee[];
 }>(), { label: "Assignees", testid: "assignee", emptyText: "Nobody to assign" });
 const emit = defineEmits<{ toggle: [userId: string, assign: boolean] }>();
 
 /** Current assignees who can't be picked any more (disabled, left the board) stay listed so they can be removed. */
 const items = computed(() => {
   if (props.readonly) return props.assignees;
-  const extra = props.assignees.filter((a) => !props.options.some((o) => o.id === a.id));
+  const extra = [...props.assignees, ...(props.partly ?? [])].filter((a) => !props.options.some((o) => o.id === a.id));
   return [...props.options.map((o) => ({ ...o, isDisabled: false })), ...extra];
 });
-const assigned = (id: string) => props.assignees.some((a) => a.id === id);
+const assigned = (id: string) => props.assignees.some((a) => a.id === id) || (props.partly?.some((a) => a.id === id) ? "indeterminate" : false);
 </script>
 
 <template>
@@ -50,7 +52,7 @@ const assigned = (id: string) => props.assignees.some((a) => a.id === id);
         :key="user.id"
         v-bind="readonly ? {} : { modelValue: assigned(user.id), 'onUpdate:modelValue': (on: boolean) => emit('toggle', user.id, on) }"
         :data-testid="`${testid}-option-${user.id}`"
-        @select.prevent
+        @select="(event: Event) => !partly && event.preventDefault()"
       >
         <UserAvatar :name="user.displayName" :url="user.avatarUrl" :class="['size-5 text-[9px]', user.isDisabled && 'opacity-50']" aria-hidden="true" />
         <span class="truncate">{{ user.displayName }}</span>

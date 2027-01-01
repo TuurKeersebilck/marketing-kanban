@@ -7,6 +7,7 @@ import CalendarTicket from "./CalendarTicket.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
+import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDayDrag } from "@/composables/useDayDrag";
@@ -99,22 +100,14 @@ function openDay(day: string) {
         {{ label }}
         <Loader2 v-if="loading" class="size-4 animate-spin text-muted-foreground" aria-hidden="true" data-testid="calendar-loading" />
       </h3>
-      <div class="ml-auto flex rounded-lg bg-foreground/5 p-0.5 text-xs dark:bg-white/6" role="group" aria-label="Show a">
-        <button
-          v-for="m in (['month', 'week'] as const)"
-          :key="m"
-          type="button"
-          :class="[
-            'h-7 rounded-md px-2.5 font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:outline-none',
-            period.mode === m ? 'bg-card text-foreground shadow-card dark:bg-accent' : 'text-muted-foreground hover:text-foreground',
-          ]"
-          :aria-pressed="period.mode === m"
-          :data-testid="`calendar-${m}`"
-          @click="emit('mode', m)"
-        >
-          {{ m === "month" ? "Month" : "Week" }}
-        </button>
-      </div>
+      <SegmentedControl
+        class="ml-auto"
+        label="Show a"
+        testid="calendar"
+        :options="[{ value: 'month', label: 'Month' }, { value: 'week', label: 'Week' }]"
+        :model-value="period.mode"
+        @update:model-value="(mode) => emit('mode', mode)"
+      />
     </div>
     <p v-if="emptyHint && !asList && !error" class="px-4 pb-3 text-sm text-muted-foreground sm:px-6" data-testid="calendar-hint">{{ emptyHint }}</p>
 

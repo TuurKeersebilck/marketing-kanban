@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuCheckboxItemEmits, DropdownMenuCheckboxItemProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
-import { Check } from "@lucide/vue"
+import { Check, Minus } from "@lucide/vue"
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "cn"
 import {
@@ -19,7 +19,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
-  <!-- Checked: a highlighter box with an ink tick; unchecked: an empty box, so the item reads as a checkbox. -->
+  <!-- Checked: a highlighter box with an ink tick; unchecked: an empty box, so the item reads as a checkbox. Partly: a dash. -->
   <DropdownMenuCheckboxItem
     data-slot="dropdown-menu-checkbox-item"
     v-bind="forwarded"
@@ -31,7 +31,8 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     <span class="pointer-events-none absolute left-2 flex size-4 items-center justify-center rounded-[5px] border border-input bg-card group-data-[state=checked]/check:border-transparent group-data-[state=checked]/check:bg-highlight group-data-[state=indeterminate]/check:border-transparent group-data-[state=indeterminate]/check:bg-highlight">
       <DropdownMenuItemIndicator class="flex text-highlight-foreground">
         <slot name="indicator-icon">
-          <Check class="size-3" stroke-width="3" />
+          <Minus v-if="modelValue === 'indeterminate'" class="size-3" stroke-width="3" />
+          <Check v-else class="size-3" stroke-width="3" />
         </slot>
       </DropdownMenuItemIndicator>
     </span>
