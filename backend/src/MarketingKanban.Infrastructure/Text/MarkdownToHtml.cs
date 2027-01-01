@@ -43,7 +43,8 @@ public sealed class MarkdownToHtml : IMarkdownToHtml
             Pipeline.Setup(renderer);
             renderer.Render(document);
             // The editor's strikethrough. Only the renderer writes this tag: one in the text came out as &lt;del&gt;.
-            var html = writer.ToString().Replace("<del>", "<s>").Replace("</del>", "</s>");
+            var html = writer.ToString().Replace("<del>", "<s>").Replace("</del>", "</s>")
+                .Replace("\n</code></pre>", "</code></pre>"); // the editor would show it as an empty line
             if (forComment) // the same goes for these
                 for (var level = 1; level <= 3; level++)
                     html = html.Replace($"<h{level}>", "<p><strong>").Replace($"</h{level}>", "</strong></p>");

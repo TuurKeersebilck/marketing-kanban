@@ -317,7 +317,7 @@ public class TrelloImportTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         Assert.Contains("<a href=\"https://here.example\"", tickets[0].Description);
         Assert.Equal("https://nothing.example", tickets[1].DescriptionText);
         Assert.Equal(1_000, tickets[2].DescriptionText!.Split("[a]: b").Length - 1);
-        Assert.Equal("<pre><code>Dear all,\nhello\n</code></pre>\n<pre><code>run()\n</code></pre>\n<pre><code>alone\n</code></pre>", tickets[3].Description!.Trim());
+        Assert.Equal("<pre><code>Dear all,\nhello</code></pre>\n<pre><code>run()</code></pre>\n<pre><code>alone</code></pre>", tickets[3].Description!.Trim());
     }
 
     [Fact]
