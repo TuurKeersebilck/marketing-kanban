@@ -439,6 +439,9 @@ public class TicketBulkTests(PostgresFixture fixture) : DatabaseTestBase(fixture
             new { ticketIds = new[] { a }, action = "SetPriority", priority = 9 },
         })
             await Refused(HttpStatusCode.BadRequest, "VALIDATION_FAILED", await Send(_ann, body));
+        foreach (var tickets in new object?[] { null, Array.Empty<object>(), new object?[] { null } })
+            await Refused(HttpStatusCode.BadRequest, "VALIDATION_FAILED",
+                await As(_ann).PostAsJsonAsync($"/api/boards/{_soc.Id}/tickets/bulk/move-back", new { columnId = Col(_soc, "Done"), tickets }));
         Assert.Equal((1, 0, 99), await Change(new { ticketIds = Enumerable.Range(0, 99).Select(_ => Guid.NewGuid()).Append(a).Append(a), action = "Archive" })); // twice counts once
     }
 

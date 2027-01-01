@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { useEventListener } from "@vueuse/core";
 import { Archive, ArrowRight, CalendarDays, Flag, Loader2, Tag, UserRound, X } from "@lucide/vue";
 import StatusGlyph from "@/components/common/StatusGlyph.vue";
@@ -53,6 +53,8 @@ const labelled = computed(() => spread((t) => t.labels));
 const allHave = (test: (ticket: Ticket) => boolean) => props.tickets.every(test);
 
 function onPerson(userId: string, assign: boolean) {
+  // On some of them, but disabled or off the board since: nobody can be given to all then, only taken off.
+  if (props.assignable.length && !props.assignable.some((u) => u.id === userId)) assign = false;
   const name = [...props.assignable, ...people.value.all, ...people.value.some].find((u) => u.id === userId)?.displayName ?? "";
   emit("change", { action: assign ? "Assign" : "Unassign", userId }, name);
 }
@@ -73,6 +75,14 @@ function setDueDate(dueDate: string | null) {
   emit("change", { action: "SetDueDate", dueDate }, "");
 }
 
+/** A button is switched off while its action runs, and the focus it had is then nowhere: the keyboard would start at the top of the page. */
+const used = shallowRef<HTMLElement | null>(null);
+watch(() => props.busy, async (busy) => {
+  if (busy) return;
+  await nextTick();
+  if (!document.activeElement || document.activeElement === document.body) used.value?.focus();
+});
+
 /** Escape ends it, unless it is for something open on top (a menu, the ticket) or for a field. Before those see it: they are gone after. */
 useEventListener(window, "keydown", (event: KeyboardEvent) => {
   if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
@@ -87,7 +97,7 @@ const buttonClass = "@max-2xl:h-12 @max-2xl:min-w-0 @max-2xl:flex-1 @max-2xl:fle
 </script>
 
 <template>
-  <div class="@container mx-4 mt-2 mb-4 max-w-5xl shrink-0 sm:mx-6" role="region" aria-label="Change the selected tickets" data-testid="selection-bar">
+  <div class="@container mx-4 mt-2 mb-4 max-w-5xl shrink-0 sm:mx-6" role="region" aria-label="Change the selected tickets" data-testid="selection-bar" @focusin="(event: FocusEvent) => (used = event.target as HTMLElement)">
     <div class="flex flex-wrap items-center gap-1 rounded-xl bg-card p-1.5 shadow-lift ring-1 ring-foreground/8 dark:ring-white/10">
       <p class="flex items-center gap-2 pr-2 pl-2.5 text-sm font-semibold tabular-nums @max-2xl:flex-1" role="status" data-testid="selection-count">
         {{ tickets.length }} selected

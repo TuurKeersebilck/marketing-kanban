@@ -46,6 +46,36 @@ describe("SelectionBar (#257)", () => {
     expect(wrapper.emitted("change")).toEqual([[{ action: "Assign", userId: "ann" }, "Ann"], [{ action: "Unassign", userId: "bob" }, "Bob"]]);
   });
 
+  it("takes off someone who can't be assigned any more, also when only some have them", async () => {
+    const wrapper = bar([ticket("1", { assignees: [gone!] }), ticket("2")]);
+    await open(wrapper, "assign");
+    await choose("[data-testid=assignee-option-gone]");
+    expect(wrapper.emitted("change")).toEqual([[{ action: "Unassign", userId: "gone" }, "Gone"]]);
+    // Who can be assigned isn't known (yet): then a dash means what it always means, and the server decides.
+    await wrapper.setProps({ assignable: [] });
+    await open(wrapper, "assign");
+    await choose("[data-testid=assignee-option-gone]");
+    expect(wrapper.emitted("change")![1]).toEqual([{ action: "Assign", userId: "gone" }, "Gone"]);
+  });
+
+  it("gives the focus back to the button after a slow action, unless it went somewhere else", async () => {
+    const wrapper = bar([ticket("1")]);
+    const button = wrapper.get<HTMLElement>("[data-testid=bulk-priority]").element;
+    const finish = async (meanwhile: () => void) => {
+      button.focus();
+      meanwhile(); // before it is switched off: happy-dom doesn't blur it then
+      await wrapper.setProps({ busy: true });
+      await wrapper.setProps({ busy: false });
+      await flushPromises();
+    };
+    await finish(() => button.blur()); // what a browser does when it is switched off
+    expect(document.activeElement).toBe(button);
+    const input = document.body.appendChild(document.createElement("input"));
+    await finish(() => input.focus());
+    expect(document.activeElement).toBe(input);
+    input.remove();
+  });
+
   it("labels the same way, without making new ones", async () => {
     const wrapper = bar([ticket("1", { labels: [print] }), ticket("2")]);
     await open(wrapper, "label");

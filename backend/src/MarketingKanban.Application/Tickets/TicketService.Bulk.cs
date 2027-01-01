@@ -175,6 +175,8 @@ public sealed partial class TicketService
     public async Task<BulkResultDto> MoveManyBackAsync(Guid boardId, Guid columnId, IReadOnlyList<MovedFrom> tickets, CancellationToken ct)
     {
         await access.RequireAsync(Permission.TicketEdit, boardId, ct);
+        if (tickets.Any(t => t is null)) // JSON can hold them, whatever the type says
+            throw Invalid("tickets", "An entry is empty.");
         var ids = ValidBulk(tickets.Select(t => t.TicketId).ToList());
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
