@@ -69,5 +69,26 @@ public static class FractionalIndex
         }
     }
 
+    /// <summary>
+    /// Keys for a whole list at once, in order and equally short: one by one with <see cref="Between"/> they grow with the
+    /// length of the list. The digit behind the count leaves room between any two, and keeps them from ending in "0".
+    /// </summary>
+    public static IReadOnlyList<string> Series(int count)
+    {
+        var width = 1;
+        for (long room = Base; room <= count; room *= Base)
+            width++;
+        var keys = new string[count];
+        for (var i = 0; i < count; i++)
+        {
+            var key = new char[width + 1];
+            key[width] = Digits[Base / 2];
+            for (int at = width - 1, rest = i + 1; at >= 0; at--, rest /= Base)
+                key[at] = Digits[rest % Base];
+            keys[i] = new string(key);
+        }
+        return keys;
+    }
+
     private static bool IsValid(string key) => key.All(c => Digits.Contains(c));
 }

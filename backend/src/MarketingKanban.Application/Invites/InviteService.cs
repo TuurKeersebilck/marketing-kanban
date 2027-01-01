@@ -391,21 +391,26 @@ public sealed class InviteService(
         if (await db.BoardMembers.AnyAsync(m => m.BoardId == boardId && m.UserId == user.Id, ct))
             throw new ConflictException("ALREADY_MEMBER", "This person is already on this board.");
 
+        var boardName = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Name).SingleAsync(ct);
+        await AddMemberAsync(user, boardId, boardName, role, ct);
+        await db.SaveChangesAsync(ct);
+        return new InviteResult(InviteOutcome.AddedToBoard, user.Email!);
+    }
+
+    /// <summary>Puts someone with an account on a board, and tells them by email. The caller has checked everything, and saves.</summary>
+    internal async Task AddMemberAsync(User user, Guid boardId, string boardName, BoardRole role, CancellationToken ct)
+    {
         db.BoardMembers.Add(new BoardMember { BoardId = boardId, UserId = user.Id, Role = role, AddedAt = time.GetUtcNow() });
         log.Add(boardId, BoardSubject.Member, BoardAction.Added, user.DisplayName, newValue: role.ToString(), personId: user.Id);
 
         if (!user.IsDisabled)
         {
-            var boardName = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Name).SingleAsync(ct);
             var inviter = await InviterNameAsync(ct);
             var content = EmailTemplate.Render(await branding.GetAsync(ct), $"You were added to {boardName}",
                 [$"{inviter} added you to the {boardName} board."],
                 new EmailAction("Open the board", links.Home()));
             await outbox.EnqueueAsync($"board-added:{boardId}:{user.Id}:{time.GetUtcNow().ToUnixTimeSeconds()}", user.Email!, content, ct);
         }
-
-        await db.SaveChangesAsync(ct);
-        return new InviteResult(InviteOutcome.AddedToBoard, user.Email!);
     }
 
     /// <summary>For the accept page. Unknown, expired, replaced and used tokens all look the same.</summary>

@@ -28,7 +28,9 @@ const { contains } = useFilter({ sensitivity: "base" });
 const MAX_SHOWN = 50;
 const matches = computed(() => {
   const term = search.value.trim().replaceAll(" ", "_");
-  return zones.filter((z) => !term || contains(z, term)).slice(0, MAX_SHOWN);
+  // Without a search the chosen one comes first: it can be far down the list.
+  const found = term ? zones.filter((z) => contains(z, term)) : [model.value, ...zones.filter((z) => z !== model.value)];
+  return found.slice(0, MAX_SHOWN);
 });
 </script>
 
@@ -43,7 +45,8 @@ const matches = computed(() => {
       </ComboboxTrigger>
     </ComboboxAnchor>
     <ComboboxList class="w-(--reka-combobox-trigger-width) min-w-64" align="start">
-      <ComboboxInput v-model="search" placeholder="Search timezone..." data-testid="timezone-search" />
+      <!-- Without display-value it starts with the chosen timezone, and typing goes behind that. -->
+      <ComboboxInput v-model="search" :display-value="() => ''" placeholder="Search timezone..." data-testid="timezone-search" />
       <ComboboxEmpty class="py-6 text-center text-sm text-muted-foreground">No timezone found.</ComboboxEmpty>
       <ComboboxViewport class="max-h-64 p-1">
         <ComboboxItem v-for="zone in matches" :key="zone" :value="zone" :data-testid="`timezone-${zone}`">

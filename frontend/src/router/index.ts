@@ -78,6 +78,13 @@ export const routes: RouteRecordRaw[] = [
       },
       // The tickets of every board on their due date (#256); each board has its own as a tab.
       { path: "calendar", name: "calendar", component: () => import("@/views/CalendarView.vue"), meta: { title: "Calendar" } },
+      {
+        path: "import/trello",
+        name: "import-trello",
+        component: () => import("@/views/ImportTrelloView.vue"),
+        meta: { title: "Import from Trello" },
+        beforeEnter: () => useAuthStore().can("BoardCreate") || { name: "home" },
+      },
       { path: "help/:topic?", name: "help", component: () => import("@/views/HelpView.vue"), meta: { title: "Help" } },
       // Settings (#164): your own pages for everyone, the workspace's for those allowed to change them.
       // /settings itself was the admins' General page: it still opens the first page you can use.
