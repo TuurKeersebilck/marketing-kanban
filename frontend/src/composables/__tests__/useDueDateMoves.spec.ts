@@ -4,7 +4,7 @@ import { useDueDateMoves } from "@/composables/useDueDateMoves";
 import { ticketService, type Ticket } from "@/services/tickets";
 
 vi.mock("@/services/tickets", async (orig) => ({ ...(await orig<typeof import("@/services/tickets")>()), ticketService: { moveDueDate: vi.fn() } }));
-const toast = { success: vi.fn(), error: vi.fn(), successWithUndo: vi.fn() };
+const toast = { success: vi.fn(), error: vi.fn(), successWithUndo: vi.fn(), dismiss: vi.fn() };
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => toast }));
 
 const ticket = { id: "t1", boardId: "b1", key: "SOC-001", dueDate: "2027-01-05" } as Ticket;
@@ -47,7 +47,19 @@ describe("useDueDateMoves (#256)", () => {
     expect(toast.successWithUndo).toHaveBeenCalledTimes(1); // no Undo of the Undo
   });
 
-  it.each([[409, true], [404, true], [403, false], [500, false]])("a refusal (%i) puts it back and says why", async (status, reloads) => {
+  it("moving it again takes the Undo of the first move away: it would be refused", async () => {
+    save.mockImplementation(async (_b, _t, _from, to) => ({ ...ticket, dueDate: to }));
+    toast.successWithUndo.mockReturnValueOnce(7).mockReturnValueOnce(8);
+    const moves = useDueDateMoves(page);
+    await moves.move(ticket, "2027-01-05", "2027-01-15");
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    await useDueDateMoves(page).move({ ...ticket, dueDate: "2027-01-15" }, "2027-01-15", "2027-01-20"); // also from the other calendar
+    expect(toast.dismiss.mock.calls).toEqual([[7]]);
+    await moves.move(other, "2027-01-05", "2027-01-15");
+    expect(toast.dismiss).toHaveBeenCalledTimes(1); // another ticket keeps its own
+  });
+
+  it.each([[409, true], [404, true], [403, true], [500, false]])("a refusal (%i) puts it back and says why", async (status, reloads) => {
     save.mockRejectedValue(refusal(status));
     const moves = useDueDateMoves(page);
     await moves.move(ticket, "2027-01-05", "2027-01-15");

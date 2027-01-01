@@ -50,9 +50,13 @@ export function useDayDrag<T extends { id: string }>(box: Ref<HTMLElement | null
 
   function pickUp({ item, from, element, x, y }: NonNullable<typeof pressed>) {
     const rect = element.getBoundingClientRect();
-    copy = element.cloneNode(true) as HTMLElement;
-    copy.classList.add("sortable-fallback"); // the look of everything that is dragged here (style.css)
+    const ticket = element.cloneNode(true) as HTMLElement;
+    ticket.classList.add("sortable-fallback"); // the look of everything that is dragged here (style.css)
+    // A box as wide as the day, as the ticket had: what it shows depends on that (its container queries).
+    copy = document.createElement("div");
+    copy.append(ticket);
     copy.setAttribute("aria-hidden", "true");
+    copy.style.containerType = "inline-size";
     Object.assign(copy.style, {
       position: "fixed", left: `${rect.left - x}px`, top: `${rect.top - y}px`, width: `${rect.width}px`, zIndex: "100", pointerEvents: "none",
     });

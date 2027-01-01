@@ -48,6 +48,8 @@ describe("the days of the calendar (#256)", () => {
     expect(dayIn("week", periodOf("month", "2027-01-01"), today)).toBe(today);
     expect(periodOf("week", dayIn("week", periodOf("month", "2027-03-01"), today)).from).toBe("2027-03-01"); // its first week
     expect(periodOf("month", dayIn("month", periodOf("week", "2027-03-29"), today)).includes("2027-04-01")).toBe(true); // most of that week is April
+    const january = periodOf("month", "2027-01-15"); // its first row starts in December
+    expect(january.includes(dayIn("month", january, "2027-06-01"))).toBe(true);
   });
 
   it("names the period", () => {

@@ -4,6 +4,9 @@ import { toApiError } from "@/lib/apiError";
 import { formatDay } from "@/lib/calendarDays";
 import { ticketService, type Ticket } from "@/services/tickets";
 
+/** The message with Undo of each ticket's last move, whichever calendar showed it. */
+const undoable = new Map<string, string | number>();
+
 /**
  * A ticket dropped on another day of the calendar (#256). It shows there at once; the server's answer then takes over, or the
  * ticket goes back. Each request says which day the ticket came from, so neither a drag nor its Undo overwrites a date that
@@ -23,6 +26,9 @@ export function useDueDateMoves(page: { changed: (ticket: Ticket) => void; reloa
   async function save(ticket: Ticket, from: string, to: string, done: (saved: Ticket) => void) {
     if (moving.value.has(ticket.id)) return;
     moving.value.set(ticket.id, to);
+    // Moving it once more: the Undo of the move before would go back from a day it no longer is on.
+    if (undoable.has(ticket.id)) toast.dismiss(undoable.get(ticket.id)!);
+    undoable.delete(ticket.id);
     try {
       const saved = await ticketService.moveDueDate(ticket.boardId, ticket.id, from, to);
       page.changed(saved);
@@ -30,16 +36,18 @@ export function useDueDateMoves(page: { changed: (ticket: Ticket) => void; reloa
     } catch (err) {
       const error = toApiError(err);
       toast.error(error.message);
-      if (error.status === 409 || error.status === 404) page.reload();
+      // 403: no longer allowed to edit here. Without reading again the other tickets would still seem to move.
+      if (error.status === 409 || error.status === 404 || error.status === 403) page.reload();
     } finally {
       moving.value.delete(ticket.id);
     }
   }
 
   const move = (ticket: Ticket, from: string, to: string) =>
-    save(ticket, from, to, (moved) =>
-      toast.successWithUndo(`${moved.key} moved to ${formatDay(to)}`, () =>
-        void save(moved, to, from, (back) => toast.success(`${back.key} is back on ${formatDay(from)}`))));
+    save(ticket, from, to, (moved) => {
+      const undo = () => void save(moved, to, from, (back) => toast.success(`${back.key} is back on ${formatDay(from)}`));
+      undoable.set(moved.id, toast.successWithUndo(`${moved.key} moved to ${formatDay(to)}`, undo));
+    });
 
   return { moving, withMoves, move };
 }

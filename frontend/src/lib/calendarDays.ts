@@ -49,9 +49,9 @@ export function step(mode: CalendarMode, day: string, by: 1 | -1): string {
  * its first week; from a week to the month most of it is in (its Thursday).
  */
 export function dayIn(mode: CalendarMode, from: CalendarPeriod, today: string): string {
-  if (mode === from.mode) return from.from;
   if (from.includes(today)) return today;
-  return mode === "week" ? from.weeks[0]!.find(from.includes)! : from.weeks[0]![3]!;
+  // Not `from.from`: the first row of a month can start in the month before.
+  return mode === "month" && from.mode === "week" ? from.weeks[0]![3]! : from.weeks[0]!.find(from.includes)!;
 }
 
 const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" });

@@ -388,12 +388,15 @@ const matches = computed(() =>
   }),
 );
 const visible = computed(() => (filterCount.value ? tickets.value.filter(matches.value) : tickets.value));
+/** What the Calendar tab shows (#256). */
+const calendar = useCalendarPeriod(today);
+const calendarPeriod = calendar.period;
 /** The tabs the filter bar is on. */
 const isFiltered = computed(() => tab.value === "board" || tab.value === "backlog" || tab.value === "calendar");
 /** Hidden by the filters on this tab, while the tab has tickets: say so instead of "empty". */
 const tabTickets = (list: Ticket[]) =>
   list.filter((t) => {
-    if (tab.value === "calendar") return !!t.dueDate;
+    if (tab.value === "calendar") return !!t.dueDate && t.dueDate >= calendarPeriod.value.from && t.dueDate <= calendarPeriod.value.to;
     return tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId);
   });
 const filtersHideAll = computed(
@@ -617,8 +620,6 @@ async function deleteArchived() {
 const canMove = computed(() => can("TicketEdit"));
 
 /** The Calendar tab (#256). A ticket being dragged to another day is filtered by that day already, so it doesn't jump back. */
-const calendar = useCalendarPeriod(today);
-const calendarPeriod = calendar.period;
 const { moving: movingDay, withMoves, move: moveToDay } = useDueDateMoves({
   changed: (ticket) => {
     if (board.value?.id === ticket.boardId) upsert(ticket);
@@ -998,7 +999,7 @@ async function onRestore() {
 
       <BoardFilterBar v-if="isFiltered" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
       <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
-        No tickets match these filters.
+        No tickets{{ tab === "calendar" ? ` in this ${calendarPeriod.mode}` : "" }} match these filters.
         <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
       </p>
       <p v-if="(ticketsError || error) && !calendarFailed" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">

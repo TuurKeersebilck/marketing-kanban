@@ -445,7 +445,7 @@ public sealed class TicketService(
                 .Select(t => (bool?)t.IsArchived).SingleOrDefaultAsync(ct) ?? throw NotFound();
             throw archived
                 ? new ConflictException("TICKET_ARCHIVED", "Archived tickets are read-only. Restore it to change it.")
-                : new ConflictException("DUE_DATE_CHANGED", "Someone else changed the due date of this ticket meanwhile.");
+                : new ConflictException("DUE_DATE_CHANGED", "The due date of this ticket was changed meanwhile.");
         }
         await notifier.QueueAsync(ticketId, NotificationEvent.DueDateChanged, TicketNotifier.DueDateText(from, to), ct);
         Log(boardId, ticketId, TicketActivityType.DueDateChanged, Text(from), Text(to), now);

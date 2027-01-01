@@ -62,7 +62,7 @@ const success = vi.fn();
 const error = vi.fn();
 const successWithUndo = vi.fn();
 const successWithOpen = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo, successWithOpen }) }));
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo, successWithOpen, dismiss: vi.fn() }) }));
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
@@ -775,6 +775,26 @@ describe("BoardView: the Calendar tab (#256)", () => {
     wrapper.findComponent({ name: "TicketPanel" }).vm.$emit("close");
     await flushPromises();
     expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar?view=week&date=2027-01-05&priority=High");
+  });
+
+  it("the button of what is shown already changes nothing", async () => {
+    const wrapper = await openCalendar();
+    await wrapper.get("[data-testid=calendar-month]").trigger("click");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar"); // not December, where the first row starts
+    expect(wrapper.get("[data-testid=calendar-title]").text()).toContain("January 2027");
+  });
+
+  it("says so when the filters hide everything in this month, whatever there is in another", async () => {
+    vi.mocked(ticketService.list).mockResolvedValue([due(1, "2027-01-05"), due(2, "2027-03-05", { priority: "High" })]);
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?priority=High");
+    expect(wrapper.get("[data-testid=filters-hide-all]").text()).toContain("No tickets in this month match these filters");
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-03-01");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(false);
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-05-01"); // nothing there without filters either
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(false);
   });
 
   it("saves a drop, and the board has the new date too", async () => {

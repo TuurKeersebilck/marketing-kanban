@@ -41,7 +41,7 @@ describe("useDayDrag (#256)", () => {
     window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: 10 }));
   };
   const release = () => window.dispatchEvent(new PointerEvent("pointerup"));
-  const copies = () => document.querySelectorAll("body > .sortable-fallback").length;
+  const copies = () => document.querySelectorAll(".sortable-fallback").length;
 
   it("drops on the day under the pointer, and leaves nothing behind", () => {
     press();

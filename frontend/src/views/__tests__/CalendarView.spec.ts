@@ -12,7 +12,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 // The real TanStack client on top of the mocked request.
 vi.mock("@/services/calendar", async (orig) => ({ ...(await orig<typeof import("@/services/calendar")>()), calendarService: { get: vi.fn() } }));
 vi.mock("@/services/tickets", async (orig) => ({ ...(await orig<typeof import("@/services/tickets")>()), ticketService: { moveDueDate: vi.fn() } }));
-const toast = { success: vi.fn(), error: vi.fn(), successWithUndo: vi.fn() };
+const toast = { success: vi.fn(), error: vi.fn(), successWithUndo: vi.fn(), dismiss: vi.fn() };
 vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => toast }));
 enableAutoUnmount(afterEach);
 
