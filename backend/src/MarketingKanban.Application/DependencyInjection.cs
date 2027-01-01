@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<Activity.BoardLog>();
         services.AddScoped<BoardService>();
         services.AddScoped<BoardMemberService>();
+        services.AddScoped<Imports.TrelloImportService>();
         services.AddScoped<ColumnService>();
         services.AddScoped<LabelService>();
         services.AddScoped<AttachmentService>();

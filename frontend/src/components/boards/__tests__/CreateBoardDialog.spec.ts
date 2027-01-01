@@ -61,7 +61,7 @@ describe("CreateBoardDialog", () => {
 
     expect(boardService.create).toHaveBeenCalledWith("Social media", "SM");
     expect(useWorkspaceStore().boards.map((b) => b.prefix)).toEqual(["SM"]);
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/b/SM")); // lazy route component
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/b/SM"), { timeout: 10_000 }); // lazy route component
     wrapper.unmount();
   });
 

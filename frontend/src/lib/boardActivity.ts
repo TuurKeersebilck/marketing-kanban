@@ -64,6 +64,8 @@ function describeBoardChange(a: ActivityLine): ActivityText {
       if (a.subject === "Field" && to) return { text: `added ${it} (${fieldType(to).toLowerCase()})` };
       // Not "added": that is what a ticket's line says when someone puts the label on it.
       return { text: `${a.subject === "Label" ? "created" : "added"} ${it}` };
+    case "Imported":
+      return { text: `made this board from Trello, with ${to === "1" ? "1 ticket" : `${to} tickets`}` };
     case "Renamed":
       return { text: a.subject === "Board" ? `renamed the board from ${quoted(from)} to ${quoted(to)}` : `renamed the ${subject} ${quoted(from)} to ${quoted(to)}` };
     case "Moved":

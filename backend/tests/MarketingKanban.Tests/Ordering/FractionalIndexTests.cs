@@ -82,4 +82,27 @@ public class FractionalIndexTests
     [InlineData("a-", null)]
     public void Impossible_or_invalid_input_throws(string before, string? after) =>
         Assert.Throws<ArgumentException>(() => FractionalIndex.Between(before, after));
+
+    /// <summary>For an import (#255): a column's position can be 100 characters, and a list any length.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(61)]
+    [InlineData(62)]
+    [InlineData(3_844)]
+    [InlineData(10_000)]
+    public void A_series_is_in_order_short_and_has_room_everywhere(int count)
+    {
+        var keys = FractionalIndex.Series(count);
+
+        Assert.Equal(count, keys.Count);
+        Assert.Equal(keys, keys.Distinct().Order(StringComparer.Ordinal));
+        Assert.All(keys, k => Assert.InRange(k.Length, 2, 4));
+        for (var i = 0; i <= count; i++)
+        {
+            var (before, after) = (i > 0 ? keys[i - 1] : null, i < count ? keys[i] : null);
+            var between = FractionalIndex.Between(before, after);
+            Assert.True((before is null || string.CompareOrdinal(before, between) < 0) && (after is null || string.CompareOrdinal(between, after) < 0));
+        }
+    }
 }
