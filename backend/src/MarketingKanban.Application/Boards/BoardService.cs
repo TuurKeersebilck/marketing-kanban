@@ -73,22 +73,32 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     public async Task<BoardDto> CreateAsync(string name, string prefix, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardCreate, ct);
+        var board = await NewAsync(name, prefix, ct);
+        foreach (var (columnName, category, position) in Column.Defaults)
+            board.Columns.Add(new Column { Id = Guid.NewGuid(), Name = columnName, Category = category, Position = position });
+        log.Add(board.Id, BoardSubject.Board, BoardAction.Added, board.Name);
+
+        await SaveNewAsync(board, ct);
+        return await ReadAsync(board.Id, ct);
+    }
+
+    /// <summary>A board without columns yet, with the caller as Board Admin. Nothing is saved, and the caller has checked the permission.</summary>
+    internal async Task<Board> NewAsync(string name, string prefix, CancellationToken ct)
+    {
         (name, prefix) = Validate(name, prefix);
         await EnsurePrefixFreeAsync(prefix, null, ct);
 
         var now = time.GetUtcNow();
         var board = new Board { Id = Guid.NewGuid(), Name = name, Prefix = prefix, CreatedAt = now };
-        foreach (var (columnName, category, position) in Column.Defaults)
-            board.Columns.Add(new Column { Id = Guid.NewGuid(), Name = columnName, Category = category, Position = position });
         // A member row even for Workspace Admins (who don't need one): the creator works on the board,
         // shows up as a member, and keeps Board Admin rights if their workspace role changes later.
         board.Members.Add(new BoardMember { UserId = currentUser.UserId!.Value, Role = BoardRole.Admin, AddedAt = now });
         db.Boards.Add(board);
-        log.Add(board.Id, BoardSubject.Board, BoardAction.Added, name);
-
-        await PrefixRaceAsync(prefix, () => db.SaveChangesAsync(ct));
-        return await ReadAsync(board.Id, ct);
+        return board;
     }
+
+    /// <summary>Saves a new board with everything that was added to it: all of it, or nothing.</summary>
+    internal Task SaveNewAsync(Board board, CancellationToken ct) => PrefixRaceAsync(board.Prefix, () => db.SaveChangesAsync(ct));
 
     /// <summary>
     /// Rename, and (Workspace Admins) change the prefix while no ticket key with it exists yet. Without
