@@ -3,9 +3,12 @@ import {
   NO_FILTERS,
   activeFilterCount,
   endOfWeek,
+  filtersFromText,
   filtersToQuery,
+  filtersToText,
   parseFilters,
   pruneFilters,
+  sameChoices,
   sameFilters,
   ticketMatcher,
   toggleFilter,
@@ -165,5 +168,23 @@ describe("board filters", () => {
     expect(filtersToQuery({ ...filters, q: "" }, { q: "old" })).toEqual({ label: "video" });
     expect(parseFilters({ q: "x".repeat(150) }).q).toHaveLength(100);
     expect(sameFilters(filters, { ...filters, q: "other" })).toBe(false);
+  });
+});
+
+describe("saved filters (#261)", () => {
+  it("come back as they were kept", () => {
+    const filters: Filters = { assignee: ["me", "none", "p1"], board: [], label: ["l1", "l2"], priority: ["High", "none"], due: ["week"], q: "50% off & more, é🚀 = +1" };
+    const text = filtersToText(filters);
+    expect(text).toMatch(/^[!-~]+$/);
+    expect(filtersFromText(text)).toEqual(filters);
+    expect(filtersToText({ ...NO_FILTERS, board: ["b1"] })).toBe("");
+  });
+
+  it("are the same in another order, and not with one more or one less", () => {
+    const a: Filters = { ...NO_FILTERS, label: ["l1", "l2"], q: "x" };
+    expect(sameChoices(a, { ...a, label: ["l2", "l1"] })).toBe(true);
+    expect(sameChoices(a, { ...a, label: ["l1"] })).toBe(false);
+    expect(sameChoices(a, { ...a, label: ["l1", "l3"] })).toBe(false);
+    expect(sameChoices(a, { ...a, q: "y" })).toBe(false);
   });
 });

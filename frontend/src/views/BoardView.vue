@@ -360,13 +360,16 @@ const people = computed<UserRef[]>(() => {
  * builds on the first instead of on the address that doesn't have it yet.
  */
 const requested = ref<Filters | null>(null);
+const known = computed(() => ({
+  labelIds: labelsLoaded.value ? new Set(labels.value.map((l) => l.id)) : null,
+  personIds: assignableLoaded.value ? new Set(people.value.map((p) => p.id)) : null,
+  userId: auth.user?.id,
+}));
+/** For the saved filters (#261): what a shared link would leave out as well. */
+const savedFilters = computed(() => (board.value ? { boardId: board.value.id, prune: (f: Filters) => pruneFilters(f, known.value) } : undefined));
 /** The same object while the choices are the same, so opening a ticket doesn't rebuild every list. */
 const filters = computed<Filters>((previous) => {
-  const next = pruneFilters(requested.value ?? parseFilters(route.query), {
-    labelIds: labelsLoaded.value ? new Set(labels.value.map((l) => l.id)) : null,
-    personIds: assignableLoaded.value ? new Set(people.value.map((p) => p.id)) : null,
-    userId: auth.user?.id,
-  });
+  const next = pruneFilters(requested.value ?? parseFilters(route.query), known.value);
   return previous && sameFilters(previous, next) ? previous : next;
 });
 const filterCount = computed(() => activeFilterCount(filters.value));
@@ -1070,7 +1073,7 @@ async function onRestore() {
         </div>
       </nav>
 
-      <BoardFilterBar v-if="isFiltered" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <BoardFilterBar v-if="isFiltered" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" :saved="savedFilters" @change="setFilters" />
       <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
         No tickets{{ tab === "calendar" ? ` in this ${calendarPeriod.mode}` : "" }} match these filters.
         <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>

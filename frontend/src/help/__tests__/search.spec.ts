@@ -90,6 +90,8 @@ describe("help search (#125): questions over the real help pages", () => {
     ["invite someone", "roles#inviting-people"],
     ["what does done mean", "boards#what-done-means"],
     ["tag a ticket", "finding#labels"],
+    ["save my filters", "finding#saved-filters"],
+    ["rename a saved filter", "finding#saved-filters"],
     ["see my due dates in google calendar", "finding#your-due-dates-in-your-own-calendar"],
     ["my calendar feed stopped", "finding#your-due-dates-in-your-own-calendar"],
     ["sync with outlook", "finding#your-due-dates-in-your-own-calendar"],

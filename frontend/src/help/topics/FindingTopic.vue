@@ -16,6 +16,15 @@ import HelpLink from "../HelpLink.vue";
   </ul>
   <p>Filters are part of the page address: copy it to share a filtered board. "Assigned to me" in a shared link shows each person their own tickets. The Archived tab ignores filters.</p>
 
+  <h3>Saved filters</h3>
+  <p>Use the same filters often? Turn them on and choose <strong>Save</strong> in the filter bar, and give them a name, such as "My urgent tickets". From then on they are under <strong>Saved</strong>, at the start of the bar: one click replaces the filters of that moment, and a second click clears them. What you typed in the search box is saved too.</p>
+  <ul>
+    <li>Only you see them, on this board and on every device. To share filters, send the address of the page.</li>
+    <li>To change one, turn it on, change the filters and choose <strong>Save</strong> again: it suggests the same name.</li>
+    <li><strong>Saved → Rename or delete</strong> does just that. You can save 20 per board.</li>
+    <li>A label that was deleted or a person who left the board is skipped.</li>
+  </ul>
+
   <h3>Searching</h3>
   <p><strong>Search this board</strong>, in the filter bar, finds tickets on the board by key, title, description or what was said in a comment. Use it rather than the find of your browser: a long column shows its next cards only when you scroll, and the browser finds only what is shown.</p>
   <p>To search every board you can see, press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>Cmd</kbd> + <kbd>K</kbd> on a Mac) or click <strong>Search tickets</strong> at the top. Type a key (<code>SOC-12</code>, <code>soc12</code> or just <code>12</code>) or at least two characters of a title, description or comment, then press <kbd>Enter</kbd> or click a result. Tickets with the words in their title come first, those with only a comment last. Archived tickets are found too, marked as archived.</p>

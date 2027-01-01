@@ -88,6 +88,16 @@ export function sameFilters(a: Filters, b: Filters): boolean {
   return a.q === b.q && KEYS.every((key) => a[key].length === b[key].length && a[key].every((v, i) => v === b[key][i]));
 }
 
+/** Same choices, in any order: whether these are the filters someone saved (#261). */
+export function sameChoices(a: Filters, b: Filters): boolean {
+  return a.q === b.q && KEYS.every((key) => a[key].length === b[key].length && (a[key] as string[]).every((v) => (b[key] as string[]).includes(v)));
+}
+
+/** How a saved filter (#261) is kept: as in the address. Of one board, so without boards. */
+export const filtersToText = (filters: Filters): string =>
+  new URLSearchParams(filtersToQuery({ ...filters, board: [] }) as Record<string, string>).toString();
+export const filtersFromText = (text: string): Filters => parseFilters(Object.fromEntries(new URLSearchParams(text)));
+
 export interface Known {
   /** The boards to choose from; a page without that choice leaves it out, and a board in the address means nothing there. */
   boardIds?: Set<string> | null;
