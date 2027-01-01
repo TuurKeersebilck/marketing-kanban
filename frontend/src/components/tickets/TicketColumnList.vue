@@ -41,9 +41,10 @@ const emit = defineEmits<{
   archive: [ticket: Ticket];
 }>();
 
-/** Cards are heavy to draw (#269): about a screen of them, or a few per cell where many lanes are on the page at once. */
+/** Cards are heavy to draw (#269): about a screen of them, or a few at a time per cell, with many cells on the page at once. */
+const part = props.byAssignee ? 5 : 20;
 const end = useTemplateRef<InstanceType<typeof ShowMore>>("end");
-const { shown, hidden, more } = useGrowingList(tickets, () => end.value?.$el ?? null, { first: props.byAssignee ? 5 : 20, step: 20 });
+const { shown, hidden, more } = useGrowingList(tickets, () => end.value?.$el ?? null, { first: part, step: part });
 </script>
 
 <template>
@@ -98,7 +99,7 @@ const { shown, hidden, more } = useGrowingList(tickets, () => end.value?.$el ?? 
       />
     </li>
   </VueDraggable>
-  <ShowMore v-if="hidden" ref="end" :hidden="hidden" @click="more" />
+  <ShowMore v-if="hidden" ref="end" :hidden="hidden" @more="more" />
 </template>
 
 <style scoped>

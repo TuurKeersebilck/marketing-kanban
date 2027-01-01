@@ -1175,7 +1175,7 @@ async function onRestore() {
               />
             </li>
           </VueDraggable>
-          <ShowMore v-if="backlogHidden" ref="backlogEnd" :hidden="backlogHidden" @click="backlog.more" />
+          <ShowMore v-if="backlogHidden" ref="backlogEnd" :hidden="backlogHidden" @more="backlog.more" />
           <div v-if="backlogEmpty" data-testid="backlog-empty">
             <EmptyState :icon="Inbox" title="The backlog is empty" description="Ideas that aren't planned yet go here." class="pt-0 pb-4" />
           </div>
@@ -1340,7 +1340,8 @@ async function onRestore() {
               </div>
             </div>
           </section>
-          <ShowMore v-if="lanesHidden" ref="lanesEnd" :hidden="lanesHidden" @click="moreLanes" />
+          <!-- As wide as all columns together, so in view it has to stay at the left, like the names. -->
+          <ShowMore v-if="lanesHidden" ref="lanesEnd" class="sticky left-0 w-fit px-3" what="lanes" :hidden="lanesHidden" @more="moreLanes" />
         </div>
       </div>
 

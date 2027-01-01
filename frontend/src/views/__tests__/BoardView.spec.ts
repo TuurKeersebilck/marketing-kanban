@@ -891,6 +891,22 @@ describe("BoardView: a column with many cards (#269)", () => {
     expect(undrawn()).toEqual([]);
   });
 
+  it("goes on with the first new card after the button, for who uses the keyboard", async () => {
+    const wrapper = await mountView(member);
+    const press = async (where: string) => {
+      const button = wrapper.get<HTMLElement>(`${where} [data-testid=show-more]`);
+      button.element.focus();
+      await button.trigger("click");
+      await flushPromises();
+      return document.activeElement?.closest("[data-ticket-id]")?.getAttribute("data-ticket-id");
+    };
+    expect(await press("[data-testid='column-To Do']")).toBe("todo-21");
+    expect(await press("[data-testid='column-To Do']")).toBe("todo-41"); // and the button is gone
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(await press("[data-testid=backlog]")).toBe("bl-1040");
+  });
+
   it("draws fewer per cell in the lanes of the assignee grouping", async () => {
     const wrapper = await mountView(member);
     await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
@@ -906,8 +922,12 @@ describe("BoardView: a column with many cards (#269)", () => {
     await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
     await flushPromises();
     expect(lanes()).toBe(4);
-    await wrapper.get("[data-testid=board-lanes] [data-testid=show-more]").trigger("click");
+    const more = wrapper.get("[data-testid=board-lanes] [data-testid=show-more]");
+    expect(more.text()).toBe("Show more lanes (6 not shown)"); // and Unassigned
+    await more.trigger("click");
     expect(lanes()).toBe(8);
+    await flushPromises();
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("ticket-SOC-5"); // the first card of the fifth lane
     await wrapper.get("[data-testid=group-by-status]").trigger("click");
     await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
     await flushPromises();
