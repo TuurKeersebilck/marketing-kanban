@@ -11,7 +11,8 @@ const EDGE = 48;
  * into, so the whole day is the target and lights up, and nothing moves until the ticket is dropped. A copy of the ticket
  * follows the pointer; the day under it is the closest element with `data-day` inside `box`, which also scrolls along at its edges.
  *
- * With a mouse or pen only: a finger scrolls, as everywhere (business-rules#Phones). Escape puts the ticket back.
+ * Not with a finger: that scrolls, as everywhere (business-rules#Phones), and so does a pen in some browsers, which ends the
+ * drag (`pointercancel`). Escape puts the ticket back.
  */
 export function useDayDrag<T extends { id: string }>(box: Ref<HTMLElement | null>, drop: (item: T, from: string, to: string) => void) {
   const dragged = shallowRef<{ item: T; from: string } | null>(null);
@@ -41,6 +42,8 @@ export function useDayDrag<T extends { id: string }>(box: Ref<HTMLElement | null
   function onMove(event: PointerEvent) {
     at = { x: event.clientX, y: event.clientY };
     if (!pressed) return;
+    // Let go without a pointerup: in a menu that opened meanwhile, or with the right button still down.
+    if (!(event.buttons & 1)) return stop();
     if (!dragged.value) {
       if (Math.hypot(at.x - pressed.x, at.y - pressed.y) <= TOLERANCE) return;
       pickUp(pressed);

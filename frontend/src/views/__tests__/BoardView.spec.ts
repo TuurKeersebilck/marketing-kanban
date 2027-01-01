@@ -786,7 +786,7 @@ describe("BoardView: the Calendar tab (#256)", () => {
   });
 
   it("says so when the filters hide everything in this month, whatever there is in another", async () => {
-    vi.mocked(ticketService.list).mockResolvedValue([due(1, "2027-01-05"), due(2, "2027-03-05", { priority: "High" })]);
+    vi.mocked(ticketService.list).mockResolvedValue([due(1, "2027-01-05"), due(2, "2027-03-05", { priority: "High" }), due(3, "2026-12-29", { priority: "High" })]);
     const wrapper = await openCalendar(member, "/b/SOC/calendar?priority=High");
     expect(wrapper.get("[data-testid=filters-hide-all]").text()).toContain("No tickets in this month match these filters");
     await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-03-01");

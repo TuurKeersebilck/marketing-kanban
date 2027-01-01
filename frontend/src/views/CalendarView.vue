@@ -11,7 +11,7 @@ import { toApiError } from "@/lib/apiError";
 import { todayIn } from "@/lib/dueDates";
 import { NO_FILTERS, activeFilterCount, filtersToQuery, isSearchable, parseFilters, pruneFilters, ticketMatcher, type Filters } from "@/lib/filters";
 import { queryClient } from "@/lib/queryClient";
-import { CALENDAR_KEY, calendarService, type CalendarTickets } from "@/services/calendar";
+import { CALENDAR_KEY, calendarService } from "@/services/calendar";
 import type { Ticket } from "@/services/tickets";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -74,19 +74,15 @@ const boards = computed(() => new Map((data.value?.boards ?? []).map((b) => [b.i
 const boardOf = (t: Ticket) => boards.value.get(t.boardId);
 const isDone = (t: Ticket) => boardOf(t)?.columns.find((c) => c.id === t.columnId)?.category === "Done";
 
-const { moving, withMoves, move } = useDueDateMoves({
-  // In this period at once, and then a fresh copy of it: a request still running may be from before the move.
-  changed(ticket) {
-    queryClient.setQueriesData<CalendarTickets>({ queryKey: [CALENDAR_KEY] }, (old) => old && { ...old, tickets: old.tickets.map((t) => (t.id === ticket.id ? ticket : t)) });
-    void queryClient.invalidateQueries({ queryKey: [CALENDAR_KEY] });
-  },
-  reload: load,
-});
+const { moving, withMoves, move } = useDueDateMoves();
 const matches = computed(() =>
   ticketMatcher({ ...filters.value, q: "" }, { userId: auth.user?.id, timeZone: auth.user?.workspaceTimeZone, today: today.value, isDone: () => false }),
 );
 const tickets = computed(() => withMoves(data.value?.tickets ?? []).filter(matches.value));
-const nothingMatches = computed(() => activeFilterCount(filters.value) > 0 && !!data.value && !query.isPlaceholderData.value && !tickets.value.length);
+/** In this month itself: a phone's list leaves out the days around it. */
+const nothingMatches = computed(
+  () => activeFilterCount(filters.value) > 0 && !!data.value && !query.isPlaceholderData.value && !tickets.value.some((t) => period.value.includes(t.dueDate!)),
+);
 
 /** On its own board, like a ticket of My tasks; Back comes back to this month with these filters. */
 const to = (t: Ticket) => `/b/${boardOf(t)?.prefix}/${t.key}`;

@@ -396,7 +396,7 @@ const isFiltered = computed(() => tab.value === "board" || tab.value === "backlo
 /** Hidden by the filters on this tab, while the tab has tickets: say so instead of "empty". */
 const tabTickets = (list: Ticket[]) =>
   list.filter((t) => {
-    if (tab.value === "calendar") return !!t.dueDate && t.dueDate >= calendarPeriod.value.from && t.dueDate <= calendarPeriod.value.to;
+    if (tab.value === "calendar") return !!t.dueDate && calendarPeriod.value.includes(t.dueDate);
     return tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId);
   });
 const filtersHideAll = computed(

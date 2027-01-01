@@ -38,7 +38,7 @@ describe("useDayDrag (#256)", () => {
     ticket().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse", clientX: 10, clientY: 10, ...over }));
   const moveTo = (x: number, target: string | null) => {
     under = target ? document.querySelector(target) : null;
-    window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: 10 }));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: 10, buttons: 1 }));
   };
   const release = () => window.dispatchEvent(new PointerEvent("pointerup"));
   const copies = () => document.querySelectorAll(".sortable-fallback").length;
@@ -121,6 +121,16 @@ describe("useDayDrag (#256)", () => {
     moveTo(60, "#inside");
     release();
     expect(copies()).toBe(0);
+    expect(drop).not.toHaveBeenCalled();
+  });
+
+  it.each([["before it moved", false], ["during the drag", true]])("stops when the button turns out to be up: %s", (_, moving) => {
+    press();
+    if (moving) moveTo(60, "#inside");
+    // No pointerup came: a menu that opened meanwhile, or the right button that was still down.
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 80, clientY: 10, buttons: moving ? 2 : 0 }));
+    expect([copies(), drag.dragged.value]).toEqual([0, null]);
+    release();
     expect(drop).not.toHaveBeenCalled();
   });
 

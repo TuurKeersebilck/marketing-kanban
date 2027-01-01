@@ -2,6 +2,8 @@ import { ref } from "vue";
 import { useAppToast } from "./useAppToast";
 import { toApiError } from "@/lib/apiError";
 import { formatDay } from "@/lib/calendarDays";
+import { queryClient } from "@/lib/queryClient";
+import { CALENDAR_KEY, type CalendarTickets } from "@/services/calendar";
 import { ticketService, type Ticket } from "@/services/tickets";
 
 /** The message with Undo of each ticket's last move, whichever calendar showed it. */
@@ -12,9 +14,10 @@ const undoable = new Map<string, string | number>();
  * ticket goes back. Each request says which day the ticket came from, so neither a drag nor its Undo overwrites a date that
  * someone else chose meanwhile.
  *
- * `changed` gets the ticket as the server has it now; `reload` runs when this page turned out to be out of date.
+ * `changed` gets the ticket as the server has it now; `reload` runs when this page turned out to be out of date. The calendar
+ * of all boards is always kept right here, whoever asks: Undo may be clicked there for a move made on a board's calendar.
  */
-export function useDueDateMoves(page: { changed: (ticket: Ticket) => void; reload: () => void }) {
+export function useDueDateMoves(page?: { changed: (ticket: Ticket) => void; reload: () => void }) {
   const toast = useAppToast();
   /** The day each ticket was dropped on, by its id, until the server has answered. */
   const moving = ref(new Map<string, string>());
@@ -22,6 +25,9 @@ export function useDueDateMoves(page: { changed: (ticket: Ticket) => void; reloa
   /** The same tickets, with those being moved on their new day. */
   const withMoves = (tickets: Ticket[]) =>
     moving.value.size ? tickets.map((t) => (moving.value.has(t.id) ? { ...t, dueDate: moving.value.get(t.id)! } : t)) : tickets;
+
+  /** A fresh copy of every period: a request still running may be from before the move. */
+  const readAgain = () => void queryClient.invalidateQueries({ queryKey: [CALENDAR_KEY] });
 
   async function save(ticket: Ticket, from: string, to: string, done: (saved: Ticket) => void) {
     if (moving.value.has(ticket.id)) return;
@@ -31,13 +37,18 @@ export function useDueDateMoves(page: { changed: (ticket: Ticket) => void; reloa
     undoable.delete(ticket.id);
     try {
       const saved = await ticketService.moveDueDate(ticket.boardId, ticket.id, from, to);
-      page.changed(saved);
+      queryClient.setQueriesData<CalendarTickets>({ queryKey: [CALENDAR_KEY] }, (old) => old && { ...old, tickets: old.tickets.map((t) => (t.id === saved.id ? saved : t)) });
+      readAgain();
+      page?.changed(saved);
       done(saved);
     } catch (err) {
       const error = toApiError(err);
       toast.error(error.message);
       // 403: no longer allowed to edit here. Without reading again the other tickets would still seem to move.
-      if (error.status === 409 || error.status === 404 || error.status === 403) page.reload();
+      if (error.status === 409 || error.status === 404 || error.status === 403) {
+        readAgain();
+        page?.reload();
+      }
     } finally {
       moving.value.delete(ticket.id);
     }

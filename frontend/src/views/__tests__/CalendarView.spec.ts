@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import CalendarView from "@/views/CalendarView.vue";
+import { useDueDateMoves } from "@/composables/useDueDateMoves";
 import { queryClient } from "@/lib/queryClient";
 import { calendarService, type CalendarTickets } from "@/services/calendar";
 import { ticketService, type Ticket } from "@/services/tickets";
@@ -133,6 +134,22 @@ describe("CalendarView (#256)", () => {
     fresh(answer([moved]));
     await flushPromises();
     expect(shown(wrapper)).toEqual(["SOC-001"]);
+  });
+
+  it("follows an Undo of a move made on a board's own calendar", async () => {
+    vi.mocked(ticketService.moveDueDate).mockImplementation(async (_b, _t, _from, to) => ticket("1", "SOC-001", to));
+    await useDueDateMoves({ changed: vi.fn(), reload: vi.fn() }).move(ticket("1", "SOC-001", "2027-01-05"), "2027-01-05", "2027-01-20");
+    const { wrapper } = await mountAt();
+    get.mockResolvedValue(answer([ticket("1", "SOC-001", "2027-01-05")]));
+    toast.successWithUndo.mock.lastCall![1]();
+    await flushPromises();
+    expect(wrapper.get("[data-testid=calendar-SOC-001]").element.closest<HTMLElement>("[data-day]")!.dataset.day).toBe("2027-01-05");
+  });
+
+  it("says that the filters hide everything in this month, also with a match in the days around it", async () => {
+    get.mockResolvedValue(answer([ticket("1", "SOC-001", "2027-01-20"), ticket("6", "SOC-006", "2026-12-28", { priority: "High" })]));
+    const { wrapper } = await mountAt("/calendar?priority=High"); // a phone's list leaves those days out
+    expect(wrapper.get("[data-testid=filters-hide-all]").text()).toContain("No tickets in this month match these filters");
   });
 
   it("reads again when you come back from a ticket, however quickly", async () => {

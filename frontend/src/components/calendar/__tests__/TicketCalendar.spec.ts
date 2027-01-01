@@ -89,7 +89,7 @@ describe("TicketCalendar (#256)", () => {
     document.elementFromPoint = () => document.querySelector("[data-testid='day-2027-01-22']");
     for (const key of ["SOC-002", "SOC-001"]) {
       w.get(`[data-testid=calendar-${key}]`).element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse", clientX: 5, clientY: 5 }));
-      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 50, clientY: 50 }));
+      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 50, clientY: 50, buttons: 1 }));
       await flushPromises();
       expect(w.find("[data-over]").exists()).toBe(key === "SOC-001");
       window.dispatchEvent(new PointerEvent("pointerup"));
