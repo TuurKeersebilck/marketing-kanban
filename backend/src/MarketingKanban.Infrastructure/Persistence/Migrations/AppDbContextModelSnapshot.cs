@@ -1134,6 +1134,46 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("RecurringTaskLabels");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.SavedFilter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Query")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId");
+
+                    b.HasIndex("UserId", "BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("SavedFilters");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.SentReminder", b =>
                 {
                     b.Property<Guid>("TicketId")
@@ -2068,6 +2108,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Label");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.SavedFilter", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.SentReminder", b =>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ChevronDown, Search, X } from "@lucide/vue";
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { BookmarkPlus, ChevronDown, Search, X } from "@lucide/vue";
+import SavedFiltersMenu from "./SavedFiltersMenu.vue";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +24,8 @@ const props = defineProps<{
   boards?: { id: string; name: string }[];
   /** Who is looking: left out of the people list, "Assigned to me" covers them. */
   userId?: string;
+  /** With saved filters (#261), which are of one board: the board, and what leaves out labels and people that are gone. */
+  saved?: { boardId: string; prune: (filters: Filters) => Filters };
 }>();
 const emit = defineEmits<{ change: [filters: Filters] }>();
 
@@ -98,6 +101,14 @@ function flush() {
   emit("change", { ...props.filters, q });
 }
 onBeforeUnmount(() => clearTimeout(timer));
+
+const searchBox = useTemplateRef<InstanceType<typeof Input>>("searchBox");
+const savedMenu = useTemplateRef<InstanceType<typeof SavedFiltersMenu>>("savedMenu");
+function save(event: MouseEvent) {
+  const button = event.currentTarget as HTMLElement;
+  flush(); // typed just now: it belongs to what is saved
+  savedMenu.value?.openSave(button);
+}
 </script>
 
 <template>
@@ -106,6 +117,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     <div class="relative w-full sm:mr-1 sm:w-56">
       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
+        ref="searchBox"
         :model-value="text"
         type="search"
         :placeholder="searchLabel"
@@ -119,6 +131,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     </div>
     <!-- One line that scrolls sideways on a phone (#36), wrapping with the search from sm up. -->
     <div class="scrollbar-hidden -mx-4 flex w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4 pt-1 *:shrink-0 sm:contents">
+      <SavedFiltersMenu v-if="saved" ref="savedMenu" :board-id="saved.boardId" :filters="filters" :prune="saved.prune" @change="emit('change', $event)" @empty="searchBox?.$el.focus()" />
       <Button
         size="sm"
         variant="ghost"
@@ -156,6 +169,16 @@ onBeforeUnmount(() => clearTimeout(timer));
           </template>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Button
+        v-if="count && saved && !savedMenu?.isSaved"
+        size="sm"
+        variant="ghost"
+        class="h-8 px-2 text-muted-foreground hover:text-foreground"
+        data-testid="filter-save"
+        @click="save"
+      >
+        <BookmarkPlus class="size-4" /> Save
+      </Button>
       <Button
         v-if="count"
         size="sm"

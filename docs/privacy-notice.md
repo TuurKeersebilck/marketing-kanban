@@ -25,6 +25,7 @@ Look at it again when you update the app or change something on your server.
 | Emails: the text until it is sent; address, subject and time after that | 30 days |
 | Invitations: the email address, who invited them and for which boards | Until they are withdrawn, or 30 days after they expired. Accepted ones until that person is erased |
 | Connected AI assistants, and what they changed | The connection until it is ended or not used for 60 days; what they changed 30 days |
+| Saved filters: a name and the chosen filters, only for the person who made them | Until they delete them, they are erased, or the board is deleted for good |
 | That someone has a calendar feed, and since when. The address only as a hash | Until they turn it off, their account is disabled or erased, or the way they sign in changes |
 | Reports sent through an AI assistant, with the name of who sent them | Until an admin deletes them |
 

@@ -95,6 +95,7 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
         await db.EndCalendarFeedAsync(userId, ct);
         await db.PasswordResetTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync(ct);
         await db.UserNotificationPreferences.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.SavedFilters.Where(f => f.UserId == userId).ExecuteDeleteAsync(ct);
         await db.InboxItems.WithDeleted().Where(i => i.RecipientId == userId).ExecuteDeleteAsync(ct);
         await db.PendingNotifications.WithDeleted().Where(n => n.RecipientId == userId).ExecuteDeleteAsync(ct);
         await db.SentReminders.Where(r => r.UserId == userId).ExecuteDeleteAsync(ct);
