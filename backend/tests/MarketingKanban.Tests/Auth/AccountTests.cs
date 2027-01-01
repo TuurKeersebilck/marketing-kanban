@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace MarketingKanban.Tests.Auth;
 
 /// <summary>
-/// Settings → Account (#87) with the real cookie: test auth never reads cookies, so "the other sessions
-/// end and this one stays" would pass vacuously with it.
+/// Settings → Account (#87) with the real cookie: test auth never reads cookies, so "every session ends
+/// and this device gets a new one" would pass vacuously with it.
 /// </summary>
 [Collection(DatabaseCollection.Name)]
 public class AccountTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
@@ -26,8 +26,11 @@ public class AccountTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     {
         var r = await Client.PostAsJsonAsync("/api/auth/login", new { email, password });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
-        return r.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(AuthCookie.Name + "=")).Split(';')[0];
+        return NewCookie(r);
     }
+
+    private static string NewCookie(HttpResponseMessage r) =>
+        r.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(AuthCookie.Name + "=")).Split(';')[0];
 
     private Task<HttpResponseMessage> Send(HttpMethod method, string url, string cookie, object? body = null)
     {
@@ -75,15 +78,19 @@ public class AccountTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
-    public async Task New_password_works_and_other_sessions_end_but_this_one_stays()
+    public async Task New_password_works_and_every_session_ends_but_this_device_gets_a_new_one()
     {
         await TestUsers.AddAsync(Db, "ann@example.test");
         var laptop = await LoginAsync();
         var phone = await LoginAsync();
 
-        Assert.Equal(HttpStatusCode.OK, (await ChangePassword(laptop, TestUsers.Password, NewPassword)).StatusCode);
+        var changed = await ChangePassword(laptop, TestUsers.Password, NewPassword);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        // It outlives closing the browser, like the one from signing in.
+        Assert.Contains("expires=", changed.Headers.GetValues("Set-Cookie").Single(), StringComparison.OrdinalIgnoreCase);
 
-        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Get, "/api/auth/me", laptop)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Get, "/api/auth/me", NewCookie(changed))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(HttpMethod.Get, "/api/auth/me", laptop)).StatusCode); // a copy of it (#279)
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(HttpMethod.Get, "/api/auth/me", phone)).StatusCode);
         Assert.Equal(1, await NewContext().UserSessions.CountAsync());
         var old = await Client.PostAsJsonAsync("/api/auth/login", new { email = "ann@example.test", password = TestUsers.Password });

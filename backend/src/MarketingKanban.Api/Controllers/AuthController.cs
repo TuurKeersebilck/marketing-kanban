@@ -51,9 +51,7 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
     public async Task<ActionResult<MeDto>> Login(LoginRequest request, CancellationToken ct)
     {
         var signedIn = await auth.LoginAsync(request.Email!, request.Password!, ct);
-        // Persistent: the cookie outlives a browser restart for its sliding 14 days, like the session row.
-        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn),
-            new AuthenticationProperties { IsPersistent = true });
+        await AuthCookie.SignInAsync(HttpContext, signedIn);
 
         // The new cookie only arrives with the next request; read the profile for this user directly.
         HttpContext.User = AuthCookie.Principal(signedIn);
@@ -141,7 +139,12 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
 
     [HttpGet("me")]
     [Authorize]
-    public async Task<ActionResult<MeDto>> Me(CancellationToken ct) => await auth.GetMeAsync(ct);
+    public async Task<ActionResult<MeDto>> Me([FromServices] TimeProvider time, CancellationToken ct)
+    {
+        var me = await auth.GetMeAsync(ct);
+        await AuthCookie.RenewAsync(HttpContext, time);
+        return me;
+    }
 
     /// <summary>Settings → Account (#87): the caller's own display name.</summary>
     [HttpPut("me")]
@@ -174,10 +177,14 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
         return await auth.GetMeAsync(ct);
     }
 
-    /// <summary>Settings → Account (#87): needs the current password; every other session is signed out.</summary>
+    /// <summary>Settings → Account (#87): needs the current password; every session ends and this device gets a new one (#279).</summary>
     [HttpPost("change-password")]
     [Authorize]
     [EnableRateLimiting(LoginRateLimit.Policy)]
-    public async Task<PasswordChangedDto> ChangePassword(ChangePasswordRequest request, CancellationToken ct) =>
-        new(await account.ChangePasswordAsync(request.CurrentPassword!, request.NewPassword!, AuthCookie.SessionId(User), ct));
+    public async Task<PasswordChangedDto> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
+    {
+        var (ended, signedIn) = await account.ChangePasswordAsync(request.CurrentPassword!, request.NewPassword!, ct);
+        await AuthCookie.SignInAsync(HttpContext, signedIn);
+        return new(ended);
+    }
 }

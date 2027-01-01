@@ -10,6 +10,7 @@ using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Tests.Realtime;
@@ -378,7 +379,7 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
-    public async Task A_new_password_closes_the_other_sessions_and_disabling_closes_all()
+    public async Task A_new_password_closes_every_connection_and_so_does_disabling()
     {
         await SetUpAsync();
         var here = await SessionAsync(_ann);
@@ -392,10 +393,12 @@ public class LiveBoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
             new { currentPassword = TestUsers.Password, newPassword = "a brand new password" });
         Assert.Equal(HttpStatusCode.OK, change.StatusCode);
         Assert.True(await ClosesAsync(liveElsewhere));
-        Assert.Equal(HubConnectionState.Connected, liveHere.Connection.State);
+        Assert.True(await ClosesAsync(liveHere)); // the page connects again, with its new session (#279)
 
+        var again = await ConnectAsync(_ann, session: await NewContext().UserSessions.Where(s => s.UserId == _ann.Id).Select(s => s.Id).SingleAsync());
+        Assert.True(await again.Connection.InvokeAsync<bool>("JoinBoard", _board.Id));
         await As(_admin).PostAsync($"/api/users/{_ann.Id}/disable", null);
-        Assert.True(await ClosesAsync(liveHere));
+        Assert.True(await ClosesAsync(again));
     }
 
     [Fact]

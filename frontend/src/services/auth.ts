@@ -1,3 +1,4 @@
+import { gettingNewSession, newSessionArrived } from "@/lib/newSession";
 import { api } from "./api";
 
 /** Workspace-scope permissions (backend Permission enum). Board permissions arrive with boards. */
@@ -41,6 +42,7 @@ export const authService = {
     await api.post("/auth/connect-link", { email });
   },
   async me(): Promise<Me> {
+    await newSessionArrived();
     return (await api.get<Me>("/auth/me")).data;
   },
   /** Settings → Account: your own display name. Returns the updated profile. */
@@ -57,9 +59,9 @@ export const authService = {
   async removeAvatar(): Promise<Me> {
     return (await api.delete<Me>("/auth/me/avatar")).data;
   },
-  /** Signs out every other session; this one stays signed in. */
+  /** Signs out every session; this browser gets a new one with the answer. */
   async changePassword(currentPassword: string, newPassword: string): Promise<PasswordChanged> {
-    return (await api.post<PasswordChanged>("/auth/change-password", { currentPassword, newPassword })).data;
+    return (await gettingNewSession(() => api.post<PasswordChanged>("/auth/change-password", { currentPassword, newPassword }))).data;
   },
 };
 
