@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
@@ -13,6 +13,7 @@ import BoardSkeleton from "@/components/boards/BoardSkeleton.vue";
 import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
 import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
+import ShowMore from "@/components/tickets/ShowMore.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
 import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
@@ -43,7 +44,8 @@ import { useCalendarPeriod } from "@/composables/useCalendarPeriod";
 import { useDueDateMoves } from "@/composables/useDueDateMoves";
 import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory } from "@/services/boards";
 import { useColumnActions } from "@/composables/useColumnActions";
-import { useColumnDropZones } from "@/composables/useColumnDropZones";
+import { droppedAtEnd, useColumnDropZones } from "@/composables/useColumnDropZones";
+import { useGrowingList } from "@/composables/useGrowingList";
 import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
@@ -408,6 +410,16 @@ const backlogEmpty = computed(
   () => !!backlogColumn.value && !lists.value[listKey(ALL, backlogColumn.value.id)]?.length && !filtersHideAll.value,
 );
 
+/** The Backlog tab draws its first rows, more on scrolling (#269), like the columns do. */
+const backlogList = computed<Ticket[]>({
+  get: () => lists.value[listKey(ALL, backlogColumn.value?.id ?? "")] ?? [],
+  set: (list) => (lists.value[listKey(ALL, backlogColumn.value!.id)] = list),
+});
+const backlogEnd = useTemplateRef<InstanceType<typeof ShowMore>>("backlogEnd");
+const backlog = useGrowingList(backlogList, () => backlogEnd.value?.$el ?? null, { first: 40, step: 40 });
+const { shown: backlogShown, hidden: backlogHidden } = backlog;
+watch([tab, () => backlogColumn.value?.id], backlog.reset);
+
 const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
 /** With an assignee filter on, only the chosen people's lanes: a shared ticket doesn't bring the others'. */
 const lanes = computed<Lane[]>(() => {
@@ -417,6 +429,11 @@ const lanes = computed<Lane[]>(() => {
   const chosen = new Set(filters.value.assignee.map((a) => (a === ME ? auth.user?.id : a))); // NONE is UNASSIGNED
   return all.filter((l) => chosen.has(l.id));
 });
+
+/** Each lane is a row of columns with cards: the first ones, the next on scrolling (#269). */
+const lanesEnd = useTemplateRef<InstanceType<typeof ShowMore>>("lanesEnd");
+const { shown: lanesShown, hidden: lanesHidden, more: moreLanes, reset: resetLanes } = useGrowingList(lanes, () => lanesEnd.value?.$el ?? null, { first: 4, step: 4 });
+watch([tab, groupBy, () => board.value?.id], resetLanes);
 
 function rebuild() {
   if (dragging.value || movesInFlight.value > 0) return; // done when the last move settles
@@ -649,7 +666,8 @@ async function onDragEnd(event: SortableEvent) {
     const toLane = to.dataset.laneId ?? ALL;
     const fromLane = (event.from as HTMLElement).dataset.laneId ?? ALL;
     const ticketId = (event.item as HTMLElement).dataset.ticketId;
-    if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex)) return;
+    const atEnd = droppedAtEnd(to);
+    if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex && !atEnd)) return;
 
     const dropped = tickets.value.find((t) => t.id === ticketId);
     const change = dropped ? laneChange(dropped, fromLane, toLane) : null;
@@ -667,7 +685,12 @@ async function onDragEnd(event: SortableEvent) {
     const lane = change ?? undefined;
 
     await nextTick(); // v-model has the drop now
-    const list = lists.value[listKey(toLane, columnId)] ?? [];
+    const key = listKey(toLane, columnId);
+    if (atEnd) {
+      const list = lists.value[key] ?? [];
+      lists.value[key] = [...list.filter((t) => t.id !== ticketId), ...list.filter((t) => t.id === ticketId)];
+    }
+    const list = lists.value[key] ?? [];
     const index = list.findIndex((t) => t.id === ticketId);
     if (index < 0) return;
     const beforeId = list[index - 1]?.id ?? null;
@@ -1123,12 +1146,12 @@ async function onRestore() {
         <div v-if="backlogColumn" :class="['flex flex-col gap-1', backlogEmpty ? 'min-h-full justify-center' : 'max-w-5xl']">
           <VueDraggable
             v-if="lists[listKey(ALL, backlogColumn.id)]"
-            v-model="lists[listKey(ALL, backlogColumn.id)]!"
+            v-model="backlogShown"
             v-bind="pointerDrag"
             tag="ol"
             group="backlog"
             handle=".backlog-handle"
-            :class="['flex flex-col', lists[listKey(ALL, backlogColumn.id)]!.length && 'list-card']"
+            :class="['flex flex-col', backlogShown.length && 'list-card']"
             :data-column-id="backlogColumn.id"
             :disabled="!canMove"
             :animation="150"
@@ -1137,7 +1160,7 @@ async function onRestore() {
             @start="dragging = true"
             @end="onDragEnd"
           >
-            <li v-for="ticket in lists[listKey(ALL, backlogColumn.id)]" :key="ticket.id" :data-ticket-id="ticket.id">
+            <li v-for="ticket in backlogShown" :key="ticket.id" :data-ticket-id="ticket.id">
               <BacklogRow
                 :ticket="ticket"
                 :time-zone="auth.user?.workspaceTimeZone"
@@ -1152,6 +1175,7 @@ async function onRestore() {
               />
             </li>
           </VueDraggable>
+          <ShowMore v-if="backlogHidden" ref="backlogEnd" :hidden="backlogHidden" @click="backlog.more" />
           <div v-if="backlogEmpty" data-testid="backlog-empty">
             <EmptyState :icon="Inbox" title="The backlog is empty" description="Ideas that aren't planned yet go here." class="pt-0 pb-4" />
           </div>
@@ -1274,7 +1298,7 @@ async function onRestore() {
             />
           </div>
           <!-- A lane: the person, then a row of cells, one per column. The header stays put while scrolling sideways. -->
-          <section v-for="lane in lanes" :key="lane.id" class="flex flex-col gap-2 pt-3" :data-testid="`lane-${lane.name}`">
+          <section v-for="lane in lanesShown" :key="lane.id" class="flex flex-col gap-2 pt-3" :data-testid="`lane-${lane.name}`">
             <h4 class="sticky left-0 flex w-fit items-center gap-2.5 px-1 text-sm font-semibold">
               <AssigneeAvatars
                 v-if="lane.id !== UNASSIGNED"
@@ -1316,6 +1340,7 @@ async function onRestore() {
               </div>
             </div>
           </section>
+          <ShowMore v-if="lanesHidden" ref="lanesEnd" :hidden="lanesHidden" @click="moreLanes" />
         </div>
       </div>
 

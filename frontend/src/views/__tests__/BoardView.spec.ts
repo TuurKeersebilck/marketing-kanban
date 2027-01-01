@@ -849,3 +849,110 @@ describe("BoardView: the Calendar tab (#256)", () => {
     expect((await openCalendar()).get("[data-testid=calendar-hint]").text()).toContain("No ticket on this board has a due date yet");
   });
 });
+
+describe("BoardView: a column with many cards (#269)", () => {
+  const many = (columnId: string, n: number, from = 1) =>
+    Array.from({ length: n }, (_, i) => ({
+      ...ticket, id: `${columnId}-${from + i}`, columnId, number: from + i, key: `SOC-${from + i}`, title: `Ticket ${from + i}`, position: `a${String(from + i).padStart(4, "0")}`,
+    })) as unknown as Ticket[];
+  const drawn = (wrapper: Awaited<ReturnType<typeof mountView>>, where: string) => wrapper.get(where).findAll("[data-ticket-id]").length;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    queryClient.clear();
+    setActivePinia(createPinia());
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+    vi.mocked(ticketService.list).mockResolvedValue([...many("bl", 90, 1000), ...many("todo", 50), ...many("done", 3, 500)]);
+  });
+
+  /** What SortableJS reports for a drop, after `v-model` has it. */
+  function drop(wrapper: Awaited<ReturnType<typeof mountView>>, id: string, from: string, to: string, [oldIndex, newIndex]: [number, number]) {
+    const list = (column: string) => wrapper.findAllComponents({ name: "TicketColumnList" }).find((l) => l.props("columnId") === column)!;
+    const ol = (column: string) => wrapper.get<HTMLElement>(`[data-testid=column-tickets][data-column-id=${column}]`).element;
+    const item = document.querySelector(`[data-ticket-id=${id}]`)!;
+    return { ol: ol(to), end: () => list(from).vm.$emit("end", { from: ol(from), to: ol(to), item, oldIndex, newIndex }) };
+  }
+
+  it("draws the first ones, counts them all, and the button shows more", async () => {
+    const wrapper = await mountView(member);
+    expect(drawn(wrapper, "[data-testid='column-To Do']")).toBe(20);
+    expect(wrapper.get("[data-testid='column-To Do']").text()).toContain("50");
+    expect(wrapper.get("[data-testid=show-more]").text()).toBe("Show more (30 not shown)");
+    const undrawn = () => wrapper.findAll("[data-testid=column-tickets][data-undrawn]").map((l) => l.attributes("data-column-id"));
+    expect(undrawn()).toEqual(["todo"]); // for useColumnDropZones
+    expect(wrapper.find("[data-testid=column-Done] [data-testid=show-more]").exists()).toBe(false);
+    await wrapper.get("[data-testid=show-more]").trigger("click");
+    expect(drawn(wrapper, "[data-testid='column-To Do']")).toBe(40);
+    await wrapper.get("[data-testid=show-more]").trigger("click");
+    expect(drawn(wrapper, "[data-testid='column-To Do']")).toBe(50);
+    expect(wrapper.find("[data-testid=show-more]").exists()).toBe(false);
+    expect(undrawn()).toEqual([]);
+  });
+
+  it("draws fewer per cell in the lanes of the assignee grouping", async () => {
+    const wrapper = await mountView(member);
+    await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
+    await flushPromises();
+    expect(drawn(wrapper, "[data-testid=board-lanes]")).toBe(5 + 3);
+  });
+
+  it("draws the first lanes, and starts again with them after the other grouping", async () => {
+    const people = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, displayName: `Person ${i}`, isDisabled: false }));
+    vi.mocked(ticketService.list).mockResolvedValue(many("todo", 9).map((t, i) => ({ ...t, assignees: [people[i]!] })) as unknown as Ticket[]);
+    const wrapper = await mountView(member);
+    const lanes = () => wrapper.findAll("[data-testid^='lane-Person']").length;
+    await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
+    await flushPromises();
+    expect(lanes()).toBe(4);
+    await wrapper.get("[data-testid=board-lanes] [data-testid=show-more]").trigger("click");
+    expect(lanes()).toBe(8);
+    await wrapper.get("[data-testid=group-by-status]").trigger("click");
+    await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
+    await flushPromises();
+    expect(lanes()).toBe(4);
+  });
+
+  it("does the same on the Backlog tab, and starts again when it is opened again", async () => {
+    const wrapper = await mountView(member);
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(drawn(wrapper, "[data-testid=backlog]")).toBe(40);
+    await wrapper.get("[data-testid=show-more]").trigger("click");
+    expect(drawn(wrapper, "[data-testid=backlog]")).toBe(80);
+    await wrapper.vm.$router.push("/b/SOC");
+    await flushPromises();
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(drawn(wrapper, "[data-testid=backlog]")).toBe(40);
+  });
+
+  it("sends the neighbours of a card dropped as the last one drawn: the next isn't drawn", async () => {
+    const wrapper = await mountView(member);
+    const cards = many("todo", 50);
+    vi.mocked(ticketService.move).mockResolvedValue({ ...cards[0]!, position: "a00205" });
+    const draggable = wrapper.get("[data-testid=column-tickets][data-column-id=todo]");
+    const { end } = drop(wrapper, "todo-1", "todo", "todo", [0, 19]);
+    const component = wrapper.findAllComponents({ name: "VueDraggable" }).find((d) => d.element === draggable.element)!;
+    component.vm.$emit("update:modelValue", [...cards.slice(1, 20), cards[0]!]);
+    end();
+    await flushPromises();
+    expect(vi.mocked(ticketService.move).mock.calls).toEqual([["b1", "todo-1", "todo", "todo-20", "todo-21", undefined]]);
+  });
+
+  it("puts a card dropped on Add ticket below the ones that aren't drawn, also the last one drawn", async () => {
+    const wrapper = await mountView(member);
+    vi.mocked(ticketService.move).mockResolvedValue({ ...many("todo", 50)[19]!, position: "a0099" });
+    const { ol, end } = drop(wrapper, "todo-20", "todo", "todo", [19, 19]);
+    end(); // in its own place: nothing to save
+    await flushPromises();
+    expect(ticketService.move).not.toHaveBeenCalled();
+    ol.toggleAttribute("data-drop-at-end", true); // the pointer was on Add ticket (useColumnDropZones)
+    end();
+    await flushPromises();
+    expect(vi.mocked(ticketService.move).mock.calls).toEqual([["b1", "todo-20", "todo", "todo-50", null, undefined]]);
+    expect(document.querySelector("[data-ticket-id=todo-20]")).toBeNull(); // not drawn there
+    expect(ol.hasAttribute("data-drop-at-end")).toBe(false);
+  });
+});
