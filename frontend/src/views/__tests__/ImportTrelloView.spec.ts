@@ -72,6 +72,7 @@ describe("ImportTrelloView", () => {
     expect(wrapper.get("[data-testid=import-counts]").text()).toBe("12 tickets, 1 archived ticket, 3 comments and 2 labels.");
     expect(wrapper.get("[data-testid=import-notes]").text()).toContain("2 files");
     expect(wrapper.text()).toContain("4 cards");
+    expect(wrapper.text()).toContain("reminders about due dates");
     expect(wrapper.text()).not.toContain("0 comments");
     expect(wrapper.get("[data-testid=import-submit]").text()).toBe("Import 13 tickets");
     expect(wrapper.get<HTMLInputElement>("[data-testid=board-prefix]").element.value).toBe("SC");
@@ -89,7 +90,7 @@ describe("ImportTrelloView", () => {
       columns: [{ listId: "l1", category: "Backlog" }, { listId: "l2", category: "Unstarted" }, { listId: "l3", category: "Done" }],
     });
     expect(wrapper.get("h1").text()).toBe("Your board is ready");
-    expect(wrapper.get("[data-testid=import-result]").text()).toContain("1 description or comment: too long");
+    expect(wrapper.get("[data-testid=import-result]").text()).toContain("1 description or comment: too long, so the end or the formatting is missing.");
     expect(wrapper.get("[data-testid=import-open]").attributes("href")).toBe("/b/SPR");
     expect(useWorkspaceStore().boards.map((b) => b.prefix)).toEqual(["SPR"]);
   });
@@ -141,6 +142,55 @@ describe("ImportTrelloView", () => {
       await vi.waitFor(() => expect(box()).toBeNull());
     }
     expect(vi.mocked(lookupUsers).mock.calls.map(([q]) => q)).toEqual([""]);
+  });
+
+  it("doesn't choose someone from the list before, with Enter before the answer is there", async () => {
+    const everyone = ["Bob", "Zoe"].map((displayName) => ({ id: displayName, displayName, email: "" }));
+    let answer = () => {};
+    vi.mocked(lookupUsers).mockImplementation(async (q) => {
+      if (q) await new Promise<void>((resolve) => (answer = resolve));
+      return everyone.filter((u) => u.displayName.includes(q));
+    });
+    await open();
+    await choose();
+    const trigger = wrapper.get("[data-testid=import-member-m1] button");
+    await trigger.trigger("click");
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=person-Bob]")).not.toBeNull());
+    const box = document.querySelector<HTMLInputElement>("[data-testid=person-search]")!;
+    const enter = async () => {
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await flushPromises();
+    };
+    box.value = "Zo";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await flushPromises();
+    await enter(); // still waiting for the next letter
+    await vi.waitFor(() => expect(lookupUsers).toHaveBeenCalledWith("Zo"));
+    await enter(); // asked, no answer yet
+    expect(trigger.text()).toBe("Nobody");
+    expect(document.querySelector("[data-testid=person-search]")).not.toBeNull();
+    answer();
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=person-Bob]")).toBeNull());
+    await flushPromises();
+    await enter();
+    expect(trigger.text()).toContain("Zoe");
+  });
+
+  it("starts with who is chosen, so Enter right after opening changes nothing", async () => {
+    vi.mocked(lookupUsers).mockResolvedValue(["Ann", "Bob"].map((displayName) => ({ id: displayName, displayName, email: "" })));
+    await open();
+    await choose();
+    const trigger = wrapper.get("[data-testid=import-member-m1] button");
+    const options = () => [...document.querySelectorAll("[role=option]")].map((o) => o.getAttribute("data-testid"));
+    await trigger.trigger("click");
+    await vi.waitFor(() => expect(options()).toEqual(["person-nobody", "person-Ann", "person-Bob"]));
+    document.querySelector<HTMLElement>("[data-testid=person-Bob]")!.click();
+    await vi.waitFor(() => expect(options()).toEqual([]));
+    await trigger.trigger("click");
+    await vi.waitFor(() => expect(options()).toEqual(["person-Bob", "person-nobody", "person-Ann"]));
+    document.querySelector<HTMLElement>("[data-testid=person-nobody]")!.click();
+    await flushPromises();
+    expect(trigger.text()).toBe("Nobody");
   });
 
   it("says it when the people can't be loaded", async () => {

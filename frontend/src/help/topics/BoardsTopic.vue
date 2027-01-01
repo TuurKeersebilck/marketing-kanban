@@ -12,7 +12,7 @@ import HelpLink from "../HelpLink.vue";
   <h3>Coming from Trello</h3>
   <p>Bring a Trello board along with <strong>Import a board</strong>, at the bottom of the window for a new board. In Trello, open the board's menu, choose <strong>Print, export and share</strong> and then <strong>Export as JSON</strong>; that file is what you choose here.</p>
   <ul>
-    <li>You first see what comes along, and nothing is saved until you import it. Say what each list is for, and who the people on the cards are here: everyone you choose becomes a member of the new board.</li>
+    <li>You first see what comes along, and nothing is saved until you import it. Say what each list is for, and who the people on the cards are here: everyone you choose becomes a member of the new board. Nobody hears about each ticket, but reminders about due dates start as for any other.</li>
     <li>Lists become columns and cards become tickets, in the same order and with new numbers. Descriptions, labels, due dates and comments come along, comments with their own date. Checklists are at the bottom of the description, ticks included.</li>
     <li>Archived cards, and cards in archived lists, are under <strong>Archived</strong>.</li>
     <li>Files don't come along, only their names: Trello doesn't put them in the export. It also leaves out older comments of a busy board. What is in custom fields and votes stays in Trello.</li>

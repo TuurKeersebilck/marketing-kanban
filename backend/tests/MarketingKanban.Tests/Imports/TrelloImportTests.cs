@@ -276,6 +276,73 @@ public class TrelloImportTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
     }
 
     [Fact]
+    public async Task Links_around_an_image_or_an_address_keep_their_destination()
+    {
+        await PeopleAsync();
+        var export = Export();
+        export["cards"] = new[]
+        {
+            Card("c1", "todo", 1, 1, "Banner", "[![banner](https://img.example/b.png)](https://campaign.example/a) [![](https://img.example/c.png)](https://campaign.example/b)"),
+            Card("c2", "todo", 2, 2, "Pasted", "[https://long.example/page](https://long.example/page \"smartCard-inline\")"),
+        };
+        export["checklists"] = export["actions"] = Array.Empty<object>();
+        await Imported(export);
+
+        string Link(string to, string text) => $"<a href=\"{to}\" rel=\"noopener noreferrer\" target=\"_blank\">{text}</a>";
+        var tickets = (await TicketsAsync()).OrderBy(t => t.Number).ToList();
+        Assert.Equal($"<p>{Link("https://campaign.example/a", "banner")} {Link("https://campaign.example/b", "https://img.example/c.png")}</p>", tickets[0].Description);
+        Assert.Equal($"<p>{Link("https://long.example/page", "https://long.example/page")}</p>", tickets[1].Description);
+    }
+
+    [Fact]
+    public async Task A_heading_in_a_comment_is_a_bold_line_of_its_own()
+    {
+        await PeopleAsync();
+        var export = Export();
+        export["actions"] = new[] { Said("a1", "c1", "m1", "# Decision\n#### Go ahead\nToday, not <h1>later</h1>") };
+        await Imported(export);
+
+        var comment = (await TicketsAsync()).SelectMany(t => t.Comments).Single();
+        Assert.Equal("<p><em>From Trello</em></p><p><strong>Decision</strong></p><p><strong>Go ahead</strong></p><p>Today, not &lt;h1&gt;later&lt;/h1&gt;</p>",
+            comment.Body.Replace("\n", ""));
+        Assert.Equal("From Trello Decision Go ahead Today, not <h1>later</h1>", comment.BodyText);
+    }
+
+    [Fact]
+    public async Task Text_that_only_fits_without_its_markup_keeps_its_lines_and_is_counted()
+    {
+        await PeopleAsync();
+        var export = Export();
+        var items = string.Join("\r\n", Enumerable.Repeat("- [a](https://a.example)", 340));
+        export["cards"] = new[] { Card("c1", "todo", 1, 1, "Deep", string.Concat(Enumerable.Repeat("> ", 5_000)) + "x\ny") };
+        export["checklists"] = Array.Empty<object>();
+        export["actions"] = new[] { Said("a1", "c1", "m1", items) };
+        var result = await Json(await Post(export, Options()), HttpStatusCode.Created);
+
+        Assert.Equal(1, result.GetProperty("shortenedTexts").GetInt32());
+        var ticket = (await TicketsAsync()).Single();
+        Assert.EndsWith("x<br>y</p>", ticket.Description);
+        var comment = ticket.Comments.Single().Body;
+        Assert.EndsWith("- [a](https://a.example)<br>- [a](https://a.example)</p>", comment); // all of it
+        Assert.Equal(339, comment.Split("<br>").Length - 1);
+    }
+
+    [Fact]
+    public async Task A_colour_nobody_knows_doesnt_stop_an_import()
+    {
+        await PeopleAsync();
+        var export = Export();
+        export["labels"] = new[]
+        {
+            new { id = "r", name = "A", color = "red" }, new { id = "x", name = "A", color = "green_" + new string('x', 60) },
+            new { id = "b", name = "A", color = "black_dark" }, new { id = "n", name = "A", color = new string('y', 60) },
+        };
+        await Imported(export);
+
+        Assert.Equal(["A", "A (black dark)", "A (green)", "A (no colour)"], (await NewContext().Labels.Select(l => l.Name).ToListAsync()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Html_and_scripts_are_text_or_gone()
     {
         await PeopleAsync();

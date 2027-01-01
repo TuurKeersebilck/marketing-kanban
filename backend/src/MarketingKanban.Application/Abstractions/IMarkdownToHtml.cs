@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace MarketingKanban.Application.Abstractions;
 
 /// <summary>
@@ -7,5 +9,9 @@ namespace MarketingKanban.Application.Abstractions;
 public interface IMarkdownToHtml
 {
     /// <summary>HTML inside the text is text. An image becomes a link to it: the app only shows its own.</summary>
-    string Convert(string markdown);
+    /// <param name="forComment">Comments have no headings: each becomes a bold line of its own.</param>
+    string Convert(string markdown, bool forComment = false);
+
+    /// <summary>Text as it was typed, as HTML: only its line breaks are kept.</summary>
+    static string Plain(string text) => WebUtility.HtmlEncode(text.ReplaceLineEndings("\n")).Replace("\n", "<br>");
 }

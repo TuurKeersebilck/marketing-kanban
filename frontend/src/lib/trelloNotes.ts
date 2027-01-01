@@ -24,7 +24,7 @@ export function describeNotes(notes: TrelloNotes, shortenedTexts = 0): string[] 
     [notes.templates, `${plural(notes.templates, "template card")}: left out.`],
     [notes.labelsLeftOut, `${plural(notes.labelsLeftOut, "label")}: left out, the least used ones. A board can have 100.`],
     [notes.shortenedTitles, `${plural(notes.shortenedTitles, "long title")}: shortened. The whole title is in the description.`],
-    [shortenedTexts, `${plural(shortenedTexts, "description or comment", "descriptions and comments")}: too long, so the end is missing.`],
+    [shortenedTexts, `${plural(shortenedTexts, "description or comment", "descriptions and comments")}: too long, so the end or the formatting is missing.`],
   ];
   return lines.filter(([applies]) => applies).map(([, text]) => text);
 }

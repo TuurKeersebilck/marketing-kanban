@@ -194,7 +194,7 @@ async function submit() {
       <section v-if="preview.members.length" class="flex flex-col gap-3">
         <div>
           <h2 class="text-lg font-semibold">People</h2>
-          <p class="text-sm text-muted-foreground">Who is who here? Everyone you choose becomes a member of the new board and gets an email about that. Cards of the others have nobody assigned, and their comments are posted by you, saying someone else wrote them.</p>
+          <p class="text-sm text-muted-foreground">Who is who here? Everyone you choose becomes a member of the new board and gets an email about that. Cards of the others have nobody assigned, and their comments are posted by you, saying someone else wrote them. Nobody hears about each ticket, but reminders about due dates start as for any other.</p>
         </div>
         <ul class="divide-y rounded-xl bg-card shadow-card">
           <li v-for="member in preview.members" :key="member.id" class="flex gap-x-4 gap-y-2 px-4 py-2.5 max-sm:flex-col sm:items-center">

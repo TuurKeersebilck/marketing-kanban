@@ -43,7 +43,7 @@ public sealed record TrelloPreviewDto(
     string Name, IReadOnlyList<TrelloListDto> Lists, IReadOnlyList<TrelloMemberDto> Members,
     int Tickets, int Archived, int Comments, int Labels, TrelloNotesDto Notes);
 
-/// <param name="ShortenedTexts">Descriptions and comments that are longer than they can be here.</param>
+/// <param name="ShortenedTexts">Descriptions and comments that are longer than they can be here: without their end, or only their markup.</param>
 public sealed record TrelloImportDto(BoardDto Board, int Tickets, int Archived, int Comments, int Labels, int ShortenedTexts, TrelloNotesDto Notes);
 
 public sealed record TrelloColumnChoice(string ListId, ColumnCategory Category);
@@ -307,10 +307,15 @@ public sealed class TrelloImportService(
         _ => LabelColor.Gray,
     };
 
+    private static readonly string[] Colors = ["red", "orange", "yellow", "green", "lime", "sky", "blue", "purple", "pink", "black"];
+
+    /// <summary>"Sky dark". Only names Trello has: this ends up in the name of a label.</summary>
     private static string ColorName(string? trello)
     {
-        var words = NotEmpty(trello, "no colour").Replace('_', ' ');
-        return char.ToUpperInvariant(words[0]) + words[1..];
+        var parts = (trello ?? "").Split('_');
+        if (!Colors.Contains(parts[0]))
+            return "No colour";
+        return char.ToUpperInvariant(parts[0][0]) + parts[0][1..] + (parts is [_, "dark" or "light"] ? " " + parts[1] : "");
     }
 
     private static string TitleOf(TrelloCard card) => NotEmpty(card.Name, "Untitled").ReplaceLineEndings(" ");
@@ -354,7 +359,7 @@ public sealed class TrelloImportService(
         if (title.Length > Ticket.MaxTitleLength)
             Add(Cut(title, 10_000, ref cut));
         if (!string.IsNullOrWhiteSpace(card.Desc))
-            Add(Html(card.Desc, Ticket.MaxDescriptionLength - html.Length, s => sanitizer.Sanitize(s, boardId), ref cut));
+            Add(Html(card.Desc, Ticket.MaxDescriptionLength - html.Length, s => sanitizer.Sanitize(markdown.Convert(s), boardId), ref cut));
         foreach (var checklist in checklists)
         {
             var items = (checklist.CheckItems ?? []).OfType<TrelloCheckItem>().OrderBy(i => i.Pos).ToList();
@@ -401,21 +406,22 @@ public sealed class TrelloImportService(
     {
         var from = known ? "<p><em>From Trello</em></p>" : "<p><em>From Trello, written by someone else</em></p>";
         var cut = false;
-        var html = Html(text, Comment.MaxBodyLength - from.Length, sanitizer.SanitizeComment, ref cut);
+        var html = Html(text, Comment.MaxBodyLength - from.Length, s => sanitizer.SanitizeComment(markdown.Convert(s, forComment: true)), ref cut);
         if (cut)
             shortened++;
         return sanitizer.SanitizeComment(from + html)!;
     }
 
-    /// <summary>Markdown as clean HTML; where that is too long, its plain text as far as it fits.</summary>
-    private string Html(string text, int room, Func<string, string?> clean, ref bool cut)
+    /// <summary>Markdown as clean HTML; where that is too long, as it was typed, as far as it fits. That counts as cut: the markup is gone.</summary>
+    private static string Html(string text, int room, Func<string, string?> convert, ref bool cut)
     {
         if (text.Length <= room)
         {
-            var html = clean(markdown.Convert(text)) ?? "";
+            var html = convert(text) ?? "";
             if (html.Length <= room)
                 return html;
         }
+        cut = true;
         return Cut(text, room, ref cut);
     }
 
@@ -425,9 +431,9 @@ public sealed class TrelloImportService(
         room -= "<p></p>".Length + end.Length;
         var html = new StringBuilder("<p>");
         var length = 0;
-        foreach (var rune in text.EnumerateRunes())
+        foreach (var rune in text.ReplaceLineEndings("\n").EnumerateRunes())
         {
-            var encoded = WebUtility.HtmlEncode(rune.ToString());
+            var encoded = IMarkdownToHtml.Plain(rune.ToString());
             if ((length += encoded.Length) > room)
             {
                 cut = true;

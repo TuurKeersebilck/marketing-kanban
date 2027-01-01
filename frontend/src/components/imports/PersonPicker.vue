@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, defineComponent, ref, watch } from "vue";
 import { Check, ChevronsUpDown } from "@lucide/vue";
 import { refDebounced } from "@vueuse/core";
 import { useQuery } from "@tanstack/vue-query";
+import { injectListboxRootContext } from "reka-ui";
 import UserAvatar from "@/components/common/UserAvatar.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,17 +20,41 @@ const open = ref(false);
 const search = ref("");
 const term = refDebounced(search, 200);
 watch(open, () => (search.value = ""));
-const { data, isFetching, isError } = useQuery({
+const { data, isFetching, isError, isPlaceholderData } = useQuery({
   queryKey: computed(() => ["users", "lookup", term.value.trim()]),
   queryFn: () => lookupUsers(term.value.trim()),
   enabled: open,
   staleTime: 30_000,
   placeholderData: (before) => before, // the list doesn't blink with every letter
 });
-const people = computed(() => data.value ?? []);
+/** Who can be chosen; null is nobody. Without a search who is chosen comes first, so Enter right after opening changes nothing. */
+const options = computed<(UserLookup | null)[]>(() => {
+  const found = data.value ?? [];
+  if (search.value.trim()) return found;
+  const chosen = model.value;
+  return chosen ? [chosen, null, ...found.filter((p) => p.id !== chosen.id)] : [null, ...found];
+});
+/** The list still shows what was found before the last letters. */
+const behind = computed(() => search.value.trim() !== term.value.trim() || isPlaceholderData.value);
+
+/**
+ * The list marks its first row while you type, but then the answer isn't there yet, and that row can be gone with it.
+ * A component, because only one inside the list can reach it (like in QuickJump).
+ */
+const MarkFirst = defineComponent(() => {
+  const list = injectListboxRootContext();
+  watch(options, () => list.highlightFirstItem(), { flush: "post" });
+  return () => null;
+});
 
 function choose(value: unknown) {
-  model.value = people.value.find((p) => p.id === value) ?? (model.value?.id === value ? model.value : null);
+  model.value = options.value.find((p) => p?.id === value) ?? null;
+}
+/** Someone you choose becomes a member and gets an email: Enter never takes one you weren't looking for. */
+function onEnter(event: KeyboardEvent) {
+  if (!behind.value) return;
+  event.preventDefault();
+  event.stopPropagation();
 }
 </script>
 
@@ -46,19 +71,19 @@ function choose(value: unknown) {
     </ComboboxAnchor>
     <ComboboxList class="w-(--reka-combobox-trigger-width) min-w-64" align="start">
       <!-- Without display-value it starts with the chosen value, an id, and searches for that. -->
-      <ComboboxInput v-model="search" :display-value="() => ''" placeholder="Name or email" data-testid="person-search" />
+      <ComboboxInput v-model="search" :display-value="() => ''" placeholder="Name or email" data-testid="person-search" @keydown.enter.capture="onEnter" />
       <ComboboxEmpty v-if="isFetching || !isError" class="py-6 text-center text-sm text-muted-foreground">
         {{ isFetching ? "Searching..." : "Nobody found." }}
       </ComboboxEmpty>
       <p v-if="isError && !isFetching" role="alert" class="px-3 py-2 text-sm text-destructive" data-testid="person-error">The people couldn't be loaded. Try again.</p>
       <ComboboxViewport class="max-h-64 p-1">
-        <ComboboxItem v-if="!search.trim()" :value="NOBODY" data-testid="person-nobody">
-          Nobody
-          <ComboboxItemIndicator class="ml-auto"><Check class="size-4" /></ComboboxItemIndicator>
-        </ComboboxItem>
-        <ComboboxItem v-for="person in people" :key="person.id" :value="person.id" :data-testid="`person-${person.id}`">
-          <UserAvatar :name="person.displayName" />
-          <span class="min-w-0"><span class="block truncate">{{ person.displayName }}</span><span class="block truncate text-xs text-muted-foreground">{{ person.email }}</span></span>
+        <MarkFirst />
+        <ComboboxItem v-for="person in options" :key="person?.id ?? NOBODY" :value="person?.id ?? NOBODY" :data-testid="`person-${person?.id ?? NOBODY}`">
+          <template v-if="person">
+            <UserAvatar :name="person.displayName" />
+            <span class="min-w-0"><span class="block truncate">{{ person.displayName }}</span><span class="block truncate text-xs text-muted-foreground">{{ person.email }}</span></span>
+          </template>
+          <template v-else>Nobody</template>
           <ComboboxItemIndicator class="ml-auto"><Check class="size-4" /></ComboboxItemIndicator>
         </ComboboxItem>
       </ComboboxViewport>
