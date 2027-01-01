@@ -145,7 +145,7 @@ async function copy() {
           <li>Your calendar decides when it looks for changes. That can take a few hours, and sometimes more than a day.</li>
           <li>A new password, or connecting Google, turns the feed off.</li>
         </ul>
-        <p class="mt-3"><HelpLink to="finding" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">More in the help</HelpLink></p>
+        <p class="mt-3"><HelpLink to="finding" section="your-due-dates-in-your-own-calendar" class="underline decoration-ring decoration-2 underline-offset-2 hover:text-foreground">More in the help</HelpLink></p>
       </div>
     </div>
 

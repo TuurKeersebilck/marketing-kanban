@@ -22,7 +22,7 @@ public sealed class CalendarFeedController(CalendarFeedService feeds) : ApiContr
     public Task<NewCalendarFeedDto> MakeAddress(CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        return feeds.MakeAddressAsync(ct);
+        return feeds.MakeAddressAsync(AuthCookie.SessionId(User), ct);
     }
 
     [HttpDelete(Mine)]

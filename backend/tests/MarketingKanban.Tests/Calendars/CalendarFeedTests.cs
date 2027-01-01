@@ -86,10 +86,27 @@ public class CalendarFeedTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         await Ok(As(_admin).PutAsJsonAsync(TicketUrl(id), new { title, description, dueDate, version }));
     }
 
+    private async Task<Guid> SessionAsync(User user)
+    {
+        var session = new UserSession { Id = Guid.NewGuid(), UserId = user.Id, CreatedAt = DateTimeOffset.UtcNow, LastSeenAt = DateTimeOffset.UtcNow };
+        var db = NewContext();
+        db.UserSessions.Add(session);
+        await db.SaveChangesAsync();
+        return session.Id;
+    }
+
+    private Task<HttpResponseMessage> MakeAsync(User user, Guid? session)
+    {
+        var client = As(user);
+        if (session is { } id)
+            client.DefaultRequestHeaders.Add(TestAuthentication.SessionHeader, id.ToString());
+        return client.PostAsync("/api/me/calendar-feed", null);
+    }
+
     /// <summary>The path of a new address.</summary>
     private async Task<string> AddressAsync(User user)
     {
-        var r = await As(user).PostAsync("/api/me/calendar-feed", null);
+        var r = await MakeAsync(user, await SessionAsync(user));
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Equal("no-store", r.Headers.CacheControl!.ToString());
         var address = new Uri((await Json(r)).GetProperty("address").GetString()!);
@@ -281,6 +298,62 @@ public class CalendarFeedTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         Assert.Equal(0, await NewContext().CalendarFeeds.CountAsync());
     }
 
+    /// <summary>Someone else with a copy of the session asks for an address while the owner chooses a new password.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_address_asked_for_during_a_password_change_does_not_outlive_it(bool hadOne)
+    {
+        await SetUpAsync();
+        var session = await SessionAsync(_ann);
+        if (hadOne)
+            await AddressAsync(_ann);
+        // What every change of the way in does, stopped just before it is final.
+        var change = NewContext();
+        await using var tx = await change.Database.BeginTransactionAsync();
+        await change.UserSessions.Where(s => s.UserId == _ann.Id).ExecuteDeleteAsync();
+        await change.CalendarFeeds.Where(f => f.UserId == _ann.Id).ExecuteDeleteAsync();
+        var asking = MakeAsync(_ann, session);
+        await WaitingAsync();
+        await tx.CommitAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await asking).StatusCode);
+        Assert.Equal(0, await NewContext().CalendarFeeds.CountAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await MakeAsync(_ann, session)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await MakeAsync(_ann, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await MakeAsync(_ann, await SessionAsync(_bob))).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_password_change_waits_for_an_address_that_is_being_made_and_ends_it()
+    {
+        await SetUpAsync();
+        var session = await SessionAsync(_ann);
+        // An address that is almost made: the service holds on to the session like this.
+        var making = NewContext();
+        await using var tx = await making.Database.BeginTransactionAsync();
+        await making.Database.ExecuteSqlAsync($"""SELECT 1 FROM "UserSessions" WHERE "Id" = {session} FOR SHARE""");
+        making.CalendarFeeds.Add(new CalendarFeed { UserId = _ann.Id, TokenHash = new string('a', 64), CreatedAt = DateTimeOffset.UtcNow });
+        await making.SaveChangesAsync();
+        var changing = As(_ann).PostAsJsonAsync("/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = TestUsers.Password });
+        await WaitingAsync();
+        await tx.CommitAsync();
+        Assert.True((await Json(await changing)).GetProperty("calendarFeedEnded").GetBoolean());
+        Assert.Equal(0, await NewContext().CalendarFeeds.CountAsync());
+    }
+
+    /// <summary>Until a request waits for a lock in this database, or a moment when it never does.</summary>
+    private async Task WaitingAsync()
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            var waiting = await NewContext().Database.SqlQuery<int>(
+                $"""SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'""").SingleAsync();
+            if (waiting > 0)
+                return;
+            await Task.Delay(50);
+        }
+    }
+
     [Fact]
     public async Task The_address_is_never_in_the_logs()
     {
@@ -345,6 +418,15 @@ public class CalendarTextTests
         Assert.All(lines, l => Assert.InRange(Encoding.UTF8.GetByteCount(l), 0, 75));
         Assert.All(lines, l => Assert.DoesNotContain('\uFFFD', Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(l))));
         Assert.Contains("SUMMARY:" + title + "\r\n", string.Join("\r\n", lines).Replace("\r\n ", ""));
+    }
+
+    [Fact]
+    public void Without_tickets_it_is_still_a_valid_calendar()
+    {
+        var lines = CalendarText.Of("My tasks", [], DateTimeOffset.UnixEpoch).Split("\r\n");
+        Assert.Single(lines, l => l == "BEGIN:VTIMEZONE"); // at least one part has to be in it (RFC 5545, 3.6)
+        Assert.DoesNotContain("BEGIN:VEVENT", lines);
+        Assert.DoesNotContain("BEGIN:VTIMEZONE", Lines("x"));
     }
 
     [Fact]

@@ -29,13 +29,22 @@ public sealed class CalendarFeedService(IAppDbContext db, ICurrentUser currentUs
         return new CalendarFeedDto(await db.CalendarFeeds.Where(f => f.UserId == me).Select(f => (DateTimeOffset?)f.CreatedAt).SingleOrDefaultAsync(ct));
     }
 
-    /// <summary>Switches the feed on, or replaces its address: the one before stops at once.</summary>
-    public async Task<NewCalendarFeedDto> MakeAddressAsync(CancellationToken ct)
+    /// <summary>
+    /// Switches the feed on, or replaces its address: the one before stops at once. Holds on to the sign-in it is asked with:
+    /// a password change at this moment either waits and ends this address too, or was first and then this is refused.
+    /// Otherwise someone with a copy of the session could keep an address that outlives it.
+    /// </summary>
+    public async Task<NewCalendarFeedDto> MakeAddressAsync(Guid? sessionId, CancellationToken ct)
     {
         var me = currentUser.UserId!.Value;
         var token = SecureTokens.Create();
         var (hash, now) = (SecureTokens.Hash(token), time.GetUtcNow());
         var address = links.Absolute($"{Path}{token}.ics"); // first: without APP_URL nothing may change
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var signedIn = await db.Database.SqlQuery<Guid>(
+            $"""SELECT "Id" AS "Value" FROM "UserSessions" WHERE "Id" = {sessionId} AND "UserId" = {me} FOR SHARE""").ToListAsync(ct);
+        if (signedIn.Count == 0)
+            throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
         if (await ReplaceAsync(me, hash, now, ct) == 0)
         {
             db.CalendarFeeds.Add(new CalendarFeed { UserId = me, TokenHash = hash, CreatedAt = now });
@@ -48,6 +57,7 @@ public sealed class CalendarFeedService(IAppDbContext db, ICurrentUser currentUs
                 await ReplaceAsync(me, hash, now, ct); // switched on in another tab at this moment: the last one counts
             }
         }
+        await tx.CommitAsync(ct);
         return new NewCalendarFeedDto(address, now);
     }
 
@@ -73,8 +83,9 @@ public sealed class CalendarFeedService(IAppDbContext db, ICurrentUser currentUs
 internal static class CalendarFeedAccess
 {
     /// <summary>
-    /// Ends the user's feed, with whatever else ends when the way they sign in changes. Part of the caller's transaction.
-    /// True when there was one: their calendar stops following without saying so, so the app has to.
+    /// Ends the user's feed, with whatever else ends when the way they sign in changes. Part of the caller's transaction,
+    /// and after it deleted the sessions: that waits for an address that is being made. True when there was one: their
+    /// calendar stops following without saying so, so the app has to.
     /// </summary>
     public static async Task<bool> EndCalendarFeedAsync(this IAppDbContext db, Guid userId, CancellationToken ct) =>
         await db.CalendarFeeds.Where(f => f.UserId == userId).ExecuteDeleteAsync(ct) > 0;

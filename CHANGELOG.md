@@ -22,6 +22,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - An update that needs more than 30 seconds for one step in the database, with a lot of data, no longer gives up and fails the same way at every start (#259)
 - The security alerts on `glob`, `minimatch`, `js-beautify` and `ws` are gone. None of them was in the app itself: it is the same, file for file, before and after. The npm overrides from #133 aren't needed any more
 
+### Upgrade notes
+- **Change your reverse proxy before you update**, so the addresses of calendar feeds stay out of its log: whoever has such an address can read the feed. The [README](README.md#behind-your-reverse-proxy) has the lines for nginx and Caddy (#260)
+
 ## 0.14.0 (2026-12-29)
 
 ### Added

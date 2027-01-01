@@ -100,7 +100,20 @@ location /api/calendar/feed/ {
 }
 ```
 
-Caddy does this by itself. Behind a CDN it also needs [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), or it leaves out the visitor's address. With a CDN, also make sure that nobody can reach your server around it (allow only the CDN's addresses in the firewall): whoever does has one proxy less in front, and can make up an address.
+Caddy passes the headers on by itself. It does write the address of a calendar feed in its log, at least when the app can't be reached. Leave it out with this at the top of the Caddyfile (if you already have a `log` with an `output` of its own, add the `format` there too):
+
+```caddy
+{
+	log {
+		format filter {
+			wrap json
+			request>uri regexp ^/api/calendar/feed/.* /api/calendar/feed/hidden
+		}
+	}
+}
+```
+
+Behind a CDN Caddy also needs [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), or it leaves out the visitor's address. With a CDN, also make sure that nobody can reach your server around it (allow only the CDN's addresses in the firewall): whoever does has one proxy less in front, and can make up an address.
 
 **Check it** from your own computer, with your app's address in the last line. These are eleven wrong sign-ins that each claim to come from somewhere else:
 

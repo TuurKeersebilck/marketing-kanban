@@ -2,6 +2,9 @@ import { flushPromises, mount, RouterLinkStub, type VueWrapper } from "@vue/test
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import CalendarFeedSection from "../CalendarFeedSection.vue";
+import HelpLink from "@/help/HelpLink.vue";
+import { headingAnchor } from "@/help/search";
+import { HELP_SOURCES } from "@/help/topics";
 import { calendarFeedService } from "@/services/calendarFeed";
 
 vi.mock("@/services/calendarFeed", () => ({ calendarFeedService: { since: vi.fn(), newAddress: vi.fn(), turnOff: vi.fn() } }));
@@ -46,6 +49,14 @@ describe("Calendar feed in Settings (#260)", () => {
     expect(has("feed-address") || has("feed-renew") || has("feed-end")).toBe(false);
     const notes = wrapper.get("[data-testid=feed-notes]").text();
     for (const text of ["only the title and the due date", "keeps a copy", "Anyone with the address can read it", "more than a day", "turns the feed off"]) expect(notes).toContain(text);
+  });
+
+  it("opens the help at the part about it", async () => {
+    await show(null);
+    const { path, hash } = wrapper.getComponent(HelpLink).getComponent(RouterLinkStub).props("to") as { path: string; hash: string };
+    expect(path).toBe("/help/finding");
+    const page = (await HELP_SOURCES.finding()).default;
+    expect([...page.matchAll(/<h3>(.*?)<\/h3>/g)].map((h) => `#${headingAnchor(h[1]!)}`)).toContain(hash);
   });
 
   it("shows the address once it is on, ready to copy", async () => {

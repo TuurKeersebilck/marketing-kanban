@@ -23,8 +23,10 @@ public static class CalendarText
         Line("REFRESH-INTERVAL;VALUE=DURATION:PT1H"); // a wish: each calendar decides itself
         Line("X-PUBLISHED-TTL:PT1H");
         var stamp = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+        var empty = true;
         foreach (var day in days)
         {
+            empty = false;
             Line("BEGIN:VEVENT");
             Line($"UID:{day.Id}");
             Line("DTSTAMP:" + stamp);
@@ -35,9 +37,18 @@ public static class CalendarText
             Line("TRANSP:TRANSPARENT"); // a deadline doesn't make the day busy
             Line("END:VEVENT");
         }
+        if (empty)
+            foreach (var line in Something)
+                Line(line);
         Line("END:VCALENDAR");
         return text.ToString();
     }
+
+    /// <summary>A calendar with nothing in it isn't valid, and could be refused when its address is added. A time zone shows nowhere.</summary>
+    private static readonly string[] Something =
+    [
+        "BEGIN:VTIMEZONE", "TZID:Etc/UTC", "BEGIN:STANDARD", "DTSTART:19700101T000000", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "END:STANDARD", "END:VTIMEZONE",
+    ];
 
     private static string Day(DateOnly date) => date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
