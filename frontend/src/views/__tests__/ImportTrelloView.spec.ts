@@ -220,7 +220,7 @@ describe("ImportTrelloView", () => {
     await submit();
     expect(wrapper.get("[data-testid=prefix-error]").text()).toContain("already uses");
     expect(wrapper.find("[data-testid=import-error]").exists()).toBe(false);
-    expect(document.activeElement?.id).toBe("board-prefix");
+    expect(document.activeElement).toBe(wrapper.get("[data-testid=board-prefix]").element);
     vi.mocked(importService.trello).mockRejectedValueOnce(refusal("VALIDATION_FAILED", "Some fields are invalid.", { members: ["Someone you chose can't be added any more."] }));
     await submit();
     expect(wrapper.get("[data-testid=import-error]").text()).toBe("Someone you chose can't be added any more.");
@@ -233,7 +233,7 @@ describe("ImportTrelloView", () => {
     await wrapper.get("[data-testid=board-name]").setValue(" ");
     await submit();
     expect(wrapper.text()).toContain("Enter a name.");
-    expect(document.activeElement?.id).toBe("board-name");
+    expect(document.activeElement).toBe(wrapper.get("[data-testid=board-name]").element);
     expect(importService.trello).not.toHaveBeenCalled();
   });
 

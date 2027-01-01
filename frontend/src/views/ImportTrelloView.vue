@@ -30,6 +30,7 @@ const people = ref<Record<string, UserLookup | null>>({});
 const { execute: read, loading: reading, error: readError } = useApiCall((f: File) => importService.previewTrello(f));
 const { execute: send, loading: importing, error } = useApiCall((f: File, options: TrelloOptions) => importService.trello(f, options));
 
+const fields = useTemplateRef<InstanceType<typeof NewBoardFields>>("fields");
 const heading = useTemplateRef<HTMLElement>("heading");
 /** Another step takes the place of the one that had the focus. */
 async function toTop() {
@@ -96,8 +97,8 @@ const formError = computed(() => {
 async function submit() {
   touched.value = true;
   if (!file.value || importing.value || twoBacklogs.value || !name.value.trim() || !isValidPrefix(prefix.value)) {
-    if (!name.value.trim()) document.getElementById("board-name")?.focus();
-    else if (!isValidPrefix(prefix.value)) document.getElementById("board-prefix")?.focus();
+    if (!name.value.trim()) fields.value?.focusName();
+    else if (!isValidPrefix(prefix.value)) fields.value?.focusPrefix();
     return;
   }
   const made = await send(file.value, {
@@ -107,7 +108,7 @@ async function submit() {
     members: Object.entries(people.value).flatMap(([memberId, user]) => (user ? [{ memberId, userId: user.id }] : [])),
   });
   if (!made) {
-    if (error.value?.code === "PREFIX_TAKEN") document.getElementById("board-prefix")?.focus();
+    if (error.value?.code === "PREFIX_TAKEN") fields.value?.focusPrefix();
     return;
   }
   workspace.upsertBoard(made.board);
@@ -169,7 +170,7 @@ async function submit() {
     <form v-else class="flex max-w-2xl flex-col gap-10" novalidate data-testid="import-form" @submit.prevent="submit">
       <section class="flex flex-col gap-5">
         <h2 class="text-lg font-semibold">The board</h2>
-        <NewBoardFields v-model:name="name" v-model:prefix="prefix" :touched="touched" :error="error" />
+        <NewBoardFields ref="fields" v-model:name="name" v-model:prefix="prefix" :touched="touched" :error="error" />
       </section>
 
       <section v-if="preview.lists.length" class="flex flex-col gap-3">

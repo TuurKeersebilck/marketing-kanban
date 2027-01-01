@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ApiError } from "@/lib/apiError";
@@ -31,13 +31,21 @@ const prefixError = computed(() => {
   if (props.error?.code === "PREFIX_TAKEN") return props.error.message;
   return props.error?.fieldErrors.prefix?.[0] ?? null;
 });
+
+// Not fixed ids: the page to import a board can have the Create board dialog over it, with the same fields.
+const nameId = useId();
+const prefixId = useId();
+defineExpose({
+  focusName: () => document.getElementById(nameId)?.focus(),
+  focusPrefix: () => document.getElementById(prefixId)?.focus(),
+});
 </script>
 
 <template>
     <div class="flex flex-col gap-1.5">
-      <Label for="board-name">Name</Label>
+      <Label :for="nameId">Name</Label>
       <Input
-        id="board-name"
+        :id="nameId"
         v-model="name"
         maxlength="100"
         placeholder="Social media"
@@ -47,9 +55,9 @@ const prefixError = computed(() => {
       <p v-if="nameError" class="text-xs text-destructive">{{ nameError }}</p>
     </div>
     <div class="flex flex-col gap-1.5">
-      <Label for="board-prefix">Prefix</Label>
+      <Label :for="prefixId">Prefix</Label>
       <Input
-        id="board-prefix"
+        :id="prefixId"
         :model-value="prefix"
         maxlength="6"
         class="w-32 font-mono tracking-wider uppercase"

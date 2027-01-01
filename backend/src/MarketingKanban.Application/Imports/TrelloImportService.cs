@@ -46,7 +46,8 @@ public sealed record TrelloPreviewDto(
 /// <param name="ShortenedTexts">Descriptions and comments that are longer than they can be here: without their end, or only their markup.</param>
 public sealed record TrelloImportDto(BoardDto Board, int Tickets, int Archived, int Comments, int Labels, int ShortenedTexts, TrelloNotesDto Notes);
 
-public sealed record TrelloColumnChoice(string ListId, ColumnCategory Category);
+/// <param name="Category">Required: left out, it would silently be the first one, the backlog.</param>
+public sealed record TrelloColumnChoice(string ListId, ColumnCategory? Category);
 
 public sealed record TrelloMemberChoice(string MemberId, Guid UserId);
 
@@ -211,9 +212,9 @@ public sealed class TrelloImportService(
     private static Dictionary<string, ColumnCategory> ValidColumns(List<TrelloList> lists, IReadOnlyList<TrelloColumnChoice> choices)
     {
         var chosen = choices.DistinctBy(c => c.ListId).ToDictionary(c => c.ListId, c => c.Category);
-        if (lists.Any(l => !chosen.ContainsKey(l.Id)) || chosen.Values.Any(c => !Enum.IsDefined(c)))
+        if (lists.Any(l => !chosen.ContainsKey(l.Id)) || chosen.Values.Any(c => c is not { } category || !Enum.IsDefined(category)))
             throw Invalid("columns", "Choose what every list is for.");
-        var categories = lists.ToDictionary(l => l.Id, l => chosen[l.Id]);
+        var categories = lists.ToDictionary(l => l.Id, l => chosen[l.Id]!.Value);
         if (categories.Values.Count(c => c == ColumnCategory.Backlog) > 1)
             throw Invalid("columns", "Only one list can be the backlog.");
         return categories;

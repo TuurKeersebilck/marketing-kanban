@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace MarketingKanban.Application.Abstractions;
 
 /// <summary>
@@ -12,6 +10,10 @@ public interface IMarkdownToHtml
     /// <param name="forComment">Comments have no headings: each becomes a bold line of its own.</param>
     string Convert(string markdown, bool forComment = false);
 
-    /// <summary>Text as it was typed, as HTML: only its line breaks are kept.</summary>
-    static string Plain(string text) => WebUtility.HtmlEncode(text.ReplaceLineEndings("\n")).Replace("\n", "<br>");
+    /// <summary>
+    /// Text as it was typed, as HTML: only its line breaks are kept. As long as the sanitizer makes it, so what fits can be
+    /// measured: an accent or an emoji stays itself.
+    /// </summary>
+    static string Plain(string text) => text.ReplaceLineEndings("\n")
+        .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\u00a0", "&nbsp;").Replace("\n", "<br>");
 }

@@ -294,6 +294,32 @@ public class TrelloImportTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         Assert.Equal($"<p>{Link("https://long.example/page", "https://long.example/page")}</p>", tickets[1].Description);
     }
 
+    /// <summary>In Markdown such a line defines a link and shows nothing, also when no link uses it.</summary>
+    [Fact]
+    public async Task A_line_that_starts_with_brackets_and_a_colon_isnt_lost()
+    {
+        await PeopleAsync();
+        var export = Export();
+        export["cards"] = new[]
+        {
+            Card("c1", "todo", 1, 1, "Lines", "> [FYI]: postponed\n\n- [Who]: Bob\n\n[Status]: approved\n[Status]: really\n\nNo [Status] yet\n\nIt's [here][1], [empty](https://empty.example)\n\n[1]: https://here.example\n\n`[code]: x`"),
+            Card("c2", "todo", 2, 2, "No text", "[](https://nothing.example)"),
+            Card("c3", "todo", 3, 3, "Again and again", string.Concat(Enumerable.Repeat("[a]: b\n===\n", 1_000))),
+            Card("c4", "todo", 4, 4, "Code", "```Dear all,\nhello\n```\n\n```js\nrun()\n```\n\n```alone\n```"),
+        };
+        export["checklists"] = Array.Empty<object>();
+        export["actions"] = new[] { Said("a1", "c1", "m1", "[Status]: approved") };
+        await Imported(export);
+
+        var tickets = await TicketsAsync();
+        Assert.Equal("From Trello [Status]: approved", tickets[0].Comments.Single().BodyText);
+        Assert.Equal("[FYI]: postponed [Who]: Bob [Status]: approved [Status]: really No [Status] yet It's here, empty [code]: x", tickets[0].DescriptionText);
+        Assert.Contains("<a href=\"https://here.example\"", tickets[0].Description);
+        Assert.Equal("https://nothing.example", tickets[1].DescriptionText);
+        Assert.Equal(1_000, tickets[2].DescriptionText!.Split("[a]: b").Length - 1);
+        Assert.Equal("<pre><code>Dear all,\nhello\n</code></pre>\n<pre><code>run()\n</code></pre>\n<pre><code>alone\n</code></pre>", tickets[3].Description!.Trim());
+    }
+
     [Fact]
     public async Task A_heading_in_a_comment_is_a_bold_line_of_its_own()
     {
@@ -325,6 +351,46 @@ public class TrelloImportTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         var comment = ticket.Comments.Single().Body;
         Assert.EndsWith("- [a](https://a.example)<br>- [a](https://a.example)</p>", comment); // all of it
         Assert.Equal(339, comment.Split("<br>").Length - 1);
+    }
+
+    [Fact]
+    public async Task Accents_and_emoji_take_no_more_room_than_they_need()
+    {
+        await PeopleAsync();
+        var export = Export();
+        export["checklists"] = Array.Empty<object>();
+        export["actions"] = new[]
+        {
+            Said("a1", "c1", "m1", string.Join("\n", Enumerable.Repeat("- [éé🚀](https://a.example)", 300)), "2026-03-02T10:15:00.000Z"),
+            Said("a2", "c1", "m1", string.Concat(Enumerable.Repeat("é\u00a0<", 3_000)), "2026-03-03T10:15:00.000Z"), // these do take more
+        };
+        await Imported(export);
+
+        var comments = (await TicketsAsync()).SelectMany(t => t.Comments).OrderBy(c => c.CreatedAt).Select(c => c.Body).ToList();
+        Assert.Equal(300, comments[0].Split("éé🚀").Length - 1);
+        Assert.InRange(comments[1].Length, Comment.MaxBodyLength - 20, Comment.MaxBodyLength);
+    }
+
+    /// <summary>The database refuses a text with such a character in it.</summary>
+    [Fact]
+    public async Task Characters_that_cant_be_shown_are_left_out()
+    {
+        await PeopleAsync();
+        const string bad = "a\u0000\u0001\u001bb";
+        var export = Export();
+        export["name"] = bad;
+        export["lists"] = new[] { new { id = "todo", name = bad, closed = false, pos = 1 } };
+        export["labels"] = new[] { new { id = "l1", name = bad, color = "green" } };
+        export["cards"] = new[] { Card("c1", "todo", 1, 1, bad, bad + "\n\nc\td", idLabels: ["l1"]) };
+        export["checklists"] = new[] { new { id = "k1", idCard = "c1", name = bad, pos = 1, checkItems = new[] { new { name = bad, state = "complete", pos = 1 } } } };
+        export["actions"] = new[] { Said("a1", "c1", "m1", bad) };
+        Assert.Equal("ab", (await Json(await Post(export))).GetProperty("name").GetString());
+        await Imported(export, Options(columns: [("todo", "Unstarted")]));
+
+        var ticket = (await TicketsAsync()).Single();
+        Assert.Equal(("ab", "ab", "ab", "From Trello ab"), (ticket.Title, ticket.Column.Name, ticket.Labels.Single().Label.Name, ticket.Comments.Single().BodyText));
+        Assert.StartsWith("<p>ab</p>", ticket.Description);
+        Assert.Equal("ab c d ab ab", ticket.DescriptionText!.Replace('\t', ' '));
     }
 
     [Fact]
@@ -401,11 +467,12 @@ public class TrelloImportTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         await PeopleAsync();
         var gone = await TestUsers.AddAsync(Db, "gone@example.test");
         await NewContext().Users.Where(u => u.Id == gone.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, true));
-        foreach (var options in new[]
+        foreach (var options in new object[]
         {
             Options(columns: Columns[..3]), Options(columns: [.. Columns[..2], ("ideas", "Backlog"), ("done", "Backlog")]), Options(prefix: "1"),
             Options(members: [("m1", gone.Id)]), Options(members: [("m1", Guid.NewGuid())]), "", "null", "{\"name\":\"x\"}",
             "{\"name\":\"x\",\"prefix\":\"SPR\",\"columns\":[null],\"members\":[]}", "{\"name\":\"x\",\"prefix\":\"SPR\",\"columns\":[{\"listId\":\"todo\",\"category\":99}],\"members\":[]}",
+            new { name = "x", prefix = "SPR", columns = Columns.Select(c => c.Item1 == "ideas" ? (object)new { listId = c.Item1 } : new { listId = c.Item1, category = c.Item2 }), members = Array.Empty<object>() },
         })
             await Refused("VALIDATION_FAILED", Export(), options);
     }

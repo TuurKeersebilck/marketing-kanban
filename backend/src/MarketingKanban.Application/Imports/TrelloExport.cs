@@ -25,6 +25,7 @@ public sealed record TrelloExport(
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
+        Converters = { new ReadableText() },
     };
 
     public static async Task<TrelloExport> ReadAsync(Stream json, CancellationToken ct)
@@ -59,6 +60,17 @@ public sealed record TrelloExport(
 
     private static List<T> Clean<T>(List<T>? items, Func<T, string?> id) where T : class =>
         (items ?? []).Where(i => i is not null && !string.IsNullOrEmpty(id(i))).DistinctBy(id).ToList();
+
+    /// <summary>Without characters that can't be shown: the database refuses a text with a NUL in it.</summary>
+    private sealed class ReadableText : JsonConverter<string>
+    {
+        private static bool IsReadable(char c) => !char.IsControl(c) || c is '\n' or '\r' or '\t';
+
+        public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            reader.GetString() is { } text && !text.All(IsReadable) ? new string([.. text.Where(IsReadable)]) : reader.GetString();
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
+    }
 
     private static ValidationException NotTrello() => new("IMPORT_NOT_TRELLO",
         "This isn't an export of a Trello board. In Trello, open the board's menu, choose Print, export and share, and then Export as JSON.");
