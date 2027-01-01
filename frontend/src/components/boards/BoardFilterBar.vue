@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { BookmarkPlus, ChevronDown, Search, X } from "@lucide/vue";
 import SavedFiltersMenu from "./SavedFiltersMenu.vue";
 import { Input } from "@/components/ui/input";
@@ -104,10 +104,11 @@ onBeforeUnmount(() => clearTimeout(timer));
 
 const searchBox = useTemplateRef<InstanceType<typeof Input>>("searchBox");
 const savedMenu = useTemplateRef<InstanceType<typeof SavedFiltersMenu>>("savedMenu");
-function save(event: MouseEvent) {
+async function save(event: MouseEvent) {
   const button = event.currentTarget as HTMLElement;
   flush(); // typed just now: it belongs to what is saved
-  savedMenu.value?.openSave(button);
+  await nextTick();
+  if (count.value) savedMenu.value?.openSave(button); // the words were the only filter, and just emptied
 }
 </script>
 

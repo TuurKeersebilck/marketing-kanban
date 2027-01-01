@@ -25,6 +25,9 @@ let wrapper: VueWrapper;
 /** The bar as on the board: what it asks for becomes its filters. */
 async function open(saved: SavedFilter[] = [urgent, launch], filters: Filters = NO_FILTERS) {
   vi.mocked(savedFilterService.list).mockResolvedValue(saved);
+  await mountBar(filters);
+}
+async function mountBar(filters: Filters) {
   const prune = (f: Filters) => pruneFilters(f, { labelIds: new Set(["l1"]), personIds: new Set(["ann"]), userId: "ann" });
   wrapper = mount(BoardFilterBar, {
     attachTo: document.body,
@@ -219,6 +222,126 @@ describe("Saved filters (#261)", () => {
     expect(el("manage-filters-dialog") ?? el("saved-filters")).toBeNull(); // none left
     await settle();
     expect(document.activeElement).toBe(el("filter-search"));
+  });
+
+  it("keeps two apart that come down to the same choices", async () => {
+    const first = { id: "a", name: "High launch", query: "label=gone&priority=High" };
+    await open([first, { id: "b", name: "High", query: "priority=High" }]);
+    await openMenu();
+    await click(el("saved-filter-High"));
+    expect(chip()).toBe("High");
+    await wrapper.setProps({ filters: { ...now(), due: ["week"] } });
+    await click(el("filter-save"));
+    expect(el<HTMLInputElement>("save-filter-name")!.value).toBe("High"); // not the other one, which Update would replace
+    await wrapper.setProps({ filters: { ...NO_FILTERS, priority: ["High"] } });
+    await click([...el("save-filter-dialog")!.querySelectorAll("button")].find((b) => b.textContent!.trim() === "Cancel")!);
+    await openMenu();
+    await click(el("saved-filter-High launch"));
+    expect(chip()).toBe("High launch");
+    await openMenu();
+    await click(el("saved-filter-High launch"));
+    expect(now()).toEqual(NO_FILTERS);
+  });
+
+  const cached = (boardId: string) => queryClient.getQueryData<SavedFilter[]>(["saved-filters", boardId])?.map((s) => s.name);
+
+  it("saves on the board it was asked on, also when you are on another one by then", async () => {
+    await open([urgent], { ...NO_FILTERS, due: ["week"] });
+    await click(el("filter-save"));
+    await type("save-filter-name", "Week");
+    let answer!: (saved: SavedFilter) => void;
+    vi.mocked(savedFilterService.create).mockReturnValue(new Promise((r) => (answer = r)));
+    await submit("save-filter-name");
+    vi.mocked(savedFilterService.list).mockResolvedValue([launch]);
+    await wrapper.setProps({ saved: { ...(wrapper.props("saved" as never) as object), boardId: "b2" } } as never);
+    await settle();
+    expect(el("save-filter-dialog")).toBeNull();
+    answer({ id: "9", name: "Week", query: "due=week" });
+    await settle();
+    expect(cached("b1")).toEqual(["My urgent", "Week"]);
+    expect(cached("b2")).toEqual(["Launch"]);
+  });
+
+  it("isn't overwritten by a list that was asked for before", async () => {
+    await open([urgent], { ...NO_FILTERS, due: ["week"] });
+    await click(el("filter-save"));
+    await type("save-filter-name", "Week");
+    let old!: (list: SavedFilter[]) => void;
+    vi.mocked(savedFilterService.list).mockReturnValueOnce(new Promise((r) => (old = r)));
+    void queryClient.invalidateQueries({ queryKey: ["saved-filters", "b1"] }); // back in this browser tab
+    vi.mocked(savedFilterService.create).mockResolvedValue({ id: "9", name: "Week", query: "due=week" });
+    await submit("save-filter-name");
+    old([urgent]);
+    await settle();
+    expect(cached("b1")).toEqual(["My urgent", "Week"]);
+  });
+
+  it("loads the list after saving when it couldn't be loaded before, and stays there while trying again", async () => {
+    await open([]);
+    wrapper.unmount();
+    queryClient.clear();
+    vi.mocked(savedFilterService.list).mockRejectedValue(new Error("offline"));
+    await mountBar({ ...NO_FILTERS, due: ["week"] });
+    await openMenu();
+    let answer!: (list: SavedFilter[]) => void;
+    vi.mocked(savedFilterService.list).mockReturnValueOnce(new Promise((r) => (answer = r)));
+    await click(el("saved-filters-retry"));
+    expect(el("saved-filters-retry")!.textContent).toContain("Loading");
+    answer([urgent]);
+    await settle();
+    expect(el("saved-filter-My urgent")).not.toBeNull(); // the menu is still open
+
+    wrapper.unmount();
+    queryClient.clear();
+    await mountBar({ ...NO_FILTERS, due: ["week"] });
+    await click(el("filter-save"));
+    await type("save-filter-name", "Week");
+    const week = { id: "9", name: "Week", query: "due=week" };
+    vi.mocked(savedFilterService.create).mockResolvedValue(week);
+    vi.mocked(savedFilterService.list).mockResolvedValue([urgent, week]);
+    await submit("save-filter-name");
+    expect(cached("b1")).toEqual(["My urgent", "Week"]);
+  });
+
+  it("knows which names are the same the way the server does", async () => {
+    await open([{ ...urgent, name: "STRASSE ÉÉN" }], { ...NO_FILTERS, due: ["week"] });
+    await click(el("filter-save"));
+    await type("save-filter-name", "Straße één");
+    expect(el("save-filter-submit")!.textContent!.trim()).toBe("Save");
+    await type("save-filter-name", "strasse één");
+    expect(el("save-filter-submit")!.textContent!.trim()).toBe("Update");
+  });
+
+  it("lists them in one order, whatever the server's is", async () => {
+    await open([{ ...urgent, name: "Zomer" }, { ...launch, name: "Évenement" }]);
+    await openMenu();
+    expect([...document.body.querySelectorAll("[data-testid^='saved-filter-']")].map((e) => e.textContent!.trim())).toEqual(["Évenement", "Zomer"]);
+  });
+
+  it("finishes one rename before another row opens, and leaves what you went on with alone", async () => {
+    await open();
+    await openMenu();
+    await click(el("saved-filters-manage"));
+    await click(document.body.querySelector<HTMLElement>("[aria-label='Rename Launch']"));
+    await type("rename-filter-name", "Spring");
+    let answer!: (saved: SavedFilter) => void;
+    vi.mocked(savedFilterService.update).mockReturnValue(new Promise((r) => (answer = r)));
+    await submit("rename-filter-name");
+    const remove = document.body.querySelector<HTMLElement>("[aria-label='Delete My urgent']")!;
+    await click(remove);
+    expect(el("delete-filter-confirm")).toBeNull();
+    answer({ ...launch, name: "Spring" });
+    await settle();
+    await click(remove);
+    expect(el("delete-filter-confirm")).not.toBeNull();
+  });
+
+  it("doesn't offer to save nothing", async () => {
+    await open([], { ...NO_FILTERS, q: "launch" });
+    await wrapper.get("[data-testid=filter-search]").setValue("");
+    await click(el("filter-save"));
+    expect(el("save-filter-dialog")).toBeNull();
+    expect(now()).toEqual(NO_FILTERS);
   });
 
   it("has nothing of this on the calendar of all boards", async () => {
