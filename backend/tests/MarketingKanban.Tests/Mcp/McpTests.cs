@@ -90,9 +90,37 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         ["codeChallengeMethod"] = "S256", ["state"] = "a b&c", ["resource"] = Resource, ["approve"] = true, ["canWrite"] = true,
     };
 
+    private Task<HttpResponseMessage> ApproveAsync(User user, Guid? session, Dictionary<string, object?> decision)
+    {
+        var client = As(user);
+        if (session is { } id)
+            client.DefaultRequestHeaders.Add(TestAuthentication.SessionHeader, id.ToString());
+        return client.PostAsJsonAsync("/api/oauth/authorize", decision);
+    }
+
+    /// <summary>Someone with a copy of the session connects an assistant while the owner chooses a new password (#277).</summary>
+    [Fact]
+    public async Task An_assistant_approved_during_a_password_change_does_not_outlive_it()
+    {
+        await SetUpAsync();
+        var (session, client) = (await TestUsers.AddSessionAsync(NewContext(), _ann), await RegisterAsync());
+        var change = NewContext();
+        await using (var tx = await change.Database.BeginTransactionAsync())
+        {
+            await change.UserSessions.Where(s => s.UserId == _ann.Id).ExecuteDeleteAsync();
+            await change.McpConnections.Where(c => c.UserId == _ann.Id).ExecuteDeleteAsync();
+            var approving = ApproveAsync(_ann, session, Decision(client));
+            await WaitingForLockAsync();
+            await tx.CommitAsync();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await approving).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ApproveAsync(_ann, null, Decision(client))).StatusCode);
+        Assert.Equal(0, await NewContext().McpConnections.CountAsync());
+    }
+
     private async Task<Dictionary<string, Microsoft.Extensions.Primitives.StringValues>> DecideAsync(User user, Dictionary<string, object?> decision)
     {
-        var response = await As(user).PostAsJsonAsync("/api/oauth/authorize", decision);
+        var response = await ApproveAsync(user, await TestUsers.AddSessionAsync(NewContext(), user), decision);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return QueryHelpers.ParseQuery(new Uri((await Json(response)).GetProperty("redirectTo").GetString()!).Query);
     }

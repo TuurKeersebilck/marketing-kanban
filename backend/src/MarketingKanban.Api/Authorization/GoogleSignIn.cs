@@ -139,13 +139,14 @@ public static class GoogleSignIn
             var google = Identity(ctx.Principal!);
             var service = http.RequestServices.GetRequiredService<GoogleSignInService>();
             var token = ctx.Properties!.GetString(TokenKey) ?? "";
-            var userId = Flow(ctx.Properties) switch
+            var user = Flow(ctx.Properties) switch
             {
                 GoogleFlow.Invite => await service.AcceptInviteAsync(token, google, ct),
                 GoogleFlow.Connect => await service.ConnectAsync(token, google, ct),
                 _ => await service.SignInAsync(google, ct),
             };
-            var signedIn = await http.RequestServices.GetRequiredService<AuthService>().StartSessionAsync(userId, ct);
+            var signedIn = await http.RequestServices.GetRequiredService<AuthService>().StartSessionAsync(user, ct)
+                ?? throw GoogleSignInService.NotConnected();
             await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn),
                 new AuthenticationProperties { IsPersistent = true });
             Return(http, ctx.Properties, null);

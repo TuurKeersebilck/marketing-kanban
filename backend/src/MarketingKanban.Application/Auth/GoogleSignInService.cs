@@ -25,20 +25,20 @@ public sealed class GoogleSignInService(
     public const string Provider = "Google";
 
     /// <summary>The user this Google account is connected to. Everyone else is told what to do, and nothing is created.</summary>
-    public async Task<Guid> SignInAsync(GoogleIdentity google, CancellationToken ct)
+    public async Task<ProvenUser> SignInAsync(GoogleIdentity google, CancellationToken ct)
     {
         var user = await db.UserLogins.Where(l => l.LoginProvider == Provider && l.ProviderKey == google.Subject)
-            .Join(db.Users, l => l.UserId, u => u.Id, (_, u) => new { u.Id, u.IsDisabled })
+            .Join(db.Users, l => l.UserId, u => u.Id, (_, u) => new { u.Id, u.SecurityStamp, u.IsDisabled })
             .SingleOrDefaultAsync(ct);
         if (user is { IsDisabled: false })
-            return user.Id;
+            return new ProvenUser(user.Id, user.SecurityStamp);
 
         // Said only to someone Google confirms has this address, so it reveals nothing about other people's.
         if (user is null && google.EmailVerified)
         {
             var normalized = PasswordRules.Normalize(google.Email);
             if (await db.Users.AnyAsync(u => u.NormalizedEmail == normalized && !u.IsDisabled, ct))
-                throw new ForbiddenException("GOOGLE_NOT_CONNECTED", "Your account isn't connected to this Google account.");
+                throw NotConnected();
             var now = time.GetUtcNow();
             if (await db.Invites.AnyAsync(i => i.NormalizedEmail == normalized && i.AcceptedAt == null && i.ExpiresAt > now, ct))
                 throw new ForbiddenException("INVITE_LINK_NEEDED", "Open the link in your invitation email first.");
@@ -47,14 +47,14 @@ public sealed class GoogleSignInService(
     }
 
     /// <summary>Creates the account an invite is for. The Google address must be the invited one.</summary>
-    public Task<Guid> AcceptInviteAsync(string token, GoogleIdentity google, CancellationToken ct) =>
+    public Task<ProvenUser> AcceptInviteAsync(string token, GoogleIdentity google, CancellationToken ct) =>
         invites.AcceptWithGoogleAsync(token, google, ct);
 
     /// <summary>
     /// Connects an existing account, through the link from <see cref="PasswordResetService.RequestAsync"/>. Works
     /// like a password reset: it replaces the previous way in and ends every session.
     /// </summary>
-    public async Task<Guid> ConnectAsync(string token, GoogleIdentity google, CancellationToken ct)
+    public async Task<ProvenUser> ConnectAsync(string token, GoogleIdentity google, CancellationToken ct)
     {
         var userId = await links.FindOpenAsync(token, ct);
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && !u.IsDisabled, ct) ?? throw PasswordResetService.ConnectLinkInvalid();
@@ -67,6 +67,7 @@ public sealed class GoogleSignInService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await links.ClaimAsync(token, now, ct))
             throw PasswordResetService.ConnectLinkInvalid();
+        await db.HoldAccountAsync(userId, ct);
         await db.UserLogins.Where(l => l.LoginProvider == Provider && l.UserId == userId).ExecuteDeleteAsync(ct);
         db.UserLogins.Add(LoginOf(userId, google));
         user.PasswordHash = null;
@@ -83,7 +84,7 @@ public sealed class GoogleSignInService(
         }
         await tx.CommitAsync(ct);
         await events.SessionsEndedAsync(userId, CancellationToken.None);
-        return userId;
+        return new ProvenUser(userId, user.SecurityStamp);
     }
 
     internal static IdentityUserLogin<Guid> LoginOf(Guid userId, GoogleIdentity google) => new()
@@ -96,6 +97,9 @@ public sealed class GoogleSignInService(
         if (!google.EmailVerified || PasswordRules.Normalize(google.Email) != normalizedEmail)
             throw new ValidationException("GOOGLE_ACCOUNT_MISMATCH", "This link is for another email address than the Google account you chose.");
     }
+
+    /// <summary>Also when a new password replaced the connection just now.</summary>
+    public static ForbiddenException NotConnected() => new("GOOGLE_NOT_CONNECTED", "Your account isn't connected to this Google account.");
 
     internal static ConflictException AccountInUse() =>
         new("GOOGLE_ACCOUNT_IN_USE", "This Google account is already connected to someone else here.");

@@ -422,7 +422,7 @@ public sealed class InviteService(
     }
 
     /// <summary>Creates the account with the invite's role and boards, returns the new user id.</summary>
-    public async Task<Guid> AcceptAsync(string token, string displayName, string password, CancellationToken ct)
+    public async Task<ProvenUser> AcceptAsync(string token, string displayName, string password, CancellationToken ct)
     {
         var invite = await FindOpenAsync(token, ct);
         PasswordRules.Validate(password);
@@ -437,7 +437,7 @@ public sealed class InviteService(
     /// <summary>
     /// The same with a Google account instead of a name and password (#200). It must be the invited address.
     /// </summary>
-    public async Task<Guid> AcceptWithGoogleAsync(string token, GoogleIdentity google, CancellationToken ct)
+    public async Task<ProvenUser> AcceptWithGoogleAsync(string token, GoogleIdentity google, CancellationToken ct)
     {
         var invite = await FindOpenAsync(token, ct);
         GoogleSignInService.EnsureAddress(google, invite.NormalizedEmail);
@@ -459,7 +459,7 @@ public sealed class InviteService(
     private Task<bool> GoogleInUseAsync(GoogleIdentity google, CancellationToken ct) =>
         db.UserLogins.AsNoTracking().AnyAsync(l => l.LoginProvider == GoogleSignInService.Provider && l.ProviderKey == google.Subject, ct);
 
-    private async Task<Guid> CreateAccountAsync(Invite invite, string displayName, string? password, GoogleIdentity? google, CancellationToken ct)
+    private async Task<ProvenUser> CreateAccountAsync(Invite invite, string displayName, string? password, GoogleIdentity? google, CancellationToken ct)
     {
         var userExists = new ConflictException("USER_EXISTS", "This email already has an account. Sign in instead.");
         if (await db.Users.AnyAsync(u => u.NormalizedEmail == invite.NormalizedEmail, ct))
@@ -532,7 +532,7 @@ public sealed class InviteService(
             : boards.Select(b => b.BoardId).ToList();
         foreach (var id in seen)
             await events.BoardChangedAsync(id, CancellationToken.None);
-        return user.Id;
+        return new ProvenUser(user.Id, user.SecurityStamp);
     }
 
     /// <summary>Checked outside the failed transaction, which can't run queries anymore.</summary>

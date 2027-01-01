@@ -3,6 +3,7 @@ using MarketingKanban.Api.Authorization;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Invites;
 using MarketingKanban.Domain.Authorization;
+using MarketingKanban.Domain.Exceptions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -98,8 +99,8 @@ public sealed class InvitesController(InviteService invites, AuthService auth) :
     [EnableRateLimiting(LoginRateLimit.EmailLinkPolicy)]
     public async Task<ActionResult<MeDto>> Accept(AcceptInviteRequest request, CancellationToken ct)
     {
-        var userId = await invites.AcceptAsync(request.Token!, request.DisplayName!, request.Password!, ct);
-        var signedIn = await auth.StartSessionAsync(userId, ct);
+        var user = await invites.AcceptAsync(request.Token!, request.DisplayName!, request.Password!, ct);
+        var signedIn = await auth.StartSessionAsync(user, ct) ?? throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn),
             new AuthenticationProperties { IsPersistent = true });
         HttpContext.User = AuthCookie.Principal(signedIn);

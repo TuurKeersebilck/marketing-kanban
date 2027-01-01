@@ -112,7 +112,7 @@ public sealed class McpConnectionsController(
         if (request.State is not null)
             answer["state"] = request.State;
         if (request.Approve!.Value)
-            answer["code"] = await connections.ApproveAsync(request.ClientId!, client.Name, request.RedirectUri!, request.CodeChallenge!, request.CanWrite, ct);
+            answer["code"] = await connections.ApproveAsync(request.ClientId!, client.Name, request.RedirectUri!, request.CodeChallenge!, request.CanWrite, AuthCookie.SessionId(User), ct);
         else
         {
             answer["error"] = "access_denied";

@@ -62,6 +62,7 @@ public sealed class AccountService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await PasswordResetService.EndOpenLinksAsync(db, user.Id, time.GetUtcNow(), ct);
+        await db.HoldAccountAsync(user.Id, ct);
         await db.UserSessions.Where(s => s.UserId == user.Id && s.Id != keepSessionId).ExecuteDeleteAsync(ct);
         var ended = await db.EndOtherAccessAsync(user.Id, time.GetUtcNow(), ct);
         // Only over the password that was just checked. A link used at this very moment replaced it (maybe with a Google

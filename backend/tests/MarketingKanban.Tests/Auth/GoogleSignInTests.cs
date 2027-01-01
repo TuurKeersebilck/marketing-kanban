@@ -304,6 +304,21 @@ public class GoogleAttackTests(PostgresFixture fixture) : GoogleTestBase(fixture
     }
 
     [Fact]
+    public async Task A_password_chosen_while_someone_signs_in_with_Google_keeps_them_out()
+    {
+        var ann = await AddUserAsync("ann@example.test", "google-ann");
+        var change = NewContext();
+        await using var tx = await change.Database.BeginTransactionAsync();
+        await AccessDuringChangeTests.ChangeAsync(change, ann);
+        var browser = Browser();
+        var signingIn = browser.GoAsync("Login", Ann); // still connected when it is looked up
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        await AssertRefusedAsync(browser, "/login?error=GOOGLE_NOT_CONNECTED", await signingIn);
+        Assert.Equal(0, await NewContext().UserSessions.CountAsync());
+    }
+
+    [Fact]
     public async Task A_callback_works_once()
     {
         await AddUserAsync("ann@example.test", Ann.Subject);
@@ -561,6 +576,24 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
         Assert.Equal(1, await NewContext().UserSessions.CountAsync()); // only the new one
         Assert.Equal((0, 0), (await NewContext().McpConnections.CountAsync(), await NewContext().CalendarFeeds.CountAsync()));
         Assert.Equal("CONNECT_LINK_INVALID", await Code(await Browser().StartAsync("Connect", token)));
+    }
+
+    [Fact]
+    public async Task Connecting_waits_for_someone_signing_in_with_the_password_and_ends_that_too()
+    {
+        var user = await AddUserAsync("ann@example.test");
+        var browser = Browser();
+        var token = await ConnectTokenAsync(browser, "ann@example.test");
+        var signingIn = NewContext();
+        await using var tx = await signingIn.Database.BeginTransactionAsync();
+        await signingIn.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Users" WHERE "Id" = {user.Id} FOR NO KEY UPDATE""");
+        var old = await TestUsers.AddSessionAsync(signingIn, user);
+        var connecting = browser.GoAsync("Connect", Ann, token);
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        Assert.Equal("/", await connecting);
+        Assert.DoesNotContain(old, await NewContext().UserSessions.Select(s => s.Id).ToListAsync());
+        await AssertSignedInAsync(browser, "ann@example.test");
     }
 
     [Fact]

@@ -131,6 +131,7 @@ public sealed class PasswordResetService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Atomic claim: of two requests with the same link, exactly one gets the row.
         var claimed = await ClaimAsync(token, now, ct);
+        await db.HoldAccountAsync(userId, ct);
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && !u.IsDisabled, ct);
         if (!claimed || user is null)
             throw invalid; // the transaction rolls back on dispose

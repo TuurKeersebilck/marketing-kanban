@@ -31,4 +31,13 @@ public static class TestUsers
         await db.SaveChangesAsync();
         return user;
     }
+
+    /// <summary>A sign-in of theirs, for <see cref="TestAuthentication.SessionHeader"/>.</summary>
+    public static async Task<Guid> AddSessionAsync(AppDbContext db, User user)
+    {
+        var session = new UserSession { Id = Guid.NewGuid(), UserId = user.Id, CreatedAt = DateTimeOffset.UtcNow, LastSeenAt = DateTimeOffset.UtcNow };
+        db.UserSessions.Add(session);
+        await db.SaveChangesAsync();
+        return session.Id;
+    }
 }
