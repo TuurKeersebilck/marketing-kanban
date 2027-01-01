@@ -16,6 +16,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ### Fixed
 - Enter right after typing in the search window (Ctrl+K) opens the first result, also when you press it before the results are there. Nothing happened then, or a result of the text before opened (#259)
 - An update that needs more than 30 seconds for one step in the database, with a lot of data, no longer gives up and fails the same way at every start (#259)
+- The security alerts on `glob`, `minimatch`, `js-beautify` and `ws` are gone. None of them was in the app itself: it is the same, file for file, before and after. The npm overrides from #133 aren't needed any more
 
 ## 0.14.0 (2026-12-29)
 
