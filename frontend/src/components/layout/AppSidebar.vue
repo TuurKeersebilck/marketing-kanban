@@ -2,7 +2,7 @@
 import { storeToRefs } from "pinia";
 import { ref } from "vue";
 import { useRoute } from "vue-router";
-import { Archive, Bell, CircleHelp, FileText, House, ListTodo, Laptop, LogOut, Moon, Plus, Settings, ShieldCheck, Sun, UserRound } from "@lucide/vue";
+import { Archive, Bell, CalendarDays, CircleHelp, FileText, House, ListTodo, Laptop, LogOut, Moon, Plus, Settings, ShieldCheck, Sun, UserRound } from "@lucide/vue";
 import {
   Sidebar,
   SidebarContent,
@@ -92,6 +92,14 @@ const onThemeChange = (value: unknown) => setTheme(value as ThemePreference);
                 <RouterLink to="/my-tasks" data-testid="my-tasks-link">
                   <ListTodo />
                   <span>My tasks</span>
+                </RouterLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton as-child tooltip="Calendar" :is-active="route.path === '/calendar'">
+                <RouterLink to="/calendar" data-testid="calendar-link">
+                  <CalendarDays />
+                  <span>Calendar</span>
                 </RouterLink>
               </SidebarMenuButton>
             </SidebarMenuItem>

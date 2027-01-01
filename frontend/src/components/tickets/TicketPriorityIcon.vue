@@ -3,7 +3,11 @@ import { computed } from "vue";
 import { ChevronDown, ChevronsUp, ChevronUp, OctagonAlert } from "@lucide/vue";
 import type { TicketPriority } from "@/services/tickets";
 
-const props = defineProps<{ priority: TicketPriority | null }>();
+const props = defineProps<{
+  priority: TicketPriority | null;
+  /** Where there is no room for the word (a month of the calendar); a screen reader still reads it. */
+  iconOnly?: boolean;
+}>();
 
 /**
  * The icon carries the colour; the word stays quiet so it doesn't compete with the title. Urgent is the
@@ -22,6 +26,6 @@ const shown = computed(() => (props.priority ? PRIORITY[props.priority] : null))
   <!-- The word is shown, not only the icon: a hover hint is slow to appear and phones have none. -->
   <span v-if="shown" :class="['flex shrink-0 items-center gap-0.5 text-[11px] leading-4', shown.text]" data-testid="ticket-priority-icon">
     <component :is="shown.icon" :class="['size-3.5', shown.iconClass]" :stroke-width="2.25" aria-hidden="true" />
-    {{ priority }}<span class="sr-only"> priority</span>
+    <span :class="iconOnly && 'sr-only'">{{ priority }}</span><span class="sr-only"> priority</span>
   </span>
 </template>

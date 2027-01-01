@@ -40,7 +40,7 @@ vi.mock("@/services/boards", async (orig) => ({
 }));
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
-  ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn(), duplicate: vi.fn() },
+  ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn(), duplicate: vi.fn(), moveDueDate: vi.fn() },
 }));
 vi.mock("@/services/activity", async (orig) => {
   const real = await orig<typeof import("@/services/activity")>();
@@ -62,7 +62,7 @@ const success = vi.fn();
 const error = vi.fn();
 const successWithUndo = vi.fn();
 const successWithOpen = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo, successWithOpen }) }));
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo, successWithOpen, dismiss: vi.fn() }) }));
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
@@ -82,6 +82,7 @@ async function mountView(permissions: BoardPermission[], isArchived = false) {
       { path: "/", component: { template: "<div />" } },
       { path: "/b/:prefix/:ticketKey(SOC-\\d+)?", name: "board", component: BoardView },
       { path: "/b/:prefix/backlog/:ticketKey?", name: "board-backlog", component: BoardView },
+      { path: "/b/:prefix/calendar/:ticketKey?", name: "board-calendar", component: BoardView },
       { path: "/b/:prefix/archived/:ticketKey?", name: "board-archived", component: BoardView },
       { path: "/b/:prefix/recurring", name: "board-recurring", component: BoardView },
       { path: "/b/:prefix/activity/:ticketKey?", name: "board-activity", component: BoardView },
@@ -723,5 +724,128 @@ describe("BoardView: a list request that was already running (#147)", () => {
 
     expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
     wrapper.unmount();
+  });
+});
+
+describe("BoardView: the Calendar tab (#256)", () => {
+  const due = (n: number, dueDate: string | null, over: object = {}) =>
+    ({ ...ticket, id: `t${n}`, number: n, key: `SOC-00${n}`, dueDate, version: 1, updatedAt: "2027-01-01T08:00:00Z", badges: { comments: 0 }, ...over }) as unknown as Ticket;
+  const shown = (w: Awaited<ReturnType<typeof mountView>>) => w.findAll("[data-testid=calendar] a").map((a) => a.attributes("data-testid")!.slice("calendar-".length));
+  const on = (w: Awaited<ReturnType<typeof mountView>>, key: string) => w.find(`[data-testid=calendar-${key}]`).element.closest<HTMLElement>("[data-day]")?.dataset.day;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+    setActivePinia(createPinia());
+    vi.useFakeTimers({ now: new Date("2027-01-01T09:00:00Z"), toFake: ["Date"] });
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+    vi.mocked(ticketService.list).mockResolvedValue([
+      due(1, "2027-01-05"), due(2, "2027-01-05", { columnId: "done" }), due(3, "2027-01-06", { columnId: "bl", priority: "High" }), due(4, null),
+    ]);
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  async function openCalendar(permissions = member, address = "/b/SOC/calendar") {
+    const wrapper = await mountView(permissions);
+    await wrapper.vm.$router.push(address);
+    await flushPromises();
+    return wrapper;
+  }
+
+  it("shows the board's dated tickets, done and backlog included, with the board's filters", async () => {
+    const wrapper = await openCalendar();
+    expect(wrapper.get("[data-testid=tab-calendar]").attributes("aria-current") ?? wrapper.get("[data-testid=tab-calendar]").attributes("aria-selected")).toBeTruthy();
+    expect(shown(wrapper)).toEqual(["SOC-001", "SOC-002", "SOC-003"]);
+    expect(wrapper.findComponent({ name: "BoardFilterBar" }).exists()).toBe(true);
+
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High");
+    await flushPromises();
+    expect(shown(wrapper)).toEqual(["SOC-003"]);
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=Low");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(true);
+  });
+
+  it("opens a ticket over the calendar, and closing it keeps the week and the filters", async () => {
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?view=week&date=2027-01-05&priority=High");
+    await wrapper.get("[data-testid=calendar-SOC-003]").trigger("click");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar/SOC-003?view=week&date=2027-01-05&priority=High");
+    wrapper.findComponent({ name: "TicketPanel" }).vm.$emit("close");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar?view=week&date=2027-01-05&priority=High");
+  });
+
+  it("the button of what is shown already changes nothing", async () => {
+    const wrapper = await openCalendar();
+    await wrapper.get("[data-testid=calendar-month]").trigger("click");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar"); // not December, where the first row starts
+    expect(wrapper.get("[data-testid=calendar-title]").text()).toContain("January 2027");
+  });
+
+  it("says so when the filters hide everything in this month, whatever there is in another", async () => {
+    vi.mocked(ticketService.list).mockResolvedValue([due(1, "2027-01-05"), due(2, "2027-03-05", { priority: "High" }), due(3, "2026-12-29", { priority: "High" })]);
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?priority=High");
+    expect(wrapper.get("[data-testid=filters-hide-all]").text()).toContain("No tickets in this month match these filters");
+    expect(wrapper.findComponent({ name: "TicketCalendar" }).props("filtered")).toBe(true);
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-03-01");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(false);
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-05-01"); // nothing there without filters either
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(false);
+  });
+
+  it("saves a drop, and the board has the new date too", async () => {
+    vi.mocked(ticketService.moveDueDate).mockResolvedValue(due(1, "2027-01-15", { version: 2, updatedAt: "2027-01-01T09:00:00Z" }));
+    const wrapper = await openCalendar();
+    wrapper.findComponent({ name: "TicketCalendar" }).vm.$emit("move", due(1, "2027-01-05"), "2027-01-05", "2027-01-15");
+    await wrapper.vm.$nextTick();
+    expect(on(wrapper, "SOC-001")).toBe("2027-01-15"); // before the server has answered
+    await flushPromises();
+    expect(ticketService.moveDueDate).toHaveBeenCalledWith("b1", "t1", "2027-01-05", "2027-01-15");
+    expect(on(wrapper, "SOC-001")).toBe("2027-01-15");
+  });
+
+  it("says where a ticket went that the filters hide on its new day", async () => {
+    vi.mocked(ticketService.moveDueDate).mockResolvedValue(due(1, "2027-02-15", { version: 2, updatedAt: "2027-01-01T09:00:00Z" }));
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?due=week");
+    wrapper.findComponent({ name: "TicketCalendar" }).vm.$emit("move", due(1, "2027-01-05"), "2027-01-05", "2027-02-15");
+    await flushPromises();
+    expect(successWithUndo.mock.lastCall![0]).toContain("Your filters hide it.");
+  });
+
+  it("follows what someone else changes", async () => {
+    const wrapper = await openCalendar();
+    Object.assign(wrapper.findComponent({ name: "TicketPanel" }).vm, { remoteChanged: vi.fn() }); // the stub doesn't have it
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].ticketChanged(due(1, "2027-01-20", { version: 2, updatedAt: "2027-01-01T09:00:00Z" }));
+    await flushPromises();
+    expect(on(wrapper, "SOC-001")).toBe("2027-01-20");
+  });
+
+  it("lets only who can edit tickets drag them", async () => {
+    for (const [permissions, allowed] of [[member, true], [["BoardView"] as BoardPermission[], false]] as const) {
+      const wrapper = await openCalendar([...permissions]);
+      expect(wrapper.findComponent({ name: "TicketCalendar" }).props("canMove")(due(1, "2027-01-05"))).toBe(allowed);
+      wrapper.unmount();
+    }
+  });
+
+  it("says that loading failed instead of that nothing is due", async () => {
+    vi.mocked(ticketService.list).mockRejectedValueOnce({ isAxiosError: true, response: { status: 500, data: { code: "X", message: "Something broke" } } });
+    const wrapper = await openCalendar();
+    expect(wrapper.find("[data-testid=calendar-hint]").exists()).toBe(false);
+    expect(wrapper.find("[data-day]").exists()).toBe(false);
+    expect(wrapper.text().match(/Something broke/g)).toHaveLength(1);
+    await wrapper.get("[data-testid=error-state] button").trigger("click");
+    await flushPromises();
+    expect(shown(wrapper)).toHaveLength(3);
+  });
+
+  it("says so when no ticket has a due date at all", async () => {
+    vi.mocked(ticketService.list).mockResolvedValue([due(4, null)]);
+    expect((await openCalendar()).get("[data-testid=calendar-hint]").text()).toContain("No ticket on this board has a due date yet");
   });
 });

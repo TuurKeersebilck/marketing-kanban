@@ -5,6 +5,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ## Unreleased
 
 ### Added
+- **Calendar**: a new tab on each board, and **Calendar** in the sidebar with all your boards together, show tickets on their due date, by month or by week. Drag a ticket to another day to change its due date, with Undo. Done and backlog tickets are on it too, overdue ones are red, and the filters work as on the board. On a phone it is a list per day (#256)
 - **Duplicate a ticket**: in the ⋯ menu of a card or backlog row, and in the opened ticket. The copy comes right below the original, with its description and images, priority, labels, own fields and assignees; its checklists start unticked. Due date, comments, files and watchers aren't copied. A copy of a done or archived ticket goes to the first To do column (#258)
 - **Search in comments**: the search window (Ctrl+K), the search box on a board and AI assistants also find tickets by what was said in a comment. The window shows the text around it, marked as a comment, after the tickets with the words in their title or description (#259)
 

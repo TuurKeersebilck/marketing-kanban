@@ -19,6 +19,8 @@ const props = defineProps<{
   /** People to filter by: who can be assigned, plus anyone still assigned on the board. */
   people: UserRef[];
   labels: Label[];
+  /** On a page with several boards (the calendar, #256): the boards to choose from, instead of one board's labels and the due date. */
+  boards?: { id: string; name: string }[];
   /** Who is looking: left out of the people list, "Assigned to me" covers them. */
   userId?: string;
 }>();
@@ -27,7 +29,8 @@ const emit = defineEmits<{ change: [filters: Filters] }>();
 type Key = FilterKey;
 type Option = { value: string; label: string; swatch?: string };
 
-const menus = computed<{ key: Key; title: string; options: Option[]; empty?: string }[]>(() => [
+const searchLabel = computed(() => (props.boards ? "Search in these tickets" : "Search this board"));
+const allMenus = computed<{ key: Key; title: string; options: Option[]; empty?: string }[]>(() => [
   {
     key: "assignee",
     title: "Assignee",
@@ -36,6 +39,7 @@ const menus = computed<{ key: Key; title: string; options: Option[]; empty?: str
       { value: NONE, label: "Unassigned" },
     ],
   },
+  { key: "board", title: "Board", options: (props.boards ?? []).map((b) => ({ value: b.id, label: b.name })) },
   {
     key: "label",
     title: "Label",
@@ -57,6 +61,12 @@ const menus = computed<{ key: Key; title: string; options: Option[]; empty?: str
     ],
   },
 ]);
+const menus = computed(() =>
+  allMenus.value.filter((m) => {
+    if (m.key === "board") return (props.boards?.length ?? 0) > 1;
+    return !props.boards || (m.key !== "label" && m.key !== "due");
+  }),
+);
 
 const has = (key: Key, value: string) => (props.filters[key] as string[]).includes(value);
 const set = (key: Key, value: string, on: boolean) => emit("change", toggleFilter(props.filters, key, value, on));
@@ -98,8 +108,8 @@ onBeforeUnmount(() => clearTimeout(timer));
       <Input
         :model-value="text"
         type="search"
-        placeholder="Search this board"
-        aria-label="Search this board"
+        :placeholder="searchLabel"
+        :aria-label="searchLabel"
         :maxlength="MAX_QUERY_LENGTH"
         :class="['h-8 pl-8 shadow-none', text && 'border-ring/70']"
         data-testid="filter-search"

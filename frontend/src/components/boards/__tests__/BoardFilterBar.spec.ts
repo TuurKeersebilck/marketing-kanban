@@ -29,6 +29,17 @@ describe("BoardFilterBar", () => {
     expect(bar.emitted("change")![0]![0]).toEqual(NO_FILTERS);
   });
 
+  it("offers boards instead of labels and due dates on a page with several boards (#256)", async () => {
+    const menus = (bar: ReturnType<typeof mountBar>) => ["assignee", "board", "label", "priority", "due"].filter((m) => bar.find(`[data-testid=filter-${m}]`).exists());
+    const bar = mountBar();
+    expect(menus(bar)).toEqual(["assignee", "label", "priority", "due"]);
+    await bar.setProps({ boards: [{ id: "b1", name: "Social" }, { id: "b2", name: "Website" }] });
+    expect(menus(bar)).toEqual(["assignee", "board", "priority"]);
+    expect(bar.get("[data-testid=filter-search]").attributes("aria-label")).toBe("Search in these tickets");
+    await bar.setProps({ boards: [{ id: "b1", name: "Social" }] }); // nothing to choose
+    expect(menus(bar)).toEqual(["assignee", "priority"]);
+  });
+
   it("has no clear button without filters", () => {
     expect(mountBar().find("[data-testid=filter-clear]").exists()).toBe(false);
   });

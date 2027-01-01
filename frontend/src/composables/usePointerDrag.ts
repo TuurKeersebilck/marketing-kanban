@@ -10,7 +10,7 @@ import { onBeforeUnmount, watch, type Ref } from "vue";
 export const pointerDrag = { forceFallback: true, fallbackOnBody: true, fallbackTolerance: 3 } as const;
 
 /** Stops a click in the current task from reaching anything, then steps aside. */
-function swallowNextClick() {
+export function swallowNextClick() {
   const swallow = (e: Event) => {
     e.preventDefault();
     e.stopPropagation();
