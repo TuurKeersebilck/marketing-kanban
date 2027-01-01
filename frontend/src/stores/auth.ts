@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { useWorkspaceStore } from "./workspace";
 import { restartLive } from "@/services/live";
+import { toApiError } from "@/lib/apiError";
 import { queryClient } from "@/lib/queryClient";
 import { authService, type Me, type WorkspacePermission } from "@/services/auth";
 
@@ -34,10 +35,18 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
-  /** After a refused request: does this browser have a session of the same person? Someone else's doesn't count: nothing of this page may be sent as them. */
-  async function stillSignedIn() {
+  /**
+   * After a refused request: does this browser have a session of the same person? Someone else's doesn't count: nothing of
+   * this page may be sent as them. Undefined when it can't be asked now, such as without a connection.
+   */
+  async function stillSignedIn(): Promise<boolean | undefined> {
     const id = user.value?.id;
-    return id !== undefined && (await authService.me().catch(() => null))?.id === id;
+    if (id === undefined) return false;
+    try {
+      return (await authService.me()).id === id;
+    } catch (e) {
+      return toApiError(e).status === 401 ? false : undefined;
+    }
   }
 
   /** Throws the API error (wrong credentials, too many attempts) for the login form to show. */

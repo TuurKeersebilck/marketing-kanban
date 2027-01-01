@@ -52,7 +52,9 @@ export function installAuthGuard(router: Router) {
   // just changed the password: this browser has a new session then, and the request was sent with the old one (#279).
   setUnauthorizedHandler(async () => {
     const auth = useAuthStore();
-    if (await auth.stillSignedIn()) return true;
+    const still = await auth.stillSignedIn();
+    // Not known: nobody is sent away from what they were typing. The page shows the error, and the next request asks again.
+    if (still !== false) return still === true;
     auth.clear();
     const current = router.currentRoute.value;
     // Not back to a page from an emailed link: that link is used up, and its token stays out of the address.

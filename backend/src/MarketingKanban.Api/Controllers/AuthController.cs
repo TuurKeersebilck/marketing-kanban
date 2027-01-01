@@ -139,7 +139,12 @@ public sealed class AuthController(AuthService auth, PasswordResetService resets
 
     [HttpGet("me")]
     [Authorize]
-    public async Task<ActionResult<MeDto>> Me(CancellationToken ct) => await auth.GetMeAsync(ct);
+    public async Task<ActionResult<MeDto>> Me([FromServices] TimeProvider time, CancellationToken ct)
+    {
+        var me = await auth.GetMeAsync(ct);
+        await AuthCookie.RenewAsync(HttpContext, time);
+        return me;
+    }
 
     /// <summary>Settings → Account (#87): the caller's own display name.</summary>
     [HttpPut("me")]

@@ -100,6 +100,22 @@ describe("api client", () => {
     expect(signedOut).toHaveLength(1);
   });
 
+  it.each(["put", "delete"] as const)("sends a changed profile again too: %s (#279)", async (method) => {
+    setUnauthorizedHandler(() => Promise.resolve(true));
+    const sent = refuseFirst(1);
+    await expect(api.request({ method, url: "/auth/me/avatar" })).resolves.toMatchObject({ status: 200 });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("asking who is signed in is never sent again: that is the question itself", async () => {
+    const handler = vi.fn(() => Promise.resolve(true));
+    setUnauthorizedHandler(handler);
+    const sent = refuseFirst(1);
+    await expect(api.get("/auth/me")).rejects.toMatchObject({ response: { status: 401 } });
+    expect(handler).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+  });
+
   it("asks once for requests that are refused together", async () => {
     const handler = vi.fn(() => new Promise<boolean>((done) => setTimeout(() => done(true), 5)));
     setUnauthorizedHandler(handler);

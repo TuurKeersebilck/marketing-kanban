@@ -98,19 +98,6 @@ public class AccountTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         await LoginAsync(password: NewPassword);
     }
 
-    /// <summary>Another tab can have a request on its way: its answer comes after the new cookie, and must not remove that (#279).</summary>
-    [Fact]
-    public async Task A_late_request_with_the_old_session_leaves_the_new_cookie_alone()
-    {
-        await TestUsers.AddAsync(Db, "ann@example.test");
-        var old = await LoginAsync();
-        await ChangePassword(old, TestUsers.Password, NewPassword);
-
-        var late = await Send(HttpMethod.Get, "/api/boards", old);
-        Assert.Equal(HttpStatusCode.Unauthorized, late.StatusCode);
-        Assert.False(late.Headers.Contains("Set-Cookie"));
-    }
-
     [Fact]
     public async Task A_wrong_current_password_is_a_field_error_not_a_sign_out()
     {

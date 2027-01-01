@@ -44,6 +44,26 @@ describe("a new session with a new password (#279)", () => {
     expect(log).toEqual(["asked /auth/change-password", "answered /auth/change-password", "asked /auth/me", "answered /auth/me"]);
   });
 
+  it("doesn't wait forever for a change that hangs", async () => {
+    // Like the browser: the lock isn't free, and the waiting is given up when its signal says so.
+    const request = vi.fn((_name: string, options: LockOptions) =>
+      new Promise((_, reject) => options.signal!.addEventListener("abort", () => reject(options.signal!.reason as Error))));
+    vi.stubGlobal("navigator", { locks: { request } });
+    const giveUp = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(giveUp.signal);
+    const { log } = server();
+
+    const me = authService.me();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(log).toEqual([]);
+    giveUp.abort();
+    await me;
+
+    expect(log).toEqual(["asked /auth/me", "answered /auth/me"]);
+    expect(timeout).toHaveBeenCalledWith(5000);
+    timeout.mockRestore();
+  });
+
   it("works without the browser's locks", async () => {
     vi.stubGlobal("navigator", {});
     const { log, answerChange } = server();

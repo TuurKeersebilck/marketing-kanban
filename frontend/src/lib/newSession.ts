@@ -12,7 +12,7 @@ export function gettingNewSession<T>(request: () => Promise<T>): Promise<T> {
   return locks()?.request(LOCK, request) ?? request();
 }
 
-/** Waits while a tab of this browser is getting a new session. */
+/** Waits while a tab of this browser is getting a new session. Not forever: when that request hangs, pages still open. */
 export async function newSessionArrived(): Promise<void> {
-  await locks()?.request(LOCK, { mode: "shared" }, () => {});
+  await locks()?.request(LOCK, { mode: "shared", signal: AbortSignal.timeout(5000) }, () => {}).catch(() => {});
 }

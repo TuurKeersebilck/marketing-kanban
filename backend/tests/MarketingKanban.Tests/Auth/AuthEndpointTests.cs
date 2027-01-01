@@ -51,9 +51,9 @@ public class AuthEndpointTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
         Assert.Contains("samesite=strict", cookie);
         Assert.Contains("path=/", cookie);
         Assert.DoesNotContain("domain=", cookie);
-        // Persistent, so closing the browser doesn't sign out: about 14 days ahead.
+        // Persistent, so closing the browser doesn't sign out: a year ahead. The server ends an unused session after 14 days itself.
         var expires = DateTimeOffset.Parse(cookie.Split("expires=")[1].Split(';')[0]);
-        Assert.InRange(expires, DateTimeOffset.UtcNow.AddDays(13), DateTimeOffset.UtcNow.AddDays(15));
+        Assert.InRange(expires, DateTimeOffset.UtcNow.AddDays(364), DateTimeOffset.UtcNow.AddDays(366));
 
         var body = await Json(response);
         Assert.Equal("admin@example.test", body.GetProperty("email").GetString());

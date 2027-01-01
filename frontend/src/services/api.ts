@@ -35,14 +35,15 @@ export function resetUnauthorizedHandler() {
 }
 
 /**
- * True for calls to /api/auth/*. Mirrors how Axios builds the URL: a relative URL is appended to
- * the "/api" baseURL whether or not it starts with "/" ("/auth/login" and "auth/login" both become
- * "/api/auth/login"); an absolute URL is used as is.
+ * True for calls to /api/auth/*, where a 401 is an ordinary answer: a wrong password, or nobody signed in. Not for
+ * changing your profile there, which needs a session like everything else. Mirrors how Axios builds the URL: a
+ * relative URL is appended to the "/api" baseURL whether or not it starts with "/" ("/auth/login" and "auth/login"
+ * both become "/api/auth/login"); an absolute URL is used as is.
  */
-export function isAuthEndpoint(url: string | undefined): boolean {
+export function isAuthEndpoint(url: string | undefined, method = "get"): boolean {
   if (!url) return false;
   const path = /^[a-z][a-z\d+.-]*:\/\//i.test(url) ? new URL(url).pathname : `/api/${url.replace(/^\/+/, "")}`;
-  return path.startsWith("/api/auth/");
+  return path.startsWith("/api/auth/") && !(path.startsWith("/api/auth/me") && method !== "get");
 }
 
 let asking: Promise<boolean> | null = null;
@@ -55,7 +56,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const request = error.config as (InternalAxiosRequestConfig & { sentAgain?: boolean }) | undefined;
-    if (error.response?.status === 401 && request && !isAuthEndpoint(request.url) && (await hasSessionAfterAll()) && !request.sentAgain) {
+    if (error.response?.status === 401 && request && !isAuthEndpoint(request.url, request.method) && (await hasSessionAfterAll()) && !request.sentAgain) {
       request.sentAgain = true;
       return api(request);
     }

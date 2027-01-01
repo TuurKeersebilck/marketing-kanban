@@ -32,7 +32,7 @@ public sealed class AuthService(
     Realtime.IBoardEvents events,
     TimeProvider time)
 {
-    /// <summary>Sessions unused this long are gone; matches the cookie's sliding lifetime.</summary>
+    /// <summary>Sessions unused this long are gone. Counted here only: the cookie itself lasts longer (#279).</summary>
     public static readonly TimeSpan SessionIdleLifetime = TimeSpan.FromDays(14);
     private static readonly TimeSpan LastSeenResolution = TimeSpan.FromHours(1);
 
