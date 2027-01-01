@@ -150,8 +150,7 @@ public static class GoogleSignIn
             var signedIn = await auth.StartSessionAsync(user, ct)
                 ?? await auth.StartSessionAsync(await service.SignInAsync(google, ct), ct)
                 ?? throw GoogleSignInService.NotConnected();
-            await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn),
-                new AuthenticationProperties { IsPersistent = true });
+            await AuthCookie.SignInAsync(http, signedIn);
             Return(http, ctx.Properties, null);
         }
         catch (DomainException ex)

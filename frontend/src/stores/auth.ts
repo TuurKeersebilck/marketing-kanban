@@ -34,6 +34,12 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
+  /** After a refused request: does this browser have a session of the same person? Someone else's doesn't count: nothing of this page may be sent as them. */
+  async function stillSignedIn() {
+    const id = user.value?.id;
+    return id !== undefined && (await authService.me().catch(() => null))?.id === id;
+  }
+
   /** Throws the API error (wrong credentials, too many attempts) for the login form to show. */
   async function login(email: string, password: string) {
     user.value = await authService.login(email, password);
@@ -56,5 +62,5 @@ export const useAuthStore = defineStore("auth", () => {
   /** For showing or hiding actions only: the backend checks every permission itself. */
   const can = (permission: WorkspacePermission) => user.value?.workspacePermissions.includes(permission) ?? false;
 
-  return { user, checked, isSignedIn, fetchMe, login, logout, clear, can };
+  return { user, checked, isSignedIn, fetchMe, stillSignedIn, login, logout, clear, can };
 });

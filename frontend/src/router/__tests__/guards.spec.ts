@@ -135,6 +135,7 @@ describe("auth guard", () => {
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
     await router.push("/settings/notifications");
+    vi.mocked(authService.me).mockRejectedValue(new Error("401"));
     api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
       Promise.reject(new AxiosError("fail", "ERR", config, {}, {
         status: 401, data: {}, statusText: "", headers: {}, config: { ...config, headers: new AxiosHeaders() },
@@ -146,12 +147,35 @@ describe("auth guard", () => {
     expect(assign).toHaveBeenCalledWith("/login?redirect=%2Fsettings%2Fnotifications");
   });
 
+  it.each([
+    ["the same person: stays, and sends it again", me.id, 2],
+    ["someone else: never sends it as them", "2", 1],
+  ])("a 401 while this browser has another session by now, of %s (#279)", async (_, id, times) => {
+    const assign = vi.spyOn(browser, "assign").mockClear().mockImplementation(() => {});
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+    await router.push("/settings/notifications");
+    vi.mocked(authService.me).mockResolvedValue({ ...me, id });
+    let sent = 0;
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      const response = { status: ++sent === 1 ? 401 : 200, data: {}, statusText: "", headers: {}, config };
+      return sent === 1 ? Promise.reject(new AxiosError("fail", "ERR", config, {}, response)) : Promise.resolve(response);
+    };
+
+    await api.post("/tickets/1/comments", { body: "Hello" }).catch(() => {});
+
+    expect(sent).toBe(times);
+    expect(assign).toHaveBeenCalledTimes(times === 2 ? 0 : 1);
+    expect(useAuthStore().isSignedIn).toBe(times === 2);
+  });
+
   it("a 401 on the page of an emailed link never keeps that link", async () => {
     const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
     await router.push("/reset-password#used-token");
     expect(router.currentRoute.value.name).toBe("reset-password");
+    vi.mocked(authService.me).mockRejectedValue(new Error("401"));
     api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
       Promise.reject(new AxiosError("fail", "ERR", config, {}, {
         status: 401, data: {}, statusText: "", headers: {}, config: { ...config, headers: new AxiosHeaders() },

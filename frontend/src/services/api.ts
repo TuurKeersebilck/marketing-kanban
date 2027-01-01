@@ -1,4 +1,4 @@
-import axios, { type AxiosError } from "axios";
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 
 /**
  * The one Axios instance. Views and stores never call Axios directly: they call a service in
@@ -13,17 +13,18 @@ export const api = axios.create({
   },
 });
 
-type UnauthorizedHandler = () => void;
+/** Answers whether there is a session after all: then the request is sent again. */
+type UnauthorizedHandler = () => Promise<boolean>;
 
 /**
  * Does nothing until the auth layer (#7) installs its handler (clear the session, go to the login
  * page). Redirecting before a login page exists would only land on "Not found".
  */
-const noop: UnauthorizedHandler = () => {};
+const noop: UnauthorizedHandler = () => Promise.resolve(false);
 
 let onUnauthorized: UnauthorizedHandler = noop;
 
-/** The auth layer registers what a 401 means (clear the session store, redirect to login). */
+/** The auth layer registers what a 401 means (a new session by now, or clear the session store and redirect to login). */
 export function setUnauthorizedHandler(handler: UnauthorizedHandler) {
   onUnauthorized = handler;
 }
@@ -44,12 +45,20 @@ export function isAuthEndpoint(url: string | undefined): boolean {
   return path.startsWith("/api/auth/");
 }
 
+let asking: Promise<boolean> | null = null;
+/** A page's requests are refused together: they share one answer. */
+const hasSessionAfterAll = () => (asking ??= onUnauthorized().finally(() => (asking = null)));
+
 // The single global 401 handler. Auth endpoints are skipped: a failed login is a normal error
-// the login form shows, not an expired session.
+// the login form shows, not an expired session. Sending it again is safe, also for a change: a 401 did nothing.
 api.interceptors.response.use(
   (response) => response,
-  (error: AxiosError) => {
-    if (error.response?.status === 401 && !isAuthEndpoint(error.config?.url)) onUnauthorized();
+  async (error: AxiosError) => {
+    const request = error.config as (InternalAxiosRequestConfig & { sentAgain?: boolean }) | undefined;
+    if (error.response?.status === 401 && request && !isAuthEndpoint(request.url) && (await hasSessionAfterAll()) && !request.sentAgain) {
+      request.sentAgain = true;
+      return api(request);
+    }
     return Promise.reject(error);
   },
 );

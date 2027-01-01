@@ -77,7 +77,7 @@ public class AccessDuringChangeTests(PostgresFixture fixture) : DatabaseTestBase
         var signingIn = NewContext();
         await using var tx = await signingIn.Database.BeginTransactionAsync();
         await signingIn.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Users" WHERE "Id" = {ann.Id} FOR NO KEY UPDATE""");
-        await TestUsers.AddSessionAsync(signingIn, ann);
+        var opened = await TestUsers.AddSessionAsync(signingIn, ann);
         var changing = how switch
         {
             "change" => Api.CreateClient().As(ann.Id).PostAsJsonAsync("/api/auth/change-password", new { currentPassword = TestUsers.Password, newPassword = NewPassword }),
@@ -89,7 +89,8 @@ public class AccessDuringChangeTests(PostgresFixture fixture) : DatabaseTestBase
 
         var changed = await changing;
         Assert.True(changed.IsSuccessStatusCode, await changed.Content.ReadAsStringAsync());
-        Assert.Equal(0, await NewContext().UserSessions.CountAsync());
+        Assert.False(await NewContext().UserSessions.AnyAsync(s => s.Id == opened));
+        Assert.Equal(how == "change" ? 1 : 0, await NewContext().UserSessions.CountAsync()); // the new one of who changed it (#279)
     }
 
     [Fact]

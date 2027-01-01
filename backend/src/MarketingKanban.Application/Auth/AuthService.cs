@@ -81,11 +81,9 @@ public sealed class AuthService(
             .Where(s => s.UserId == userId && s.LastSeenAt < now - SessionIdleLifetime)
             .ExecuteDeleteAsync(cancellationToken);
 
-        var session = new UserSession { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now, LastSeenAt = now };
-        db.UserSessions.Add(session);
-        await db.SaveChangesAsync(cancellationToken);
+        var signedIn = await db.OpenSessionAsync(userId, now, cancellationToken);
         await tx.CommitAsync(cancellationToken);
-        return new SignedIn(userId, session.Id);
+        return signedIn;
     }
 
     /// <summary>Ends one session and its live connections. Unknown ids are ignored, so logout is always safe to repeat.</summary>

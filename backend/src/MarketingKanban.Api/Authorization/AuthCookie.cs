@@ -37,10 +37,17 @@ public static class AuthCookie
         ],
         CookieAuthenticationDefaults.AuthenticationScheme));
 
+    /// <summary>Gives the browser this session. Persistent: the cookie outlives a browser restart for its sliding 14 days, like the session row.</summary>
+    public static Task SignInAsync(HttpContext http, SignedIn signedIn) =>
+        http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, Principal(signedIn), new AuthenticationProperties { IsPersistent = true });
+
     public static Guid? SessionId(ClaimsPrincipal principal) =>
         Guid.TryParse(principal.FindFirstValue(SessionClaim), out var id) ? id : null;
 
-    /// <summary>A cookie whose session was logged out, expired or whose user was disabled is dropped.</summary>
+    /// <summary>
+    /// A cookie whose session was logged out, expired or whose user was disabled doesn't count. The browser keeps it: this may
+    /// be a late request with the session from before a new password, and removing the cookie would remove the new one (#279).
+    /// </summary>
     private static async Task ValidateAsync(CookieValidatePrincipalContext ctx)
     {
         var principal = ctx.Principal;
@@ -51,9 +58,6 @@ public static class AuthCookie
                 .IsSessionValidAsync(userId, sessionId, ctx.HttpContext.RequestAborted);
 
         if (!valid)
-        {
             ctx.RejectPrincipal();
-            await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        }
     }
 }

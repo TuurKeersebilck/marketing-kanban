@@ -1,4 +1,5 @@
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Domain.Entities;
 using MarketingKanban.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,8 +18,8 @@ public sealed record ProvenUser(Guid Id, string? Stamp);
 /// <item>A change holds the account first, then ends the sessions, and then what was given from them. Keep that order: another
 /// one lets something through, or makes two requests wait for each other</item>
 /// </list>
-/// All of it inside the caller's transaction. Someone who changes their own password stays signed in there, so a copy of that
-/// very session keeps working too: during the change, and after it.
+/// All of it inside the caller's transaction. Someone who changes their own password gets a new session in it: the one they
+/// had ends like the others, and a copy of it too (#279).
 /// </summary>
 internal static class WayIn
 {
@@ -32,6 +33,15 @@ internal static class WayIn
         var stamps = await db.Database.SqlQuery<string>(
             $"""SELECT coalesce("SecurityStamp", '') AS "Value" FROM "Users" WHERE "Id" = {user.Id} AND NOT "IsDisabled" FOR NO KEY UPDATE""").ToListAsync(ct);
         return stamps.Count == 1 && stamps[0] == (user.Stamp ?? "");
+    }
+
+    /// <summary>A new session, for someone whose account is held. The caller commits.</summary>
+    public static async Task<SignedIn> OpenSessionAsync(this IAppDbContext db, Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        var session = new UserSession { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now, LastSeenAt = now };
+        db.UserSessions.Add(session);
+        await db.SaveChangesAsync(ct);
+        return new SignedIn(userId, session.Id);
     }
 
     /// <summary>For giving access from a session, which has to be there still.</summary>

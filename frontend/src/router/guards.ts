@@ -48,11 +48,15 @@ export function installAuthGuard(router: Router) {
     return { name: "login", query: to.fullPath === "/" ? {} : { redirect: to.fullPath } };
   });
 
-  // An expired or ended session on any API call: forget the user and reload into the login page.
-  setUnauthorizedHandler(() => {
-    useAuthStore().clear();
+  // An expired or ended session on any API call: forget the user and reload into the login page. Unless another tab
+  // just changed the password: this browser has a new session then, and the request was sent with the old one (#279).
+  setUnauthorizedHandler(async () => {
+    const auth = useAuthStore();
+    if (await auth.stillSignedIn()) return true;
+    auth.clear();
     const current = router.currentRoute.value;
     // Not back to a page from an emailed link: that link is used up, and its token stays out of the address.
     if (current.name !== "login") browser.assign(loginUrl(current.meta.public ? undefined : current.fullPath));
+    return false;
   });
 }
