@@ -660,6 +660,10 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var ticket = await OkAsync(client, "get_ticket", new { ticket = "SOC-001" });
         Assert.Equal("<p>Press &lt;Enter&gt; to send<br>Mail Jan &lt;jan@example.com&gt;</p><p>if (a&lt;b &amp;&amp; c&gt;d)</p>", ticket.GetProperty("descriptionHtml").GetString());
         Assert.Contains("See &lt;https://example.com&gt;", Assert.Single(ticket.GetProperty("comments").EnumerateArray()).GetProperty("html").GetString());
+
+        var hit = Assert.Single((await OkAsync(client, "search_tickets", new { query = "see <https" })).EnumerateArray()); // in the comment (#259)
+        Assert.Equal(("SOC-001", "See <https://example.com>", true),
+            (hit.GetProperty("ticket").GetString(), hit.GetProperty("snippet").GetString(), hit.GetProperty("inComment").GetBoolean()));
     }
 
     [Fact]

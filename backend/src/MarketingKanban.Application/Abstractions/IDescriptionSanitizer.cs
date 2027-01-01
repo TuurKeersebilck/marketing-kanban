@@ -51,7 +51,7 @@ public interface IDescriptionSanitizer
     /// <summary>A sanitized comment with the mentions of this one person written as "@Name", and the others left as they are (#240).</summary>
     string RenameMention(string html, Guid userId, string name);
 
-    /// <summary>The words of a sanitized description, blocks separated by a space, for search. Null for none.</summary>
+    /// <summary>The words of a sanitized description or comment, blocks separated by a space, for search. Null for none.</summary>
     string? PlainText(string? html);
 
     /// <summary>Checklist items of a sanitized description, and how many are ticked.</summary>

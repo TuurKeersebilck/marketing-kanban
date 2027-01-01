@@ -14,6 +14,9 @@ public class Comment : IDeletable
     public Guid TicketId { get; set; }
     public Guid AuthorId { get; set; }
     public string Body { get; set; } = "";
+
+    /// <summary>The words of <see cref="Body"/> without markup, for search (#259). Written with it (CommentBody.SetBody), never sent whole.</summary>
+    public string? BodyText { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>The last time the author changed the text; null when it never was.</summary>

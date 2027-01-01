@@ -5,6 +5,7 @@ using MarketingKanban.Application.Activity;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Boards;
+using MarketingKanban.Application.Comments;
 using MarketingKanban.Application.Invites;
 using MarketingKanban.Application.Notifications;
 using MarketingKanban.Application.Recurring;
@@ -166,7 +167,7 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
         {
             var body = sanitizer.RenameMention(comment.Body, userId, User.ErasedName);
             // The name can be longer than theirs, and the comment as long as it may be.
-            comment.Body = body.Length <= Comment.MaxBodyLength ? body : sanitizer.RenameMention(comment.Body, userId, "?");
+            comment.SetBody(body.Length <= Comment.MaxBodyLength ? body : sanitizer.RenameMention(comment.Body, userId, "?"), sanitizer);
             await notifier.UpdateCommentAsync(comment.Id, comment.Body, ct);
             var excerpt = TicketNotifier.Excerpt(comment.Body);
             await db.Deletions.Where(d => d.Kind == DeletedKind.Comment && d.ItemId == comment.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.Name, excerpt), ct);

@@ -6,9 +6,16 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ### Added
 - **Duplicate a ticket**: in the ⋯ menu of a card or backlog row, and in the opened ticket. The copy comes right below the original, with its description and images, priority, labels, own fields and assignees; its checklists start unticked. Due date, comments, files and watchers aren't copied. A copy of a done or archived ticket goes to the first To do column (#258)
+- **Search in comments**: the search window (Ctrl+K), the search box on a board and AI assistants also find tickets by what was said in a comment. The window shows the text around it, marked as a comment, after the tickets with the words in their title or description (#259)
 
 ### Changed
 - **One email for changes to several tickets**: what happens within five minutes now comes in one email per person, with each ticket and its changes under each other. Moving three tickets to Done sent every watcher three emails. A ticket you are mentioned on keeps an email of its own, so a question to you doesn't get lost in a list. The bell and the due-date reminders stay as they were (#262)
+- With a lot of comments the first start takes a little longer: about fifteen seconds for 100,000 comments on a Raspberry Pi 5 (#259)
+- The search window shows the text around a match on lines of its own. Next to the name of the board the match itself often fell off (#259)
+
+### Fixed
+- Enter right after typing in the search window (Ctrl+K) opens the first result, also when you press it before the results are there. Nothing happened then, or a result of the text before opened (#259)
+- An update that needs more than 30 seconds for one step in the database, with a lot of data, no longer gives up and fails the same way at every start (#259)
 
 ## 0.14.0 (2026-12-29)
 

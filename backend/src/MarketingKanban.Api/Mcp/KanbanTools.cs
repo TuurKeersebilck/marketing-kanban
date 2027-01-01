@@ -20,7 +20,7 @@ namespace MarketingKanban.Api.Mcp;
 
 public sealed record McpBoard(string Prefix, string Name, bool IsArchived);
 public sealed record McpBoardDetails(string Prefix, string Name, bool IsArchived, IReadOnlyList<string> Columns, IReadOnlyList<string> Labels, IReadOnlyList<string> People);
-public sealed record McpSearchHit(string Ticket, string Title, string Board, string Column, bool IsArchived, string? Snippet, string Url);
+public sealed record McpSearchHit(string Ticket, string Title, string Board, string Column, bool IsArchived, string? Snippet, bool InComment, string Url);
 public sealed record McpTicketRow(string Ticket, string Title, string Board, string Column, string? DueDate, string? Priority, IReadOnlyList<string> Assignees, IReadOnlyList<string> Labels, string Url);
 public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tickets);
 /// <summary>One of the board's own fields that is filled in on the ticket (#197).</summary>
@@ -76,10 +76,10 @@ public sealed partial class KanbanTools(
     }
 
     [McpServerTool(Name = "search_tickets", Title = "Search tickets", ReadOnly = true, OpenWorld = false)]
-    [Description("Finds tickets on all boards by key, title or description text. At most 20, best first.")]
+    [Description("Finds tickets on all boards by key, or by the text of the title, description or comments. At most 20, best first. InComment: found in a comment, which the snippet is from.")]
     public async Task<IReadOnlyList<McpSearchHit>> SearchTickets([Description("At least 2 characters, at most 100")] string query, CancellationToken ct) =>
         (await search.SearchAsync(query, ct)).Select(r =>
-            new McpSearchHit(r.Key, r.Title, r.BoardName, r.ColumnName, r.IsArchived, r.Snippet, Url(r.BoardPrefix, r.Key))).ToList();
+            new McpSearchHit(r.Key, r.Title, r.BoardName, r.ColumnName, r.IsArchived, r.Snippet, r.InComment, Url(r.BoardPrefix, r.Key))).ToList();
 
     [McpServerTool(Name = "my_tasks", Title = "My tasks", ReadOnly = true, OpenWorld = false)]
     [Description("Open tickets assigned to the user on all boards, soonest due first. Also gives today's date in the team's timezone.")]

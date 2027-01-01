@@ -106,7 +106,11 @@ try
     if (app.Configuration.GetValue("MIGRATE_ON_STARTUP", true))
     {
         using var scope = app.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+        // Not the 30 seconds of a request: filling a new column or index can take longer with a lot of data, and giving up
+        // would undo it and fail the same way at every start.
+        database.SetCommandTimeout(TimeSpan.FromHours(1));
+        database.Migrate();
     }
 
     if (app.Configuration.GetValue("BOOTSTRAP_ADMIN", true))

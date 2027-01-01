@@ -268,6 +268,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasMaxLength(10000)
                         .HasColumnType("character varying(10000)");
 
+                    b.Property<string>("BodyText")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -289,6 +292,11 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
+
+                    b.HasIndex("BodyText");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("BodyText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("BodyText"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("TicketId", "CreatedAt");
 
