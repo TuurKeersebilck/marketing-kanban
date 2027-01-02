@@ -128,13 +128,13 @@ describe("in-app help (#65)", () => {
 
     it("answers from the help pages and opens the answer's section", async () => {
       await open("/help");
-      await ask("who can create a board");
+      await ask("who can edit tickets");
 
       const answers = wrapper!.findAll("[data-testid=help-answer]");
       expect(answers.length).toBeGreaterThan(0);
-      expect(answers[0]!.text()).toContain("Create boards: Workspace Admin.");
+      expect(answers[0]!.text()).toContain("Edit, move, assign, label and archive tickets: Workspace Admin");
       expect(answers[0]!.attributes("href")).toBe("/help/roles#who-can-do-what");
-      expect(answers[0]!.findAll("mark").map((m) => m.text())).toContain("Create");
+      expect(answers[0]!.findAll("mark").map((m) => m.text())).toContain("Edit");
 
       await answers[0]!.trigger("click");
       await settle();

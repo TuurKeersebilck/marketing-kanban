@@ -5,17 +5,17 @@ import type { Component } from "vue";
  * set (business-rules in the vault); change a page when the behaviour it describes changes.
  */
 export const HELP_TOPICS = [
-  { slug: "boards", title: "Boards and columns", summary: "Boards, ticket keys, columns and what their categories mean, and who changed what." },
+  { slug: "boards", title: "Boards and columns", summary: "Boards, their columns, members, own fields and description templates, importing from Trello, and who changed what." },
   { slug: "tickets", title: "Tickets and the side panel", summary: "Creating tickets, the fields, due dates, saving, and changing several at once." },
   { slug: "backlog", title: "Backlog and drag-and-drop", summary: "Planning in the backlog, moving cards, and using a phone." },
   { slug: "people", title: "Assignees, swimlanes and watchers", summary: "Who works on a ticket, grouping by person, and who gets told." },
   { slug: "finding", title: "Labels, filters and search", summary: "Labels, the filter bar, saved filters, searching, My tasks, and the calendar, also in your own." },
-  { slug: "writing", title: "Descriptions, comments and files", summary: "Formatting, images, comments and attachments." },
+  { slug: "writing", title: "Descriptions, comments and files", summary: "Formatting, starting from a template, images, comments and attachments." },
   { slug: "archive", title: "Archive or delete", summary: "Archiving, restoring, deleting, auto-archive and archived boards." },
   { slug: "recurring", title: "Recurring tickets", summary: "Tickets that create themselves on a schedule." },
   { slug: "notifications", title: "Notifications and reminders", summary: "Which emails you get and how to change them." },
   { slug: "assistants", title: "AI assistants", summary: "Letting Claude or another assistant read and update tickets for you." },
-  { slug: "roles", title: "Roles and permissions", summary: "Who can do what, inviting people, and your own account." },
+  { slug: "roles", title: "Roles and permissions", summary: "Who can do what, inviting people, the workspace's settings, and your own account." },
 ] as const;
 
 export type HelpTopic = (typeof HELP_TOPICS)[number]["slug"];

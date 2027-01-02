@@ -53,7 +53,7 @@ public sealed class BoardMemberService(IAppDbContext db, IAccessService access, 
         }
         await tx.CommitAsync(ct);
         await events.AccessChangedAsync(userId, ct);
-        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity page open
         return await GetAsync(boardId, userId, ct);
     }
 

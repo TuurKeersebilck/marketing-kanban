@@ -209,6 +209,43 @@ public class BoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
+    public async Task A_board_admin_writes_a_subtitle_that_everyone_on_the_board_sees()
+    {
+        var boardAdmin = await TestUsers.AddAsync(Db, "lead@example.test");
+        var member = await TestUsers.AddAsync(Db, "member@example.test");
+        var board = await AddBoardAsync("MKT", members: [(boardAdmin, BoardRole.Admin), (member, BoardRole.Member)]);
+        Task<HttpResponseMessage> Put(User user, object body) => As(user).PutAsJsonAsync($"/api/boards/{board.Id}", body);
+        async Task<string?> Shown() => (await Json(await As(member).GetAsync($"/api/boards/{board.Id}"))).GetProperty("subtitle").GetString();
+        Assert.Null(await Shown());
+
+        // One line, whatever was pasted. Plain text: the page shows it as text, so nothing is taken out.
+        var saved = await Put(boardAdmin, new { name = "Marketing", prefix = "MKT", subtitle = "  The <b>plan</b>:\n\t https://example.com/plan?a=1&b=2 \0 " });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal("The <b>plan</b>: https://example.com/plan?a=1&b=2", (await Json(saved)).GetProperty("subtitle").GetString());
+
+        // A page from before the subtitle existed doesn't send it: a rename there keeps it.
+        Assert.Equal(HttpStatusCode.OK, (await Put(boardAdmin, new { name = "Team", prefix = "MKT" })).StatusCode);
+        Assert.Equal("The <b>plan</b>: https://example.com/plan?a=1&b=2", await Shown());
+
+        // And a page that only changes the subtitle doesn't put back a name that someone else changed.
+        Assert.Equal(HttpStatusCode.OK, (await Put(boardAdmin, new { subtitle = "Plan" })).StatusCode);
+        var only = await NewContext().Boards.SingleAsync();
+        Assert.Equal(("Team", "MKT", "Plan"), (only.Name, only.Prefix, only.Subtitle));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put(boardAdmin, new { name = " " })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Put(member, new { name = "Team", prefix = "MKT", subtitle = "Mine" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Put(boardAdmin, new { name = "Team", prefix = "MKT", subtitle = new string('a', Board.MaxSubtitleLength) })).StatusCode);
+        var tooLong = await Put(boardAdmin, new { name = "Other", prefix = "MKT", subtitle = new string('b', Board.MaxSubtitleLength + 1) });
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        Assert.True((await Json(tooLong)).GetProperty("errors").TryGetProperty("subtitle", out _));
+        Assert.Equal(new string('a', Board.MaxSubtitleLength), await Shown());
+
+        Assert.Equal(HttpStatusCode.OK, (await Put(boardAdmin, new { name = "Team", prefix = "MKT", subtitle = " \0 " })).StatusCode);
+        var stored = await NewContext().Boards.SingleAsync();
+        Assert.Equal(("Team", null), (stored.Name, stored.Subtitle));
+    }
+
+    [Fact]
     public async Task A_board_admin_renames_but_their_prefix_is_ignored()
     {
         var boardAdmin = await TestUsers.AddAsync(Db, "lead@example.test");

@@ -45,7 +45,7 @@ public sealed class AutoArchiveService(IAppDbContext db, IAccessService access, 
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
-        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity page open
         return new AutoArchiveDto(days, days is { } d ? await Due(boardId, await CutoffAsync(d, ct)).CountAsync(ct) : 0);
     }
 

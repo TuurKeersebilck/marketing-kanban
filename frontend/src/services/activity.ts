@@ -17,10 +17,10 @@ export type BoardAction =
   | "Added" | "Renamed" | "Changed" | "Moved" | "Archived" | "Unarchived" | "Paused" | "Resumed" | "Hidden" | "Shown" | "Joined"
   | "Left" | "Deleted" | "Restored" | "DeletedForGood" | "Imported";
 export type BoardDetail =
-  | "Prefix" | "AutoArchive" | "Category" | "Color" | "Option" | "Text" | "Role" | "Schedule" | "StartDate" | "Column" | "Priority"
+  | "Prefix" | "Subtitle" | "AutoArchive" | "Category" | "Color" | "Option" | "Text" | "Role" | "Schedule" | "StartDate" | "Column" | "Priority"
   | "Description" | "Assignees" | "Labels";
 
-/** One line of the board's Activity tab (#232): a change to a ticket (`ticketChange`) or to the board (`subject`, `action`). */
+/** One line of the board's Activity page (#232): a change to a ticket (`ticketChange`) or to the board (`subject`, `action`). */
 export interface ActivityLine {
   id: string;
   /** Order within one moment; for the next page. */

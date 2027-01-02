@@ -3,7 +3,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, Columns3, Inbox, List, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
+import { Archive, ArrowLeft, Columns3, Inbox, List, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
 import TicketCalendar from "@/components/calendar/TicketCalendar.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
@@ -39,6 +39,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import BoardMark from "@/components/common/BoardMark.vue";
+import BoardSubtitle from "@/components/boards/BoardSubtitle.vue";
 import { Button } from "@/components/ui/button";
 import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -99,7 +100,7 @@ usePageTitle(title);
 /**
  * One view for every tab: the board shows every column except the Backlog, the Backlog tab only that
  * one, Calendar both on their due date (#256), Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity
- * what happened on the board (#232) and what was deleted (#231).
+ * what happened on the board (#232) and what was deleted (#231): that one has no tab, Board settings opens it (#287).
  */
 const TABS = { board: "board", "board-backlog": "backlog", "board-calendar": "calendar", "board-archived": "archived", "board-recurring": "recurring", "board-activity": "activity" } as const;
 const tab = computed(() => TABS[route.name as keyof typeof TABS] ?? "board");
@@ -111,7 +112,6 @@ const tabs = computed(() => {
     { id: "calendar", label: "Calendar", to: `${base}/calendar` },
     { id: "archived", label: "Archived", to: `${base}/archived` },
     { id: "recurring", label: "Recurring", to: `${base}/recurring` },
-    ...(can("BoardManage") ? [{ id: "activity", label: "Activity", to: `${base}/activity` }] : []),
   ];
 });
 const boardColumns = computed(() => board.value?.columns.filter((c) => c.category !== "Backlog") ?? []);
@@ -1030,6 +1030,9 @@ async function onRestore() {
         </div>
       </div>
 
+      <!-- Under the name, not under the monogram; on a phone it needs the whole width. -->
+      <BoardSubtitle v-if="board.subtitle" :text="board.subtitle" class="px-4 pt-1.5 sm:pt-0.5 sm:pr-6 sm:pl-18" />
+
       <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
       <nav
         class="scrollbar-hidden flex items-end gap-4 overflow-x-auto overflow-y-hidden sm:gap-5 px-4 pt-2 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
@@ -1114,7 +1117,19 @@ async function onRestore() {
       </div>
 
       <div v-else-if="tab === 'activity'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
-        <BoardActivity v-if="can('BoardManage')" :key="board.id" :board-id="board.id" :prefix="board.prefix" @restored="reloadBoard" />
+        <div v-if="can('BoardManage')" class="flex min-h-full flex-col gap-4">
+          <div>
+            <RouterLink
+              :to="`/b/${board.prefix}/settings`"
+              class="-ml-2 flex h-8 w-fit items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/80"
+              data-testid="activity-back"
+            >
+              <ArrowLeft class="size-4" /> Back to Board settings
+            </RouterLink>
+            <h3 class="mt-2 font-display text-lg font-semibold tracking-tight">Activity</h3>
+          </div>
+          <BoardActivity :key="board.id" class="flex-1" :board-id="board.id" :prefix="board.prefix" @restored="reloadBoard" />
+        </div>
         <div v-else class="flex min-h-full flex-col" data-testid="activity-not-allowed">
           <EmptyState
             :icon="Lock"

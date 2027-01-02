@@ -28,7 +28,7 @@ const preview: TrelloPreview = {
   ],
   members: [{ id: "m1", name: "Robert", cards: 4, comments: 0 }, { id: "m2", name: "Carol", cards: 0, comments: 1 }],
 };
-const board = { id: "b1", name: "Spring", prefix: "SPR", isArchived: false, prefixLocked: true, fields: [], columns: [], permissions: [] };
+const board = { id: "b1", name: "Spring", subtitle: null, prefix: "SPR", isArchived: false, prefixLocked: true, fields: [], columns: [], permissions: [] };
 const refusal = (code: string, message: string, errors?: Record<string, string[]>) =>
   new AxiosError("no", "ERR", undefined, undefined, { status: 400, data: { code, message, errors }, statusText: "", headers: {}, config: { headers: new AxiosHeaders() } });
 

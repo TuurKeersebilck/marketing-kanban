@@ -9,6 +9,7 @@ public sealed class BoardConfiguration : IEntityTypeConfiguration<Board>
     public void Configure(EntityTypeBuilder<Board> builder)
     {
         builder.Property(b => b.Name).HasMaxLength(Board.MaxNameLength).IsRequired();
+        builder.Property(b => b.Subtitle).HasMaxLength(Board.MaxSubtitleLength);
         builder.Property(b => b.Prefix).HasMaxLength(6).IsRequired();
         builder.HasIndex(b => b.Prefix).IsUnique();
         builder.Ignore(b => b.PrefixLocked);

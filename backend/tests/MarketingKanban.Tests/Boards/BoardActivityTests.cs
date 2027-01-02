@@ -19,7 +19,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace MarketingKanban.Tests.Boards;
 
-/// <summary>The board's Activity tab (#232): what is written down, who sees it, how it is filtered and paged.</summary>
+/// <summary>The board's Activity page (#232): what is written down, who sees it, how it is filtered and paged.</summary>
 [Collection(DatabaseCollection.Name)]
 public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 {
@@ -132,6 +132,9 @@ public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixt
         await SetUpAsync();
         await Logs(() => Put("", new { name = "Social media", prefix = "SOC" }), "anna: Board Renamed Social media [Social > Social media]");
         await Logs(() => Put("", new { name = "Social media", prefix = "SM" }, _owner), "owner: Board Changed Prefix Social media [SOC > SM]");
+        await Logs(() => Put("", new { name = "Social media", prefix = "SM", subtitle = "Plan" }, _owner), "owner: Board Changed Subtitle Social media [ > Plan]");
+        await Logs(() => Put("", new { name = "Social media", prefix = "SM", subtitle = " Plan " }, _owner));
+        await Logs(() => Put("", new { name = "Social media", prefix = "SM", subtitle = "" }, _owner), "owner: Board Changed Subtitle Social media [Plan > ]");
         await Logs(() => Put("auto-archive", new { days = 14 }), "anna: Board Changed AutoArchive Social media [ > 14]");
         await Logs(() => Put("auto-archive", new { days = (int?)null }), "anna: Board Changed AutoArchive Social media [14 > ]");
         await Logs(async () =>

@@ -14,11 +14,14 @@ const describeRow = ([subject, action, detail, name, oldValue, newValue]: Row, o
 };
 const rule = (over: object) => JSON.stringify({ frequency: "Weekly", interval: 1, weekdays: ["Monday"], monthDay: null, startDate: "2026-12-14", endDate: null, ...over });
 
-describe("the Activity tab in words (#232)", () => {
+describe("the Activity page in words (#232)", () => {
   const cases: [Row, string][] = [
     [["Board", "Added", null, "Social", null, null], "created this board"],
     [["Board", "Renamed", null, "Social media", "Social", "Social media"], "renamed the board from “Social” to “Social media”"],
     [["Board", "Changed", "Prefix", "Social", "SOC", "SM"], "changed the board's prefix from SOC to SM"],
+    [["Board", "Changed", "Subtitle", "Social", null, "The plan"], "gave the board the subtitle “The plan”"],
+    [["Board", "Changed", "Subtitle", "Social", "The plan", "Plan 2"], "changed the board's subtitle to “Plan 2” | “The plan”"],
+    [["Board", "Changed", "Subtitle", "Social", "Plan 2", null], "removed the board's subtitle | “Plan 2”"],
     [["Board", "Changed", "AutoArchive", "Social", null, "1"], "turned on automatic archiving, after 1 day"],
     [["Board", "Changed", "AutoArchive", "Social", "14", "30"], "changed automatic archiving from 14 days to 30 days"],
     [["Board", "Changed", "AutoArchive", "Social", "14", null], "turned off automatic archiving | after 14 days"],

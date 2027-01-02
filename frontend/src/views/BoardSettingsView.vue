@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, ArrowLeft, Loader2, Lock, SearchX, Trash2 } from "@lucide/vue";
+import { Archive, ArrowLeft, ArrowRight, Loader2, Lock, SearchX, Trash2 } from "@lucide/vue";
 import BoardMark from "@/components/common/BoardMark.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import SettingsSection from "@/components/settings/SettingsSection.vue";
@@ -31,7 +31,7 @@ import BoardLabelsSection from "@/components/boards/BoardLabelsSection.vue";
 import BoardTemplatesSection from "@/components/boards/BoardTemplatesSection.vue";
 import BoardMembersSection from "@/components/boards/BoardMembersSection.vue";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { boardService, isValidPrefix } from "@/services/boards";
+import { boardService, isValidPrefix, MAX_SUBTITLE_LENGTH } from "@/services/boards";
 
 const route = useRoute();
 const router = useRouter();
@@ -42,20 +42,32 @@ usePageTitle(computed(() => (board.value ? `${board.value.name} settings` : null
 
 const name = ref("");
 const prefix = ref("");
+const subtitle = ref("");
 const confirmArchive = ref(false);
 const confirmDelete = ref(false);
 /** What was typed in the delete dialog: the board's name, as GitHub asks for a repository's (#172). */
 const typedName = ref("");
 watch(confirmDelete, (open) => open && (typedName.value = ""));
-// Fill the fields when a board loads; after that only saveGeneral writes them.
-watch(() => board.value?.id, () => {
-  if (!board.value) return;
-  name.value = board.value.name;
-  prefix.value = board.value.prefix;
-}, { immediate: true });
+/** As the server keeps them. */
+const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+const typed = () => ({ name: name.value.trim(), prefix: prefix.value, subtitle: oneLine(subtitle.value) });
+/** What the fields were filled with: one that still says that wasn't changed here. */
+let filled = typed();
+// Every answer brings the whole board, also one about a column: a field nobody touched follows it. Left as it was, the next
+// save would put back what someone else has changed since. At once (sync): a save right behind it compares with the new board.
+watch(board, (now, before) => {
+  if (!now) return;
+  const isOther = now.id !== before?.id;
+  const shown = typed();
+  const next = { name: now.name, prefix: now.prefix, subtitle: now.subtitle ?? "" };
+  if (isOther || shown.name === filled.name) name.value = next.name;
+  if (isOther || shown.prefix === filled.prefix) prefix.value = next.prefix;
+  if (isOther || shown.subtitle === filled.subtitle) subtitle.value = next.subtitle;
+  filled = next;
+}, { immediate: true, flush: "sync" });
 
 const { execute: save, loading: saving, error: saveError } = useApiCall(
-  (id: string, n: string, p: string) => boardService.update(id, n, p),
+  (id: string, changes: Parameters<typeof boardService.update>[1]) => boardService.update(id, changes),
 );
 const { execute: archive, loading: archiving } = useApiCall((id: string) => boardService.archive(id), { errorToast: true });
 const { execute: remove, loading: deleting } = useApiCall(
@@ -68,6 +80,7 @@ const { execute: remove, loading: deleting } = useApiCall(
 const nameMatches = computed(() => !!board.value && typedName.value.trim() === board.value.name);
 
 const nameError = computed(() => (!name.value.trim() ? "Enter a name." : (saveError.value?.fieldErrors.name?.[0] ?? null)));
+const subtitleError = computed(() => saveError.value?.fieldErrors.subtitle?.[0] ?? null);
 const prefixError = computed(() => {
   if (!isValidPrefix(prefix.value)) return "Use 2 to 6 letters, A to Z.";
   if (saveError.value && ["PREFIX_TAKEN", "PREFIX_LOCKED"].includes(saveError.value.code)) return saveError.value.message;
@@ -91,19 +104,23 @@ async function saveGeneral() {
     saveAgain = true;
     return;
   }
-  const sent = { name: name.value.trim(), prefix: prefix.value };
-  if (sent.name === b.name && sent.prefix === b.prefix) {
+  const sent = typed();
+  const changes = {
+    name: sent.name === b.name ? undefined : sent.name,
+    prefix: sent.prefix === b.prefix ? undefined : sent.prefix,
+    subtitle: sent.subtitle === (b.subtitle ?? "") ? undefined : sent.subtitle,
+  };
+  if (Object.values(changes).every((c) => c === undefined)) {
     saveError.value = null; // back to what is saved: an old "prefix taken" no longer applies
     return;
   }
-  const updated = await save(b.id, sent.name, sent.prefix);
+  const updated = await save(b.id, changes);
   if (!updated) {
     saveAgain = false;
     return;
   }
+  filled = sent; // what still says what was sent gets what was saved
   apply(updated);
-  if (name.value.trim() === sent.name) name.value = updated.name;
-  if (prefix.value === sent.prefix) prefix.value = updated.prefix;
   toast.success("Board saved");
   if (updated.prefix !== prefixParam.value) await router.replace(`/b/${updated.prefix}/settings`);
   if (saveAgain) {
@@ -178,7 +195,7 @@ async function onArchive() {
         <SettingsSection
           v-if="can('BoardManage')"
           title="General"
-          description="The board's name, and the prefix every ticket key on it starts with."
+          description="The board's name and subtitle, and the prefix every ticket key on it starts with."
           data-testid="board-general"
         >
           <div class="flex flex-col gap-5">
@@ -195,6 +212,23 @@ async function onArchive() {
                 @keydown.enter.prevent="saveGeneral"
               />
               <p v-if="nameError" class="text-xs text-destructive">{{ nameError }}</p>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <Label for="board-subtitle">Subtitle</Label>
+              <Input
+                id="board-subtitle"
+                v-model="subtitle"
+                :maxlength="MAX_SUBTITLE_LENGTH"
+                class="max-w-xl"
+                placeholder="What the board is for, or a link"
+                :aria-invalid="!!subtitleError"
+                aria-describedby="board-subtitle-hint"
+                data-testid="board-subtitle-input"
+                @blur="saveGeneral"
+                @keydown.enter.prevent="saveGeneral"
+              />
+              <p v-if="subtitleError" class="text-xs text-destructive">{{ subtitleError }}</p>
+              <p id="board-subtitle-hint" class="text-xs text-muted-foreground">Everyone sees it under the board's title. Addresses that start with https:// or www. become links.</p>
             </div>
             <div class="flex flex-col gap-1.5">
               <Label for="board-prefix">Prefix</Label>
@@ -246,6 +280,22 @@ async function onArchive() {
           :board-name="board.name"
           @self-changed="onSelfChanged"
         />
+
+        <SettingsSection
+          v-if="can('BoardManage')"
+          title="Activity"
+          description="Who did what on this board, and what was deleted."
+          data-testid="board-activity"
+        >
+          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <p class="text-sm text-muted-foreground">
+              Every change, newest first. Something deleted by mistake can be restored there for 30 days.
+            </p>
+            <Button variant="outline" class="shrink-0 self-start sm:self-auto" as-child data-testid="open-activity">
+              <RouterLink :to="`/b/${board.prefix}/activity`">Open activity <ArrowRight class="size-4" /></RouterLink>
+            </Button>
+          </div>
+        </SettingsSection>
 
         <SettingsSection
           v-if="can('BoardArchive') && !board.isArchived"

@@ -135,7 +135,7 @@ public sealed class TrelloImportService(
             }
             foreach (var label in Ids(card.IdLabels).Where(labels.ContainsKey).Select(id => labels[id]).Distinct())
                 ticket.Labels.Add(new TicketLabel { LabelId = label.Id });
-            // On the board's Activity tab the import is one line, not one for every ticket.
+            // On the board's Activity page the import is one line, not one for every ticket.
             ticket.Activity.Add(new TicketActivity
             {
                 Id = Guid.NewGuid(), BoardId = board.Id, FromBoardChange = true, ActorId = me, Type = TicketActivityType.Created, NewValue = ticket.Title, CreatedAt = now,

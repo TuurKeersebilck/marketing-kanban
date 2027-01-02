@@ -2,6 +2,26 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## 0.16.0 (2027-01-02)
+
+### Added
+- **A subtitle under the board's title**: say what the board is for, or link to the plan or a shared folder. Board Admins type it in Board settings → General; addresses that start with `https://` or `www.` become links (#291)
+- **AI assistants can do more with a ticket**: archive, restore and duplicate it, put the board's labels on it or take them off, change the reporter, fill in the board's own fields, change a comment you wrote, and watch a ticket for you. They still can't delete anything. An assistant that may already make changes can do this right away, without connecting again; to stop that, disconnect it and choose **Only read** (#284)
+
+### Changed
+- AI assistants find the right help page sooner: the list of topics now names the sections in each, so "can I create templates, and where?" leads straight to the answer (#283)
+- Help explains more: creating a board, opening its settings, leaving a board, light and dark mode, signing out, the workspace's name, logo and timezone, and sending a test email (#283)
+- **Activity is in Board settings** and no longer a tab on the board: only Board Admins see it, and they rarely need it. Its address is the same, so a bookmark still works (#287)
+
+### Fixed
+- Help said the notification defaults for everyone are on the same page as your own. They are in Settings → Workspace → Notifications (#283)
+- **Links in a description open with a click**, in a new tab. A click only put the cursor in them. The same goes for templates, recurring tickets and a comment you are writing (#286)
+- An address at the very end of a comment or description becomes a link too. It stayed plain text when you posted or clicked away without a space behind it (#286)
+- A link whose text is its address keeps up when you change that text. It kept opening the old address, and text typed right behind it became part of the link (#286)
+
+### Upgrade notes
+- **Before you update: make a backup of the database and the files**, as always (README, "Back up and go back"). The update adds a field to the database
+
 ## 0.15.0 (2027-01-02)
 
 ### Added

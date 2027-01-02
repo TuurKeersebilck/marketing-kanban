@@ -67,7 +67,7 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, err
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
-  id: "b1", name: "Social", prefix: "SOC", isArchived: false, fields: [], prefixLocked: true, permissions,
+  id: "b1", name: "Social", subtitle: null, prefix: "SOC", isArchived: false, fields: [], prefixLocked: true, permissions,
   columns: [col("bl", "Backlog", "Backlog", "a0"), col("todo", "To Do", "Unstarted", "a1"), col("done", "Done", "Done", "a2")],
 });
 const ticket = { id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "Launch", position: "a0", assignees: [], labels: [] } as unknown as Ticket;
@@ -99,6 +99,25 @@ async function mountView(permissions: BoardPermission[], isArchived = false) {
   return wrapper;
 }
 const inBody = (selector: string) => document.querySelector<HTMLElement>(selector);
+
+describe("BoardView: the line under the title (#291)", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.mocked(ticketService.list).mockResolvedValue([]);
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("shows the board's subtitle as text with its address as a link, and nothing without one", async () => {
+    const wrapper = await mountView(member);
+    expect(wrapper.find("[data-testid=board-subtitle]").exists()).toBe(false);
+    current.value = { ...current.value!, subtitle: "The <b>plan</b>: https://example.com/plan." };
+    await flushPromises();
+    const line = wrapper.get("[data-testid=board-subtitle]");
+    expect(line.text()).toBe("The <b>plan</b>: example.com/plan.");
+    const link = line.get("a");
+    expect([link.attributes("href"), link.attributes("target"), link.attributes("rel")]).toEqual(["https://example.com/plan", "_blank", "noopener noreferrer"]);
+  });
+});
 
 /** Reka menus open on pointerdown in a real browser; happy-dom needs the keyboard path. */
 async function openMenu(wrapper: Awaited<ReturnType<typeof mountView>>, column: string) {
@@ -152,15 +171,17 @@ describe("BoardView: managing columns from the board (#91)", () => {
     }
   });
 
-  it("has an Activity tab for Board Admins only, also by its address (#231)", async () => {
+  it("shows Activity to Board Admins only, without a tab but with a way back to Board settings (#231, #287)", async () => {
     const wrapper = await mountView(admin);
-    await wrapper.get("[data-testid=tab-activity]").trigger("click");
+    expect(wrapper.find("[data-testid=tab-activity]").exists()).toBe(false);
+    await wrapper.vm.$router.push("/b/SOC/activity");
     await flushPromises();
     expect(wrapper.get("[data-testid=activity]").text()).toContain("Nothing happened yet");
+    expect(wrapper.find("[aria-label='Board views'] [aria-current]").exists()).toBe(false);
+    expect(wrapper.get("[data-testid=activity-back]").attributes("href")).toBe("/b/SOC/settings");
     wrapper.unmount();
 
     const other = await mountView(member);
-    expect(other.find("[data-testid=tab-activity]").exists()).toBe(false);
     vi.mocked(activityService.list).mockClear();
     await other.vm.$router.push("/b/SOC/activity");
     await flushPromises();
@@ -169,7 +190,7 @@ describe("BoardView: managing columns from the board (#91)", () => {
     other.unmount();
   });
 
-  it("opens a ticket over the Activity tab, and closing it goes back there with the same filters (#232)", async () => {
+  it("opens a ticket over Activity, and closing it goes back there with the same filters (#232)", async () => {
     const wrapper = await mountView(admin);
     await wrapper.vm.$router.push("/b/SOC/activity/SOC-001?kind=Files");
     await flushPromises();

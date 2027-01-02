@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import Mention from "@tiptap/extension-mention";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
+import { LINK_OPTIONS, TypedLinks, finishLinks, finishedHTML, openLinkOnClick } from "@/lib/editorLinks";
 import type { UserRef } from "@/services/tickets";
 import { Bold, Code, Italic, Link as LinkIcon, List, ListOrdered, Unlink } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
@@ -102,14 +103,9 @@ const editor = useEditor({
     StarterKit.configure({
       heading: false,
       horizontalRule: false,
-      link: {
-        openOnClick: false,
-        autolink: true,
-        defaultProtocol: "https",
-        protocols: ["mailto"],
-        HTMLAttributes: { rel: "noopener noreferrer", target: "_blank", class: null },
-      },
+      link: LINK_OPTIONS,
     }),
+    TypedLinks,
     Placeholder.configure({ placeholder: props.placeholder }),
     BoardMention.configure({
       suggestion: {
@@ -135,9 +131,11 @@ const editor = useEditor({
     }),
   ],
   editorProps: {
+    handleClick: openLinkOnClick,
     attributes: { class: "rich-text min-h-14 px-3 pt-2.5 pb-1 outline-none", "data-testid": props.testid },
     handleKeyDown: (_view, event) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        if (editor.value) finishLinks(editor.value.view);
         emit("submit");
         return true;
       }
@@ -156,7 +154,8 @@ const editor = useEditor({
       return false;
     },
   },
-  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
+  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : finishedHTML(editor)),
+  onBlur: ({ editor }) => finishLinks(editor.view), // also on the way to the Post button
 });
 onBeforeUnmount(() => editor.value?.destroy());
 
@@ -173,6 +172,7 @@ const linkHref = ref("");
 const linkInput = ref<InstanceType<typeof Input> | null>(null);
 
 function openLink() {
+  if (editor.value) finishLinks(editor.value.view); // or it shows the address from before the last words
   linkHref.value = editor.value?.getAttributes("link").href ?? "";
   linkOpen.value = true;
   void nextTick(() => (linkInput.value?.$el as HTMLInputElement | undefined)?.focus());

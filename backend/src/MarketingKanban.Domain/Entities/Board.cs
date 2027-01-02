@@ -7,8 +7,14 @@ public partial class Board
 {
     public const int MaxNameLength = 100;
 
+    /// <summary>Room for a few words and a long address of a shared document.</summary>
+    public const int MaxSubtitleLength = 500;
+
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
+
+    /// <summary>One line under the name (#291), plain text: the app makes links of the addresses in it. Null: none.</summary>
+    public string? Subtitle { get; set; }
 
     /// <summary>Ticket key prefix, e.g. MKT: 2 to 6 uppercase letters, unique. Locked once the board had a ticket.</summary>
     public string Prefix { get; set; } = "";

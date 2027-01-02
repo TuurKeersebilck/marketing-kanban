@@ -13,6 +13,13 @@ public sealed record BoardRequest(
     [Required, MaxLength(Board.MaxNameLength * 2)] string? Name,
     [Required, MaxLength(64)] string? Prefix);
 
+/// <summary>What is left out (or null) stays as it is: a page that was open for a while doesn't put back what someone else changed.</summary>
+/// <param name="Subtitle">Empty: none.</param>
+public sealed record UpdateBoardRequest(
+    [MaxLength(Board.MaxNameLength * 2)] string? Name,
+    [MaxLength(64)] string? Prefix,
+    [MaxLength(Board.MaxSubtitleLength * 2)] string? Subtitle);
+
 /// <param name="Days">1 to 365, or null to switch it off.</param>
 public sealed record AutoArchiveRequest(int? Days);
 
@@ -43,8 +50,8 @@ public sealed class BoardsController(BoardService boards, AutoArchiveService aut
 
     [HttpPut("{boardId:guid}")]
     [RequiresPermission(Permission.BoardManage)]
-    public Task<BoardDto> Update(Guid boardId, BoardRequest request, CancellationToken ct) =>
-        boards.UpdateAsync(boardId, request.Name!, request.Prefix!, ct);
+    public Task<BoardDto> Update(Guid boardId, UpdateBoardRequest request, CancellationToken ct) =>
+        boards.UpdateAsync(boardId, request.Name, request.Prefix, request.Subtitle, ct);
 
     /// <summary>The setting, and how many tickets a run would archive now (with <paramref name="days"/>: a preview for the form).</summary>
     [HttpGet("{boardId:guid}/auto-archive")]

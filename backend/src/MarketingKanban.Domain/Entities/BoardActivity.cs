@@ -70,10 +70,12 @@ public enum BoardDetail
     Description,
     Assignees,
     Labels,
+    /// <summary>The line under the board's name (#291), in full: the old one can be put back from here.</summary>
+    Subtitle,
 }
 
 /// <summary>
-/// One change to a board itself, for its Activity tab (business-rules#Activity, #232), written in the same transaction as
+/// One change to a board itself, for its Activity page (business-rules#Activity, #232), written in the same transaction as
 /// the change. Changes to tickets are <see cref="TicketActivity"/>. Names and values are text as of that moment; null is
 /// "none". Deleted with the board.
 /// </summary>
