@@ -9,7 +9,7 @@ import HelpLink from "../HelpLink.vue";
     <li><strong>Heading</strong> and <strong>Subheading</strong>, <strong>bold</strong>, <em>italic</em> and <code>code</code></li>
     <li>Bulleted and numbered lists</li>
     <li><strong>Checklists</strong>: tick items off as you go</li>
-    <li><strong>Links</strong>: select text, click the link button and paste the address</li>
+    <li><strong>Links</strong>: type or paste an address, or select text, click the link button and paste the address. Click a link to open it in a new tab. To change or remove one, click right behind it and then the link button</li>
   </ul>
   <p>The description saves a second after you stop typing, and when you click away, switch tickets or close the panel. It can be long (up to about 100,000 characters of formatted text); past that, the panel says so and saves the other fields.</p>
 

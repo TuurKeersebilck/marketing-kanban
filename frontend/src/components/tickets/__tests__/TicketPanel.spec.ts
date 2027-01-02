@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Editor } from "@tiptap/core";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
@@ -394,6 +395,22 @@ describe("TicketPanel", () => {
     expect(ticketService.update).toHaveBeenCalledTimes(1);
     expect(ticketService.update).toHaveBeenCalledWith("b1", "t1", { title: "Launch post", description: "<p>Draft</p>", dueDate: null, priority: null }, 8);
     expect(inBody<HTMLInputElement>("[data-testid=ticket-title]")!.value).toBe("Other");
+    wrapper.unmount();
+  });
+
+  it("saves an address typed last as a link when it closes with the cursor still in the text, like with Back (#286)", async () => {
+    vi.mocked(ticketService.get).mockResolvedValue(ticket({ version: 8 }));
+    vi.mocked(ticketService.update).mockResolvedValue(ticket({ version: 9 }));
+    const wrapper = await mountPanel();
+    await vi.waitFor(() => expect(inBody("[data-testid=description-editor]")).not.toBeNull());
+    const { editor } = inBody<HTMLElement & { editor: Editor }>("[data-testid=description-editor]")!;
+    editor.view.dispatch(editor.state.tr.insertText("https://example.com/a", 1));
+
+    await wrapper.setProps({ number: null });
+    await flushPromises();
+
+    expect(ticketService.update).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(ticketService.update).mock.calls[0]![2].description).toContain('<a target="_blank" rel="noopener noreferrer" href="https://example.com/a">');
     wrapper.unmount();
   });
 

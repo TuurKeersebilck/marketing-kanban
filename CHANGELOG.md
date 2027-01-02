@@ -11,6 +11,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ### Fixed
 - Help said the notification defaults for everyone are on the same page as your own. They are in Settings → Workspace → Notifications (#283)
+- **Links in a description open with a click**, in a new tab. A click only put the cursor in them. The same goes for templates, recurring tickets and a comment you are writing (#286)
+- An address at the very end of a comment or description becomes a link too. It stayed plain text when you posted or clicked away without a space behind it (#286)
+- A link whose text is its address keeps up when you change that text. It kept opening the old address, and text typed right behind it became part of the link (#286)
 
 ## 0.15.0 (2027-01-02)
 

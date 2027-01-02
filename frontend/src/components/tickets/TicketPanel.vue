@@ -324,6 +324,8 @@ async function load(number: number) {
   }
 }
 
+const descriptionEditor = ref<{ finish: () => void } | null>(null);
+
 // The board too: the view is reused between boards, and MKT-1 and HR-1 share the number 1.
 watch(
   [() => props.board.id, () => props.number],
@@ -626,6 +628,8 @@ function saveLeft() {
   // One of the board's own fields still being typed in: leaving it hands over what is there.
   const typingIn = document.activeElement;
   if (typingIn instanceof HTMLElement && typingIn.closest("[data-custom-field]")) typingIn.blur();
+  // The same for an address typed last in the description: the browser's Back leaves the cursor in it.
+  descriptionEditor.value?.finish();
   clearTimeout(typingTimer);
   typingTimer = undefined;
   typing.value = false;
@@ -1411,6 +1415,7 @@ async function copyLink() {
                 <h3 class="flex items-center gap-3 font-display text-[15px] font-semibold tracking-tight after:h-px after:flex-1 after:bg-border">Description</h3>
                 <DescriptionEditor
                   v-if="editable || draft.description"
+                  ref="descriptionEditor"
                   :content="draft.description"
                   :revision="editorRevision"
                   :editable="editable"
