@@ -24,6 +24,7 @@ public sealed record ColumnDto(Guid Id, string Name, ColumnCategory Category, st
 public sealed record BoardDto(
     Guid Id,
     string Name,
+    string? Subtitle,
     string Prefix,
     bool IsArchived,
     bool PrefixLocked,
@@ -85,7 +86,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     /// <summary>A board without columns yet, with the caller as Board Admin. Nothing is saved, and the caller has checked the permission.</summary>
     internal async Task<Board> NewAsync(string name, string prefix, CancellationToken ct)
     {
-        (name, prefix) = Validate(name, prefix);
+        (name, prefix, _) = Validate(name, prefix);
         await EnsurePrefixFreeAsync(prefix, null, ct);
 
         var now = time.GetUtcNow();
@@ -106,13 +107,15 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     /// UI, so a different value is a stale page (a Workspace Admin changed it meanwhile), and their rename
     /// must still save. It also means they never get an answer that depends on other boards' prefixes.
     /// </summary>
-    public async Task<BoardDto> UpdateAsync(Guid boardId, string name, string prefix, CancellationToken ct)
+    /// <param name="newName">Null: as it is, and so for the other two (#291).</param>
+    /// <param name="subtitle">Empty: none.</param>
+    public async Task<BoardDto> UpdateAsync(Guid boardId, string? newName, string? newPrefix, string? subtitle, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
-        (name, prefix) = Validate(name, prefix);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockBoardAsync(boardId, ct); // creating a ticket takes it too, so the prefix can't get used meanwhile
         var board = await db.Boards.SingleAsync(b => b.Id == boardId, ct);
+        (var name, var prefix, subtitle) = Validate(newName ?? board.Name, newPrefix ?? board.Prefix, subtitle);
 
         if (prefix != board.Prefix && !await access.HasAsync(Permission.BoardChangePrefix, boardId, ct))
             prefix = board.Prefix;
@@ -125,10 +128,16 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         log.Renamed(boardId, BoardSubject.Board, board.Name, name);
         log.Changed(boardId, BoardSubject.Board, name, BoardDetail.Prefix, board.Prefix, prefix);
         (board.Name, board.Prefix) = (name, prefix);
+        if (subtitle is not null)
+        {
+            var newSubtitle = subtitle.Length == 0 ? null : subtitle;
+            log.Changed(boardId, BoardSubject.Board, name, BoardDetail.Subtitle, board.Subtitle, newSubtitle);
+            board.Subtitle = newSubtitle;
+        }
         await PrefixRaceAsync(prefix, () => db.SaveChangesAsync(ct));
         await tx.CommitAsync(ct);
 
-        await events.BoardChangedAsync(boardId, ct); // a new name or prefix: every key changes
+        await events.BoardChangedAsync(boardId, ct); // a new prefix changes every key
         return await ReadAsync(boardId, ct);
     }
 
@@ -198,7 +207,7 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
         var board = await db.Boards.AsNoTracking().Where(b => b.Id == boardId)
             .Select(b => new
             {
-                b.Id, b.Name, b.Prefix, b.IsArchived, b.TicketCounter, b.FieldOrder, b.HiddenFields,
+                b.Id, b.Name, b.Subtitle, b.Prefix, b.IsArchived, b.TicketCounter, b.FieldOrder, b.HiddenFields,
                 Columns = b.Columns.OrderBy(c => c.Position)
                     .Select(c => new ColumnDto(c.Id, c.Name, c.Category, c.Position)).ToList(),
             })
@@ -216,10 +225,10 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
             .Select(f => custom.TryGetValue(f.Key, out var own)
                 ? new BoardFieldDto(f.Key, f.IsHidden, own.Name, own.Type, own.Type == CustomFieldType.Dropdown ? own.Options : null)
                 : new BoardFieldDto(f.Key, f.IsHidden)).ToList();
-        return new BoardDto(board.Id, board.Name, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions, fields);
+        return new BoardDto(board.Id, board.Name, board.Subtitle, board.Prefix, board.IsArchived, board.TicketCounter > 0, board.Columns, permissions, fields);
     }
 
-    private static (string Name, string Prefix) Validate(string name, string prefix)
+    private static (string Name, string Prefix, string? Subtitle) Validate(string name, string prefix, string? subtitle = null)
     {
         name = name.Trim();
         prefix = prefix.Trim();
@@ -231,9 +240,14 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
             errors["name"] = [$"Use 1 to {Board.MaxNameLength} characters."];
         if (!asciiLetters || !Board.IsValidPrefix(prefix))
             errors["prefix"] = ["Use 2 to 6 letters, A to Z."];
+        // One line: a pasted line break becomes a space, other control characters go (Postgres refuses \0).
+        subtitle = subtitle is null ? null
+            : string.Join(' ', new string([.. subtitle.Where(c => char.IsWhiteSpace(c) || !char.IsControl(c))]).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (subtitle?.Length > Board.MaxSubtitleLength)
+            errors["subtitle"] = [$"Use at most {Board.MaxSubtitleLength} characters."];
         if (errors.Count > 0)
             throw new ValidationException("VALIDATION_FAILED", "Some fields are invalid.", errors);
-        return (name, prefix);
+        return (name, prefix, subtitle);
     }
 
     private async Task EnsurePrefixFreeAsync(string prefix, Guid? exceptBoardId, CancellationToken ct)

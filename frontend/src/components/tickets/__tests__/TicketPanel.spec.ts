@@ -40,7 +40,7 @@ const copyText = vi.fn();
 vi.mock("@/lib/ticketLink", async (orig) => ({ ...(await orig<typeof import("@/lib/ticketLink")>()), copyText: (t: string) => copyText(t) }));
 
 const board = (permissions: BoardPermission[] = ["BoardView", "TicketCreate", "TicketEdit", "TicketDelete"]): Board => ({
-  id: "b1", name: "Social", prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
+  id: "b1", name: "Social", subtitle: null, prefix: "SOC", isArchived: false, prefixLocked: true, permissions,
   fields: ["assignees", "reporter", "labels", "dueDate", "priority"].map((key) => ({ key, isHidden: false })),
   columns: [
     { id: "bl", name: "Backlog", category: "Backlog", position: "a0" },

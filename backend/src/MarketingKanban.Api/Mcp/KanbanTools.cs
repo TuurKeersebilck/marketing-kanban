@@ -19,7 +19,7 @@ using ModelContextProtocol.Server;
 namespace MarketingKanban.Api.Mcp;
 
 public sealed record McpBoard(string Prefix, string Name, bool IsArchived);
-public sealed record McpBoardDetails(string Prefix, string Name, bool IsArchived, IReadOnlyList<string> Columns, IReadOnlyList<string> Labels, IReadOnlyList<string> People, IReadOnlyList<McpBoardField> CustomFields);
+public sealed record McpBoardDetails(string Prefix, string Name, string? Subtitle, bool IsArchived, IReadOnlyList<string> Columns, IReadOnlyList<string> Labels, IReadOnlyList<string> People, IReadOnlyList<McpBoardField> CustomFields);
 /// <summary>One of the board's own fields (#197), for <c>set_field</c>. <paramref name="Options"/>: of a dropdown.</summary>
 public sealed record McpBoardField(string Name, string Type, IReadOnlyList<string>? Options);
 public sealed record McpSearchHit(string Ticket, string Title, string Board, string Column, bool IsArchived, string? Snippet, bool InComment, string Url);
@@ -55,11 +55,11 @@ public sealed partial class KanbanTools(
         (await boards.ListAsync(ct)).Select(b => new McpBoard(b.Prefix, b.Name, b.IsArchived)).ToList();
 
     [McpServerTool(Name = "get_board", Title = "Show a board", ReadOnly = true, OpenWorld = false)]
-    [Description("A board's columns in order (the first is the backlog), its labels, the people tickets can be assigned to, and the board's own fields with their type and options.")]
+    [Description("The line under the board's name (often what it is for, or a link), its columns in order (the first is the backlog), its labels, the people tickets can be assigned to, and the board's own fields with their type and options.")]
     public async Task<McpBoardDetails> GetBoard([Description("Prefix (MKT) or name")] string board, CancellationToken ct)
     {
         var b = await BoardAsync(board, ct);
-        return new McpBoardDetails(b.Prefix, b.Name, b.IsArchived, b.Columns.Select(c => c.Name).ToList(),
+        return new McpBoardDetails(b.Prefix, b.Name, b.Subtitle, b.IsArchived, b.Columns.Select(c => c.Name).ToList(),
             (await labels.ListAsync(b.Id, ct)).Select(l => l.Name).ToList(),
             (await tickets.AssignableAsync(b.Id, ct)).Select(u => u.DisplayName).ToList(),
             OwnFields(b).Select(f => new McpBoardField(f.Name!, f.Type!.Value.ToString(), f.Options?.Select(o => o.Name).ToList())).ToList());
