@@ -7,7 +7,7 @@ import { Placeholder } from "@tiptap/extensions";
 import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
 import type { Editor } from "@tiptap/core";
-import { LINK_OPTIONS, TypedLinks, finishLinks, openLinkOnClick } from "@/lib/editorLinks";
+import { LINK_OPTIONS, TypedLinks, finishLinks, finishedHTML, openLinkOnClick } from "@/lib/editorLinks";
 import { tablesToLines } from "@/lib/pastedTables";
 import { INLINE_IMAGE_TYPES } from "@/services/attachments";
 import type { DescriptionTemplate } from "@/services/descriptionTemplates";
@@ -83,9 +83,9 @@ const editor = useEditor({
     handleClick: openLinkOnClick,
     transformPastedHTML: (html) => (props.basic ? tablesToLines(html) : html), attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }),
   },
-  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
+  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : finishedHTML(editor)),
   onBlur: ({ editor }) => {
-    finishLinks(editor); // first: the blur saves
+    finishLinks(editor.view); // first: the blur saves
     emit("blur");
   },
 });
@@ -121,7 +121,7 @@ watch(
 );
 onBeforeUnmount(() => editor.value?.destroy());
 /** For a parent that saves while the cursor is still in the text, so before a blur. */
-defineExpose({ finish: () => editor.value && finishLinks(editor.value) });
+defineExpose({ finish: () => editor.value && finishLinks(editor.value.view) });
 
 /** Only while empty, and with no image on its way into it, so a template never replaces or mixes with what someone put in. */
 const offered = computed(() => (props.editable && !uploading.value && editor.value?.isEmpty ? (props.templates ?? []) : []));
@@ -137,6 +137,7 @@ const linkHref = ref("");
 const linkInput = ref<InstanceType<typeof Input> | null>(null);
 
 function openLink() {
+  if (editor.value) finishLinks(editor.value.view); // or it shows the address from before the last words
   linkHref.value = editor.value?.getAttributes("link").href ?? "";
   linkOpen.value = true;
   void nextTick(() => (linkInput.value?.$el as HTMLInputElement | undefined)?.focus());
