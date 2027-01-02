@@ -23,7 +23,11 @@ import HelpLink from "../HelpLink.vue";
   </ul>
 
   <h3>Opening the board settings</h3>
-  <p><strong>Board settings</strong> is at the top right of the board (on a phone only its gear shows). Board Admins and Workspace Admins see it; on an archived board only Workspace Admins do. It has the board's name, columns, labels, fields, description templates, auto-archive, members and activity. Who can change what is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
+  <p><strong>Board settings</strong> is at the top right of the board (on a phone only its gear shows). Board Admins and Workspace Admins see it; on an archived board only Workspace Admins do. It has the board's name and subtitle, columns, labels, fields, description templates, auto-archive, members and activity. Who can change what is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
+
+  <h3>A subtitle under the board's title</h3>
+  <p>Say what the board is for, or link to the plan or the shared folder: in <strong>Board settings → General</strong>, Board Admins type it in <strong>Subtitle</strong>. It saves itself when you leave the field, and everyone on the board sees it under the title.</p>
+  <p>It is one line of plain text. An address that starts with <code>https://</code> or <code>www.</code> becomes a link that opens in a new tab; a long one is shown shortened. Empty the field to take the subtitle away.</p>
 
   <h3>Members, and leaving a board</h3>
   <p><strong>Board settings → Members</strong> shows who is on the board. Board Admins add people there, choose whether each is a Member or an Admin of the board, and take people off it with the button at the end of their row.</p>

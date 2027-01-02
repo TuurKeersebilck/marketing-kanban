@@ -39,6 +39,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import BoardMark from "@/components/common/BoardMark.vue";
+import BoardSubtitle from "@/components/boards/BoardSubtitle.vue";
 import { Button } from "@/components/ui/button";
 import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -1028,6 +1029,9 @@ async function onRestore() {
           </Button>
         </div>
       </div>
+
+      <!-- Under the name, not under the monogram; on a phone it needs the whole width. -->
+      <BoardSubtitle v-if="board.subtitle" :text="board.subtitle" class="px-4 pt-1.5 sm:pt-0.5 sm:pr-6 sm:pl-18" />
 
       <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
       <nav

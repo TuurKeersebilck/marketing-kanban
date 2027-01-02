@@ -70,6 +70,8 @@ public enum BoardDetail
     Description,
     Assignees,
     Labels,
+    /// <summary>The line under the board's name (#291), in full: the old one can be put back from here.</summary>
+    Subtitle,
 }
 
 /// <summary>

@@ -67,7 +67,7 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, err
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
-  id: "b1", name: "Social", prefix: "SOC", isArchived: false, fields: [], prefixLocked: true, permissions,
+  id: "b1", name: "Social", subtitle: null, prefix: "SOC", isArchived: false, fields: [], prefixLocked: true, permissions,
   columns: [col("bl", "Backlog", "Backlog", "a0"), col("todo", "To Do", "Unstarted", "a1"), col("done", "Done", "Done", "a2")],
 });
 const ticket = { id: "t1", boardId: "b1", columnId: "todo", number: 1, key: "SOC-001", title: "Launch", position: "a0", assignees: [], labels: [] } as unknown as Ticket;
@@ -99,6 +99,25 @@ async function mountView(permissions: BoardPermission[], isArchived = false) {
   return wrapper;
 }
 const inBody = (selector: string) => document.querySelector<HTMLElement>(selector);
+
+describe("BoardView: the line under the title (#291)", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.mocked(ticketService.list).mockResolvedValue([]);
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("shows the board's subtitle as text with its address as a link, and nothing without one", async () => {
+    const wrapper = await mountView(member);
+    expect(wrapper.find("[data-testid=board-subtitle]").exists()).toBe(false);
+    current.value = { ...current.value!, subtitle: "The <b>plan</b>: https://example.com/plan." };
+    await flushPromises();
+    const line = wrapper.get("[data-testid=board-subtitle]");
+    expect(line.text()).toBe("The <b>plan</b>: example.com/plan.");
+    const link = line.get("a");
+    expect([link.attributes("href"), link.attributes("target"), link.attributes("rel")]).toEqual(["https://example.com/plan", "_blank", "noopener noreferrer"]);
+  });
+});
 
 /** Reka menus open on pointerdown in a real browser; happy-dom needs the keyboard path. */
 async function openMenu(wrapper: Awaited<ReturnType<typeof mountView>>, column: string) {

@@ -29,12 +29,12 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success: vi.
 
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
-  boardService: { remove: vi.fn(), list: vi.fn() },
+  boardService: { remove: vi.fn(), list: vi.fn(), update: vi.fn() },
 }));
 
 function mountWith(permissions: BoardPermission[], prefixLocked = false, isArchived = false) {
   setActivePinia(createPinia());
-  board.value = { id: "b1", name: "Social", prefix: "SOC", isArchived, fields: [], prefixLocked, permissions, columns: [] };
+  board.value = { id: "b1", name: "Social", subtitle: null, prefix: "SOC", isArchived, fields: [], prefixLocked, permissions, columns: [] };
   return mount(BoardSettingsView, {
     global: { stubs: { BoardColumnsSection: true, BoardMembersSection: true, BoardLabelsSection: true, RouterLink: { props: ["to"], template: "<a :href='to'><slot /></a>" } } },
     attachTo: document.body,
@@ -124,6 +124,43 @@ describe("BoardSettingsView activity (#287)", () => {
       expect(other.find("[data-testid=board-activity]").exists()).toBe(false);
       other.unmount();
     }
+  });
+});
+
+describe("BoardSettingsView subtitle (#291)", () => {
+  const field = "[data-testid=board-subtitle-input]";
+
+  it("saves itself when you leave the field, and is only sent when it was changed here", async () => {
+    vi.mocked(boardService.update).mockReset().mockImplementation(async (_id, name, _prefix, subtitle) => ({ ...board.value!, name, subtitle: subtitle ?? "Someone else's" }));
+    const wrapper = mountWith(["BoardView", "BoardManage"], true);
+    await wrapper.get(field).trigger("blur");
+    expect(boardService.update).not.toHaveBeenCalled();
+
+    await wrapper.get(field).setValue("  The  plan ");
+    await wrapper.get(field).trigger("blur");
+    await flushPromises();
+    expect(boardService.update).toHaveBeenLastCalledWith("b1", "Social", "SOC", "The plan");
+    expect(wrapper.get<HTMLInputElement>(field).element.value).toBe("The plan");
+
+    // A rename leaves it out, and shows the one that is there now.
+    await wrapper.get(field).setValue("");
+    await wrapper.get("[data-testid=board-name-input]").setValue("Social media");
+    await wrapper.get("[data-testid=board-name-input]").trigger("blur");
+    await flushPromises();
+    expect(boardService.update).toHaveBeenLastCalledWith("b1", "Social media", "SOC", undefined);
+    expect(wrapper.get<HTMLInputElement>(field).element.value).toBe("Someone else's");
+    wrapper.unmount();
+  });
+
+  it("keeps what you typed and says why when it isn't saved", async () => {
+    vi.mocked(boardService.update).mockReset().mockRejectedValue({ isAxiosError: true, response: { status: 400, data: { code: "VALIDATION_FAILED", message: "Some fields are invalid.", errors: { subtitle: ["Use at most 500 characters."] } } } });
+    const wrapper = mountWith(["BoardView", "BoardManage"], true);
+    await wrapper.get(field).setValue("Too long");
+    await wrapper.get(field).trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(wrapper.get("[data-testid=board-general]").text()).toContain("Use at most 500 characters.");
+    expect(wrapper.get<HTMLInputElement>(field).element.value).toBe("Too long");
+    wrapper.unmount();
   });
 });
 

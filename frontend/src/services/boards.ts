@@ -48,7 +48,11 @@ export interface Column {
   position: string;
 }
 
+export const MAX_SUBTITLE_LENGTH = 500;
+
 export interface Board extends BoardSummary {
+  /** One line under the name (#291), plain text. */
+  subtitle: string | null;
   prefixLocked: boolean;
   columns: Column[];
   /** The ticket panel's properties in this board's order, hidden ones included (#196). */
@@ -171,8 +175,9 @@ export const boardService = {
   async create(name: string, prefix: string): Promise<Board> {
     return (await api.post<Board>("/boards", { name, prefix })).data;
   },
-  async update(id: string, name: string, prefix: string): Promise<Board> {
-    return (await api.put<Board>(`/boards/${id}`, { name, prefix })).data;
+  /** Without a subtitle it stays as it is; an empty one takes it away. */
+  async update(id: string, name: string, prefix: string, subtitle?: string): Promise<Board> {
+    return (await api.put<Board>(`/boards/${id}`, { name, prefix, subtitle })).data;
   },
   /** Every field, in the new order. */
   async arrangeFields(id: string, fields: BoardField[]): Promise<Board> {
