@@ -4,6 +4,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 
 ## Unreleased
 
+### Added
+- **AI assistants can do more with a ticket**: archive, restore and duplicate it, put the board's labels on it or take them off, change the reporter, fill in the board's own fields, change a comment you wrote, and watch a ticket for you. They still can't delete anything. An assistant that may already make changes can do this right away, without connecting again; to stop that, disconnect it and choose **Only read** (#284)
+
 ### Changed
 - AI assistants find the right help page sooner: the list of topics now names the sections in each, so "can I create templates, and where?" leads straight to the answer (#283)
 - Help explains more: creating a board, opening its settings, leaving a board, light and dark mode, signing out, the workspace's name, logo and timezone, and sending a test email (#283)
