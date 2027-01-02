@@ -7,7 +7,7 @@ import { Placeholder } from "@tiptap/extensions";
 import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
 import type { Editor } from "@tiptap/core";
-import { LINK_OPTIONS, TypedLinks, finishLinks, openLinkOnClick } from "@/lib/editorLinks";
+import { LINK_OPTIONS, TypedLinks, finishLinks, finishedHTML, openLinkOnClick } from "@/lib/editorLinks";
 import { tablesToLines } from "@/lib/pastedTables";
 import { INLINE_IMAGE_TYPES } from "@/services/attachments";
 import type { DescriptionTemplate } from "@/services/descriptionTemplates";
@@ -83,7 +83,7 @@ const editor = useEditor({
     handleClick: openLinkOnClick,
     transformPastedHTML: (html) => (props.basic ? tablesToLines(html) : html), attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }),
   },
-  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
+  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : finishedHTML(editor)),
   onBlur: ({ editor }) => {
     finishLinks(editor.view); // first: the blur saves
     emit("blur");

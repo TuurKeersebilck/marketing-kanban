@@ -5,7 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import Mention from "@tiptap/extension-mention";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
-import { LINK_OPTIONS, TypedLinks, finishLinks, openLinkOnClick } from "@/lib/editorLinks";
+import { LINK_OPTIONS, TypedLinks, finishLinks, finishedHTML, openLinkOnClick } from "@/lib/editorLinks";
 import type { UserRef } from "@/services/tickets";
 import { Bold, Code, Italic, Link as LinkIcon, List, ListOrdered, Unlink } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
@@ -154,7 +154,7 @@ const editor = useEditor({
       return false;
     },
   },
-  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
+  onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : finishedHTML(editor)),
   onBlur: ({ editor }) => finishLinks(editor.view), // also on the way to the Post button
 });
 onBeforeUnmount(() => editor.value?.destroy());

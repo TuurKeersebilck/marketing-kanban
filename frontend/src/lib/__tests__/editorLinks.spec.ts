@@ -74,9 +74,12 @@ describe("links in the text editors (#286)", () => {
   it.each(KINDS)("an address typed last is a link once the editor is left, without a space behind it (%s)", async (kind) => {
     const { editor, dom, last } = await open(kind);
     type(editor, "see https://example.com/a");
-    expect(last()).toBe("<p>see https://example.com/a</p>");
+    const done = `<p>see ${A("https://example.com/a")}</p>`;
+    expect(last()).toBe(done); // what is saved while typing already has it
+    expect(editor.getHTML()).toBe("<p>see https://example.com/a</p>");
     blur(dom);
-    expect(last()).toBe('<p>see <a target="_blank" rel="noopener noreferrer" href="https://example.com/a">https://example.com/a</a></p>');
+    expect(editor.getHTML()).toBe(done);
+    expect(last()).toBe(done);
   });
 
   it("also when a full stop ends the sentence, which isn't part of the address", async () => {
@@ -303,6 +306,78 @@ describe("links in the text editors (#286)", () => {
         ["example.com", "https://example.com"],
         ["/Brief", "https://other.test/x"],
       ]);
+    });
+
+    it("what is saved while typing opens what it says, without touching the text someone types in", async () => {
+      const { editor, last } = await open("description", `<p>${A("https://example.com/")}</p>`);
+      behind(editor);
+      each(editor, "campaign");
+      expect(last()).toBe(`<p>${A("https://example.com/campaign")}</p>`);
+      expect(editor.getHTML()).toBe(`<p>${A("https://example.com/", "https://example.com/campaign")}</p>`);
+    });
+
+    it("undo of the last correction doesn't leave a link that opens something else", async () => {
+      const { editor, dom } = await open("description", "<p></p>");
+      each(editor, "https://example.com/");
+      blur(dom);
+      each(editor, "campaign");
+      blur(dom);
+      expect(editor.getHTML()).toBe(`<p>${A("https://example.com/campaign")}</p>`);
+      editor.commands.undo();
+      blur(dom);
+      for (const a of dom.querySelectorAll("a")) expect(a.getAttribute("href")).toBe(a.textContent);
+      expect(dom.textContent).toMatch(/^https:\/\/example\.com\//);
+    });
+
+    it.each([
+      ["another page's address", "https://example.com", "example.com", "example.com/pricing"],
+      ["a shortened one", "https://docs.example.com/d/1AbCdEf", "https://docs.example.com/d/1AbCdEf", "https://docs.example.com/d/1Ab…"],
+    ])("leaves a link alone that says something else than another link to the same address (%s)", async (_what, href, full, chosen) => {
+      const { editor, dom } = await open("description", `<p>${A(href, full)} and ${A(href, chosen)}</p>`);
+      behind(editor);
+      each(editor, ".");
+      blur(dom);
+      expect([...dom.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([href, href]);
+    });
+
+    const paste = (editor: Editor, text: string) => editor.view.pasteText(text, new Event("paste") as ClipboardEvent);
+    const SHEET = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
+    it.each([
+      ["with a space", " ", A(SHEET("AAA"))],
+      ["with a label", " Plan: ", A(SHEET("AAA"))],
+      ["behind a name", " ", A(SHEET("AAA"), "Budget")],
+    ])("a second address pasted behind a link gets its own link (%s)", async (_what, before, first) => {
+      const { editor, dom, last } = await open("description", `<p>${first}</p>`);
+      behind(editor);
+      paste(editor, before + SHEET("BBB"));
+      const done = `<p>${first}${before}${A(SHEET("BBB"))}</p>`;
+      expect(last()).toBe(done);
+      blur(dom);
+      expect(editor.getHTML()).toBe(done);
+    });
+
+    it("pasted text: the rest of an address belongs to it, a word in the middle of a name too, and lines stay lines", async () => {
+      const { editor, dom } = await open("description", `<p>${A("https://example.com/")}</p><p>${A("https://example.com/b", "Our plan")}</p><p>${A("https://example.com/c", "Brief")}</p>`);
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      paste(editor, " one\ntwo");
+      editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 4);
+      paste(editor, " new");
+      editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize - 1);
+      paste(editor, "campaign");
+      blur(dom);
+      expect(editor.getHTML()).toBe(
+        `<p>${A("https://example.com/campaign")}</p><p>${A("https://example.com/b", "Our new plan")}</p><p>${A("https://example.com/c", "Brief")} one</p><p>two</p>`,
+      );
+    });
+
+    it("half an address that is clicked opens nothing", async () => {
+      const { editor, dom } = await open("description", `<p>${A("https://example.com/a")}</p>`);
+      editor.commands.deleteRange({ from: 9, to: 22 });
+      const link = dom.querySelector("a")!;
+      expect(link.textContent).toBe("https://");
+      editor.view.posAtDOM = () => 1;
+      expect(click(editor, link)).toBe(false);
+      expect(opened).toEqual([]);
     });
 
     it("opens what it says now, also before the text is left", async () => {

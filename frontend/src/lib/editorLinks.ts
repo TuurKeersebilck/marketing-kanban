@@ -1,8 +1,8 @@
 import type { Editor } from "@tiptap/core";
-import type { Mark, Node } from "@tiptap/pm/model";
+import { Fragment, type Mark, type Node, Slice } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import type { Mappable, Step } from "@tiptap/pm/transform";
-import { Extension } from "@tiptap/vue-3";
+import { Extension, getHTMLFromFragment } from "@tiptap/vue-3";
 
 type View = Editor["view"];
 
@@ -19,11 +19,11 @@ export const LINK_OPTIONS = {
 const OPENS = /^(https?|mailto):$/;
 
 /** In the editor a link can still say something else than it opens, until the text is left: see `finishLinks`. */
-function hrefAt(view: View, link: HTMLAnchorElement): string {
+function hrefAt(view: View, link: HTMLAnchorElement): string | null {
   const pos = view.posAtDOM(link, 0);
   finishLinks(view);
   const mark = view.state.doc.nodeAt(pos)?.marks.find((m) => m.type.name === "link");
-  return mark ? String(mark.attrs.href) : link.href;
+  return mark ? String(mark.attrs.href) : null; // half an address isn't a link anymore
 }
 
 /**
@@ -34,9 +34,11 @@ export function openLinkOnClick(view: View, _pos: number, event: MouseEvent): bo
   if (!view.editable || event.button !== 0) return false;
   const link = (event.target as Element | null)?.closest<HTMLAnchorElement>("a[href]");
   if (!link || !OPENS.test(link.protocol)) return false;
+  const href = hrefAt(view, link);
+  if (!href) return false;
   // A link of our own, not window.open: that leaves an empty tab behind for an email address.
   const go = document.createElement("a");
-  go.href = hrefAt(view, link);
+  go.href = href;
   go.target = "_blank";
   go.rel = "noopener noreferrer";
   go.click();
@@ -56,7 +58,10 @@ interface Typed {
   ranges: Range[];
   /** The text as it was then. Links that are still the same are left alone. */
   settled: Node;
-  /** Links that showed their own address, and how: by what they open. Any other link has words (or an address) someone chose. */
+  /**
+   * Links that show their own address, or did before they were typed in: what each showed, by `own`. Any other link has
+   * words (or an address) someone chose. By what it opens and says, so undo finds one back.
+   */
   shown: Map<string, string>;
 }
 const typed = new PluginKey<Typed>("typed");
@@ -80,7 +85,20 @@ function linksIn(doc: Node): Link[] {
   return found;
 }
 const hrefOf = (link: { mark: Mark }) => String(link.mark.attrs.href);
-const showing = (doc: Node) => linksIn(doc).filter((l) => bare(l.text) === bare(hrefOf(l))).map((l) => [hrefOf(l), l.text] as const);
+const own = (link: Link) => JSON.stringify([hrefOf(link), link.text]);
+const showsAddress = (link: Link) => bare(link.text) === bare(hrefOf(link));
+const showing = (doc: Node) => new Map(linksIn(doc).filter(showsAddress).map((l) => [own(l), l.text]));
+/** With the links as this leaves them: one that was typed in is still the same link, another one to the same address isn't. */
+function withShown(shown: Map<string, string>, tr: Transaction): Map<string, string> {
+  const now = new Map([...shown, ...showing(tr.doc)]);
+  const before = linksIn(tr.before).filter((l) => shown.has(own(l)));
+  for (const link of linksIn(tr.doc)) {
+    if (now.has(own(link))) continue;
+    const was = before.find((b) => hrefOf(b) === hrefOf(link) && tr.mapping.map(b.from) < link.to && link.from < tr.mapping.map(b.to));
+    if (was) now.set(own(link), shown.get(own(was))!);
+  }
+  return now;
+}
 
 /** The text from here to the next space. An image, a mention or a new line counts as one. */
 function wordAt(doc: Node, pos: number): string {
@@ -153,12 +171,30 @@ export const TypedLinks = Extension.create({
     new Plugin<Typed>({
       key: typed,
       state: {
-        init: (_, { doc }) => ({ ranges: [], settled: doc, shown: new Map(showing(doc)) }),
+        init: (_, { doc }) => ({ ranges: [], settled: doc, shown: showing(doc) }),
         apply(tr, was) {
-          if (tr.getMeta(typed) || (tr.docChanged && tr.getMeta("preventUpdate"))) return { ranges: [], settled: tr.doc, shown: new Map(showing(tr.doc)) };
+          if (tr.docChanged && tr.getMeta("preventUpdate")) return { ranges: [], settled: tr.doc, shown: showing(tr.doc) };
+          if (tr.getMeta(typed)) {
+            // Keeps how they were before: undo can bring that back. What still says something else now has a name.
+            const shown = new Map([...was.shown, ...showing(tr.doc)]);
+            for (const link of linksIn(tr.doc)) if (!showsAddress(link)) shown.delete(own(link));
+            return { ranges: [], settled: tr.doc, shown };
+          }
           if (!tr.docChanged) return was;
-          const shown = new Map([...was.shown, ...showing(tr.before)]);
-          return { ...was, shown, ranges: notTyped(tr) ? untouched(was.ranges, tr) : withTyped(was.ranges, tr) };
+          return { ...was, shown: withShown(was.shown, tr), ranges: notTyped(tr) ? untouched(was.ranges, tr) : withTyped(was.ranges, tr) };
+        },
+      },
+      props: {
+        // Plain text pasted behind a link isn't part of it. ProseMirror gives it the link, and then an address in it that
+        // ends the same as the one before is only half recognised.
+        clipboardTextParser(text, $context, _plain, view) {
+          const { $from, $to } = view.state.selection;
+          const link = $from.nodeBefore?.marks.find((m) => m.type.name === "link");
+          if (!link || link.isInSet($to.nodeAfter?.marks ?? [])) return null as unknown as Slice; // ProseMirror's own way
+          const { schema } = view.state;
+          const marks = link.removeFromSet($context.marks());
+          const lines = text.split(/[\r\n]+/).map((line) => schema.nodes.paragraph!.create(null, line ? schema.text(line, marks) : null));
+          return Slice.maxOpen(Fragment.from(lines));
         },
       },
     }),
@@ -167,15 +203,22 @@ export const TypedLinks = Extension.create({
 
 /**
  * Puts the links right when the text is done: on leaving it, before posting, and before a link in it is opened (#286, #292).
+ * Not while someone types: what is saved meanwhile is `finishedHTML`, a copy.
  * - An address that was typed and isn't a link yet becomes one.
  * - A link that showed its own address and was typed on in, or changed, opens what it says now. What was typed behind it
  *   isn't part of it. Other words typed over it are a name for the page: they keep the link.
  * - Any other link is never touched: a shortened address, a tracking link, a name.
  */
 export function finishLinks(view: Pick<View, "state" | "dispatch">) {
-  const { state } = view;
+  const { ranges, settled } = typed.getState(view.state)!;
+  if (!ranges.length && view.state.doc.eq(settled)) return;
+  view.dispatch(finished(view.state).setMeta(typed, true).setMeta("preventAutolink", true));
+}
+/** The text with its links put right, for saving while someone is still typing in it. */
+export const finishedHTML = ({ state }: Pick<Editor, "state">) => getHTMLFromFragment(finished(state).doc.content, state.schema);
+
+function finished(state: EditorState): Transaction {
   const { ranges, settled, shown } = typed.getState(state)!;
-  if (!ranges.length && state.doc.eq(settled)) return;
   const type = state.schema.marks.link!;
   const tr = state.tr;
   const key = (doc: Node, l: Link) => JSON.stringify([hrefOf(l), l.text, wordAt(doc, l.from)]);
@@ -183,7 +226,7 @@ export function finishLinks(view: Pick<View, "state" | "dispatch">) {
   const links = linksIn(state.doc);
   links.forEach((link, i) => {
     const href = hrefOf(link);
-    const was = shown.get(href);
+    const was = shown.get(own(link));
     if (was === undefined || same.has(key(state.doc, link))) return;
     // Up to the next space, or the next link when it follows at once.
     const end = Math.min(link.from + wordAt(state.doc, link.from).length, links[i + 1]?.from ?? Infinity);
@@ -199,10 +242,11 @@ export function finishLinks(view: Pick<View, "state" | "dispatch">) {
     const { parent, parentOffset } = state.doc.resolve(to);
     if (!parent.isTextblock || wordAt(state.doc, to)) continue; // in the middle of a word
     const word = /\S*$/.exec(parent.textBetween(0, parentOffset, undefined, " "))![0];
+    if (!/[.:].*[\p{L}\p{N}/]/u.test(word)) continue; // can't be one, and trying takes time
     const address = addressIn(state, to - word.length + /^[^\p{L}\p{N}]*/u.exec(word)![0].length, to);
     // Only when some of the address itself was typed: a full stop behind a link someone removed doesn't bring it back.
-    if (!address || address.to <= from || state.doc.rangeHasMark(address.from, address.to, type)) continue;
+    if (!address || address.to <= from || tr.doc.rangeHasMark(address.from, address.to, type)) continue;
     tr.addMark(address.from, address.to, address.mark);
   }
-  view.dispatch(tr.setMeta(typed, true).setMeta("preventAutolink", true));
+  return tr;
 }
