@@ -29,7 +29,7 @@ import HelpLink from "../HelpLink.vue";
   <p>For a ticket that comes back on a schedule, use <HelpLink to="recurring">Recurring tickets</HelpLink>.</p>
 
   <h3>What a card shows</h3>
-  <p>A card's date turns <strong>red</strong> when it is overdue (before today) and <strong>amber</strong> when it is due today or tomorrow. "Today" is the workspace's timezone, set in Settings. Tickets in a Done column never show as overdue.</p>
+  <p>A card's date turns <strong>red</strong> when it is overdue (before today) and <strong>amber</strong> when it is due today or tomorrow. "Today" follows the workspace's timezone, which a Workspace Admin sets in <strong>Settings → Workspace → General</strong>. Tickets in a Done column never show as overdue.</p>
   <p>Small icons next to the date show what is inside without opening the ticket: a description, checklist progress such as <strong>2/5</strong> (green once everything is ticked), the number of comments and the number of attached files.</p>
 
   <h3>Working together</h3>

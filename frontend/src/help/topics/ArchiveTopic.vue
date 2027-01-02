@@ -23,6 +23,6 @@
   <p>In <strong>Board settings</strong> a board can archive its Done tickets automatically, a chosen number of days (1 to 365) after they were done. It is off by default. The settings show how many tickets it would archive now. Auto-archived tickets are ordinary archived tickets: restore them like any other.</p>
 
   <h3>Archived boards</h3>
-  <p>A Workspace Admin can archive a whole board. It moves to "Archived" in the sidebar and becomes read-only for everyone until a Workspace Admin restores it: no new tickets, changes or comments, and its recurring tickets and reminders stop.</p>
+  <p>A Workspace Admin can archive a whole board, at the bottom of its Board settings. It moves to "Archived" in the sidebar and becomes read-only for everyone until a Workspace Admin opens it and chooses <strong>Restore</strong>: no new tickets, changes or comments, and its recurring tickets and reminders stop.</p>
   <p>An archived board can also be <strong>deleted for good</strong>, by a Workspace Admin, in its <strong>Board settings</strong>. You type the board's name to confirm. Everything on it goes with it: tickets, comments, files, history, labels, recurring tickets and open invites. This can't be undone, so archive first and delete only what nobody needs any more. The people stay.</p>
 </template>

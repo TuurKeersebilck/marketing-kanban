@@ -3,7 +3,12 @@ using MarketingKanban.Domain.Authorization;
 
 namespace MarketingKanban.Api.Mcp;
 
-public sealed record HelpTopic(string Topic, string Title, string Summary, string Text);
+public sealed record HelpTopic(string Topic, string Title, string Summary, string Text)
+{
+    /// <summary>The headings in the text, so an assistant can see from the list which topic explains something (#283).</summary>
+    public IReadOnlyList<string> Sections { get; } =
+        Text.Split('\n').Where(line => line.StartsWith("## ", StringComparison.Ordinal)).Select(line => line[3..]).ToList();
+}
 public sealed record HelpPermission(string Label, string WhoCan);
 
 /// <summary>

@@ -621,6 +621,11 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var topics = (await OkAsync(client, "get_help")).EnumerateArray().ToList();
         Assert.Contains(topics, t => t.GetProperty("topic").GetString() == "archive");
         Assert.All(topics, t => Assert.False(t.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)); // only the list
+        // What a topic explains can be seen without opening it (#283).
+        string TopicWith(string section) => Assert.Single(topics, t => t.GetProperty("sections").EnumerateArray().Any(s => s.GetString() == section)).GetProperty("topic").GetString()!;
+        Assert.Equal("boards", TopicWith("Description templates"));
+        Assert.Equal("recurring", TopicWith("Setting one up"));
+        Assert.All(topics, t => Assert.NotEmpty(t.GetProperty("sections").EnumerateArray()));
         var page = Assert.Single((await OkAsync(client, "get_help", new { topic = "Archive" })).EnumerateArray());
         Assert.Contains("auto-archive", page.GetProperty("text").GetString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Choose from: boards, tickets", await ErrorAsync(client, "get_help", new { topic = "nonsense" }));
