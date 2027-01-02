@@ -175,9 +175,9 @@ export const boardService = {
   async create(name: string, prefix: string): Promise<Board> {
     return (await api.post<Board>("/boards", { name, prefix })).data;
   },
-  /** Without a subtitle it stays as it is; an empty one takes it away. */
-  async update(id: string, name: string, prefix: string, subtitle?: string): Promise<Board> {
-    return (await api.put<Board>(`/boards/${id}`, { name, prefix, subtitle })).data;
+  /** What is left out stays as it is; an empty subtitle takes it away. */
+  async update(id: string, changes: { name?: string; prefix?: string; subtitle?: string }): Promise<Board> {
+    return (await api.put<Board>(`/boards/${id}`, changes)).data;
   },
   /** Every field, in the new order. */
   async arrangeFields(id: string, fields: BoardField[]): Promise<Board> {

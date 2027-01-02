@@ -107,14 +107,15 @@ public sealed class BoardService(IAppDbContext db, IAccessService access, ICurre
     /// UI, so a different value is a stale page (a Workspace Admin changed it meanwhile), and their rename
     /// must still save. It also means they never get an answer that depends on other boards' prefixes.
     /// </summary>
-    /// <param name="subtitle">Null: as it is. Empty: none (#291).</param>
-    public async Task<BoardDto> UpdateAsync(Guid boardId, string name, string prefix, string? subtitle, CancellationToken ct)
+    /// <param name="newName">Null: as it is, and so for the other two (#291).</param>
+    /// <param name="subtitle">Empty: none.</param>
+    public async Task<BoardDto> UpdateAsync(Guid boardId, string? newName, string? newPrefix, string? subtitle, CancellationToken ct)
     {
         await access.RequireAsync(Permission.BoardManage, boardId, ct);
-        (name, prefix, subtitle) = Validate(name, prefix, subtitle);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockBoardAsync(boardId, ct); // creating a ticket takes it too, so the prefix can't get used meanwhile
         var board = await db.Boards.SingleAsync(b => b.Id == boardId, ct);
+        (var name, var prefix, subtitle) = Validate(newName ?? board.Name, newPrefix ?? board.Prefix, subtitle);
 
         if (prefix != board.Prefix && !await access.HasAsync(Permission.BoardChangePrefix, boardId, ct))
             prefix = board.Prefix;

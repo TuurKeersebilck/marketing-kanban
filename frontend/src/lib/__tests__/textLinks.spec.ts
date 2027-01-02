@@ -17,6 +17,7 @@ describe("addresses in plain text (#291)", () => {
     ["“https://example.com/a”!", "“[example.com/a](https://example.com/a)”!"],
     // Not addresses, or not ones to open.
     ["https:// www. awww.example.com example.com plan.pdf", "https:// www. awww.example.com example.com plan.pdf"],
+    ["docs.www.example.com info@www.example.com a/www.example.com my-www.example.com", "docs.www.example.com info@www.example.com a/www.example.com my-www.example.com"],
     ["javascript:alert(1) data:text/html,x", "javascript:alert(1) data:text/html,x"],
     ["https://bank.example@other.example/login", "https://bank.example@other.example/login"],
   ])("%s", (text, expected) => expect(show(text)).toBe(expected));
@@ -33,6 +34,7 @@ describe("addresses in plain text (#291)", () => {
     const [doc] = textWithLinks(`https://docs.example.com/document/d/${"x".repeat(80)}/edit`);
     expect(doc!.text).toBe(`docs.example.com/document/d/${"x".repeat(11)}…`);
     expect(doc!.href).toHaveLength("https://docs.example.com/document/d/".length + 85);
+    expect(textWithLinks(`https://example.com/${"🎉".repeat(40)}`)[0]!.text).toBe(`example.com/${"🎉".repeat(27)}…`);
     const site = `${"long-".repeat(12)}name.example.com`;
     expect(textWithLinks(`https://${site}/page`)[0]!.text).toBe(`${site}…`);
   });

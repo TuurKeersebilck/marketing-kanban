@@ -227,6 +227,12 @@ public class BoardTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal(HttpStatusCode.OK, (await Put(boardAdmin, new { name = "Team", prefix = "MKT" })).StatusCode);
         Assert.Equal("The <b>plan</b>: https://example.com/plan?a=1&b=2", await Shown());
 
+        // And a page that only changes the subtitle doesn't put back a name that someone else changed.
+        Assert.Equal(HttpStatusCode.OK, (await Put(boardAdmin, new { subtitle = "Plan" })).StatusCode);
+        var only = await NewContext().Boards.SingleAsync();
+        Assert.Equal(("Team", "MKT", "Plan"), (only.Name, only.Prefix, only.Subtitle));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put(boardAdmin, new { name = " " })).StatusCode);
+
         Assert.Equal(HttpStatusCode.Forbidden, (await Put(member, new { name = "Team", prefix = "MKT", subtitle = "Mine" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Put(boardAdmin, new { name = "Team", prefix = "MKT", subtitle = new string('a', Board.MaxSubtitleLength) })).StatusCode);
         var tooLong = await Put(boardAdmin, new { name = "Other", prefix = "MKT", subtitle = new string('b', Board.MaxSubtitleLength + 1) });

@@ -4,8 +4,8 @@ export interface TextPart {
   href?: string;
 }
 
-/** From `https://`, `http://` or `www.` up to the next space. */
-const ADDRESS = /(?<![\p{L}\p{N}])(?:https?:\/\/|www\.)[^\s<>"]+/giu;
+/** From `https://`, `http://` or `www.` up to the next space. Not a `www.` inside another address, like `docs.www.example.com`. */
+const ADDRESS = /(?:(?<![\p{L}\p{N}])https?:\/\/|(?<![\p{L}\p{N}.@/_-])www\.)[^\s<>"]+/giu;
 const OPENS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 const MAX_SHOWN = 40; // fits on a phone
 
@@ -37,7 +37,8 @@ function shown(address: string): string {
   const text = address.replace(/^https?:\/\//i, "").replace(/\/$/, "");
   const site = text.split(/[/?#]/, 1)[0]!.length;
   const max = Math.max(MAX_SHOWN, site + 1);
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  const characters = [...text]; // whole ones: an emoji isn't cut in half
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : text;
 }
 
 /** Plain text with its addresses as links (#291). Parts, not HTML: whoever shows them never has to trust the text. */

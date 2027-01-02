@@ -48,16 +48,26 @@ const confirmDelete = ref(false);
 /** What was typed in the delete dialog: the board's name, as GitHub asks for a repository's (#172). */
 const typedName = ref("");
 watch(confirmDelete, (open) => open && (typedName.value = ""));
-// Fill the fields when a board loads; after that only saveGeneral writes them.
-watch(() => board.value?.id, () => {
-  if (!board.value) return;
-  name.value = board.value.name;
-  prefix.value = board.value.prefix;
-  subtitle.value = board.value.subtitle ?? "";
-}, { immediate: true });
+/** As the server keeps them. */
+const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+const typed = () => ({ name: name.value.trim(), prefix: prefix.value, subtitle: oneLine(subtitle.value) });
+/** What the fields were filled with: one that still says that wasn't changed here. */
+let filled = typed();
+// Every answer brings the whole board, also one about a column: a field nobody touched follows it. Left as it was, the next
+// save would put back what someone else has changed since. At once (sync): a save right behind it compares with the new board.
+watch(board, (now, before) => {
+  if (!now) return;
+  const isOther = now.id !== before?.id;
+  const shown = typed();
+  const next = { name: now.name, prefix: now.prefix, subtitle: now.subtitle ?? "" };
+  if (isOther || shown.name === filled.name) name.value = next.name;
+  if (isOther || shown.prefix === filled.prefix) prefix.value = next.prefix;
+  if (isOther || shown.subtitle === filled.subtitle) subtitle.value = next.subtitle;
+  filled = next;
+}, { immediate: true, flush: "sync" });
 
 const { execute: save, loading: saving, error: saveError } = useApiCall(
-  (id: string, n: string, p: string, s?: string) => boardService.update(id, n, p, s),
+  (id: string, changes: Parameters<typeof boardService.update>[1]) => boardService.update(id, changes),
 );
 const { execute: archive, loading: archiving } = useApiCall((id: string) => boardService.archive(id), { errorToast: true });
 const { execute: remove, loading: deleting } = useApiCall(
@@ -87,8 +97,6 @@ function onPrefixInput(value: string | number) {
  * meanwhile is saved right after. A new prefix moves the page to its new address.
  */
 let saveAgain = false;
-/** As the server keeps it. */
-const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 async function saveGeneral() {
   const b = board.value;
   if (!b || !name.value.trim() || !isValidPrefix(prefix.value)) return;
@@ -96,22 +104,23 @@ async function saveGeneral() {
     saveAgain = true;
     return;
   }
-  const sent = { name: name.value.trim(), prefix: prefix.value, subtitle: oneLine(subtitle.value) };
-  // Only sent when it was changed here: a rename from a page that has been open for a while keeps someone else's new one.
-  const newSubtitle = sent.subtitle === (b.subtitle ?? "") ? undefined : sent.subtitle;
-  if (sent.name === b.name && sent.prefix === b.prefix && newSubtitle === undefined) {
+  const sent = typed();
+  const changes = {
+    name: sent.name === b.name ? undefined : sent.name,
+    prefix: sent.prefix === b.prefix ? undefined : sent.prefix,
+    subtitle: sent.subtitle === (b.subtitle ?? "") ? undefined : sent.subtitle,
+  };
+  if (Object.values(changes).every((c) => c === undefined)) {
     saveError.value = null; // back to what is saved: an old "prefix taken" no longer applies
     return;
   }
-  const updated = await save(b.id, sent.name, sent.prefix, newSubtitle);
+  const updated = await save(b.id, changes);
   if (!updated) {
     saveAgain = false;
     return;
   }
+  filled = sent; // what still says what was sent gets what was saved
   apply(updated);
-  if (name.value.trim() === sent.name) name.value = updated.name;
-  if (prefix.value === sent.prefix) prefix.value = updated.prefix;
-  if (oneLine(subtitle.value) === sent.subtitle) subtitle.value = updated.subtitle ?? "";
   toast.success("Board saved");
   if (updated.prefix !== prefixParam.value) await router.replace(`/b/${updated.prefix}/settings`);
   if (saveAgain) {

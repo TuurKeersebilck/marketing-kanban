@@ -20,7 +20,7 @@ vi.mock("@/composables/useBoard", () => ({
     notFound: ref(false),
     error: ref(null),
     load: vi.fn(),
-    apply: vi.fn(),
+    apply: (b: Board) => (board.value = b),
     can: (p: BoardPermission) => board.value?.permissions.includes(p) ?? false,
   }),
 }));
@@ -131,7 +131,7 @@ describe("BoardSettingsView subtitle (#291)", () => {
   const field = "[data-testid=board-subtitle-input]";
 
   it("saves itself when you leave the field, and is only sent when it was changed here", async () => {
-    vi.mocked(boardService.update).mockReset().mockImplementation(async (_id, name, _prefix, subtitle) => ({ ...board.value!, name, subtitle: subtitle ?? "Someone else's" }));
+    vi.mocked(boardService.update).mockReset().mockImplementation(async (_id, { name = "Renamed meanwhile", subtitle = "Someone else's" }) => ({ ...board.value!, name, subtitle }));
     const wrapper = mountWith(["BoardView", "BoardManage"], true);
     await wrapper.get(field).trigger("blur");
     expect(boardService.update).not.toHaveBeenCalled();
@@ -139,16 +139,38 @@ describe("BoardSettingsView subtitle (#291)", () => {
     await wrapper.get(field).setValue("  The  plan ");
     await wrapper.get(field).trigger("blur");
     await flushPromises();
-    expect(boardService.update).toHaveBeenLastCalledWith("b1", "Social", "SOC", "The plan");
+    expect(boardService.update).toHaveBeenLastCalledWith("b1", { subtitle: "The plan" });
+    expect(wrapper.get<HTMLInputElement>("[data-testid=board-name-input]").element.value).toBe("Renamed meanwhile");
     expect(wrapper.get<HTMLInputElement>(field).element.value).toBe("The plan");
 
     // A rename leaves it out, and shows the one that is there now.
-    await wrapper.get(field).setValue("");
     await wrapper.get("[data-testid=board-name-input]").setValue("Social media");
     await wrapper.get("[data-testid=board-name-input]").trigger("blur");
     await flushPromises();
-    expect(boardService.update).toHaveBeenLastCalledWith("b1", "Social media", "SOC", undefined);
+    expect(boardService.update).toHaveBeenLastCalledWith("b1", { name: "Social media" });
     expect(wrapper.get<HTMLInputElement>(field).element.value).toBe("Someone else's");
+    wrapper.unmount();
+  });
+
+  it("follows what someone else changed, and keeps what you are typing", async () => {
+    vi.mocked(boardService.update).mockReset().mockImplementation(async (_id, { name }) => ({ ...board.value!, name: name! }));
+    const wrapper = mountWith(["BoardView", "BoardManage"], true);
+    const value = (testid: string) => wrapper.get<HTMLInputElement>(`[data-testid=${testid}]`).element.value;
+    await wrapper.get("[data-testid=board-name-input]").setValue("Social med");
+    // Saving a column here brings the whole board, with what a colleague changed meanwhile.
+    board.value = { ...board.value!, name: "Socials", subtitle: "New" };
+    await flushPromises();
+    expect([value("board-name-input"), value("board-subtitle-input")]).toEqual(["Social med", "New"]);
+    await wrapper.get(field).trigger("blur");
+    await flushPromises();
+    expect(boardService.update).toHaveBeenLastCalledWith("b1", { name: "Social med" });
+
+    board.value = { ...board.value!, name: "Team", subtitle: "Newer" };
+    await flushPromises();
+    await wrapper.get(field).trigger("blur");
+    await flushPromises();
+    expect(boardService.update).toHaveBeenCalledTimes(1); // nothing was typed: nothing to put back
+    expect([value("board-name-input"), value("board-subtitle-input")]).toEqual(["Team", "Newer"]);
     wrapper.unmount();
   });
 
