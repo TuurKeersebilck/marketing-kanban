@@ -158,11 +158,47 @@ describe("links in the text editors (#286)", () => {
     ["the end of a sentence isn't part of it", "https://example.com/a", ["."], `${A("https://example.com/a")}.`],
     ["until more follows", "https://example.com/a", [".", "h", "tml"], A("https://example.com/a.html")],
     ["text after a space", "https://example.com/a", [" ", "x"], `${A("https://example.com/a")} x`],
+    ["a closing bracket", "https://example.com/a", [")", "."], `${A("https://example.com/a")}).`],
+    ["a quote", "https://example.com/a", ['"', " ", "x"], `${A("https://example.com/a")}" x`],
+    ["brackets that belong to it", "https://example.com/a", ["_", "(", "b", ")"], A("https://example.com/a_(b)")],
   ])("%s", async (_, address, typed, expected) => {
     const { editor, last } = await open("description", `<p>${A(address)}</p>`);
     editor.commands.setTextSelection(editor.state.doc.content.size - 1);
     for (const text of typed) type(editor, text);
     expect(last()).toBe(`<p>${expected}</p>`);
+  });
+
+  it("changes an address between brackets, and finds one that was typed there", async () => {
+    const { editor, dom, last } = await open("description", `<p>(see ${A("https://example.com/a")})</p>`);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 2);
+    type(editor, "b");
+    expect(last()).toBe(`<p>(see ${A("https://example.com/ab")})</p>`);
+
+    editor.commands.clearContent();
+    type(editor, "(https://example.com/c");
+    blur(dom);
+    expect(last()).toBe(`<p>(${A("https://example.com/c")}</p>`);
+    type(editor, ").");
+    expect(last()).toBe(`<p>(${A("https://example.com/c")}).</p>`);
+  });
+
+  it("still finds it after a link was made somewhere else, or something else was undone", async () => {
+    const { editor, dom, last } = await open("description", "<p>word</p><p></p>");
+    editor.commands.setTextSelection(7);
+    type(editor, "https://example.com/a");
+    editor.chain().setTextSelection({ from: 1, to: 5 }).setLink({ href: "https://example.com/b" }).run();
+    blur(dom);
+    expect(last()).toContain(A("https://example.com/b", "word"));
+    expect(last()).toContain(A("https://example.com/a"));
+  });
+
+  it("a link removed right after typing in it doesn't come back", async () => {
+    const { editor, dom, last } = await open("description", `<p>${A("https://example.com/a")}</p>`);
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    type(editor, "b");
+    editor.chain().extendMarkRange("link").unsetLink().run();
+    blur(dom);
+    expect(last()).toBe("<p>https://example.com/ab</p>");
   });
 
   it("an address emptied to its start and typed again opens the new one", async () => {

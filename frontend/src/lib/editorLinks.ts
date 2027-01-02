@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Mark, Node } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import type { Step } from "@tiptap/pm/transform";
 import { Extension } from "@tiptap/vue-3";
 
 type View = Editor["view"];
@@ -43,6 +44,15 @@ interface LinkRange {
 const typedEnds = new PluginKey<number[]>("typedEnds");
 /** Not typing: a link made or removed with the button, text put in by the app, undo. What someone took away must not come back. */
 const notTyped = (tr: Transaction) => ["preventAutolink", "preventUpdate", "history$"].some((m) => tr.getMeta(m));
+/** The places a link button or undo did nothing to: an address typed there still has to become a link. */
+const untouched = (ends: number[], tr: Transaction) =>
+  ends.flatMap((end) => {
+    for (const step of tr.steps as (Step & { from?: number; to?: number })[]) {
+      if (step.from !== undefined && step.to !== undefined && step.from <= end && end <= step.to) return [];
+      end = step.getMap().map(end);
+    }
+    return [end];
+  });
 const bare = (address: string) => address.replace(/^(https?:\/\/|mailto:)/i, "").replace(/\/$/, "");
 
 /** Every link in the text. One with a bold part is several text nodes, but one link. */
@@ -68,20 +78,23 @@ function wordAt(doc: Node, pos: number): string {
 
 /**
  * The link Tiptap would make of the address that ends here, if it is one. Tried out on a copy, by typing the space it
- * waits for: so the same addresses count. Without what closes a sentence, which Tiptap doesn't take for an address.
+ * waits for: so the same addresses count. Without what stands around it, like brackets, quotes or a full stop: with
+ * those Tiptap often sees no address at all.
  */
 function addressBefore(state: EditorState, end: number): { from: number; to: number; mark: Mark } | null {
   const $end = state.doc.resolve(end);
   const word = /\S*$/.exec($end.parent.textBetween(0, $end.parentOffset, undefined, " "))![0];
-  for (const closing of new Set(["", /[.,;:!?]*$/.exec(word)![0]])) {
-    const stop = end - closing.length;
-    if (stop <= end - word.length) continue;
+  const start = end - word.length + /^[^\p{L}\p{N}]*/u.exec(word)![0].length;
+  const closing = [...(/[^\p{L}\p{N}/]*$/u.exec(word)![0])];
+  // As much of it as is an address: a bracket can be part of one.
+  for (let stop = end; stop > start; stop -= closing.pop()!.length) {
     let found: { from: number; to: number; mark: Mark } | null = null;
-    state.applyTransaction(state.tr.insertText(" ", stop)).state.doc.nodesBetween(end - word.length, stop, (node, pos) => {
+    const tried = state.applyTransaction(state.tr.insertText(" ", stop).insertText(" ", start)).state.doc;
+    tried.nodesBetween(start + 1, stop + 1, (node, pos) => {
       const mark = node.isText && node.marks.find((m) => m.type.name === "link");
-      if (mark) found = { from: found?.from ?? pos, to: Math.min(pos + node.nodeSize, stop), mark };
+      if (mark) found = { from: found?.from ?? Math.max(pos - 1, start), to: Math.min(pos - 1 + node.nodeSize, stop), mark };
     });
-    if (found) return found;
+    if (found || !closing.length) return found;
   }
   return null;
 }
@@ -100,7 +113,8 @@ export const TypedLinks = Extension.create({
         apply(tr, ends) {
           const set = tr.getMeta(typedEnds) as number[] | undefined;
           if (set || !tr.docChanged) return set ?? ends;
-          if (notTyped(tr)) return [];
+          if (tr.getMeta("preventUpdate")) return []; // another text
+          if (notTyped(tr)) return untouched(ends, tr);
           // An end moves along with what is typed right behind it.
           return [...new Set([...ends.map((end) => tr.mapping.map(end)), ...(tr.selection.empty ? [tr.selection.from] : [])])];
         },
