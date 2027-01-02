@@ -2,7 +2,7 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
-## Unreleased
+## 0.16.0 (2027-01-02)
 
 ### Added
 - **A subtitle under the board's title**: say what the board is for, or link to the plan or a shared folder. Board Admins type it in Board settings → General; addresses that start with `https://` or `www.` become links (#291)
@@ -18,6 +18,9 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 - **Links in a description open with a click**, in a new tab. A click only put the cursor in them. The same goes for templates, recurring tickets and a comment you are writing (#286)
 - An address at the very end of a comment or description becomes a link too. It stayed plain text when you posted or clicked away without a space behind it (#286)
 - A link whose text is its address keeps up when you change that text. It kept opening the old address, and text typed right behind it became part of the link (#286)
+
+### Upgrade notes
+- **Before you update: make a backup of the database and the files**, as always (README, "Back up and go back"). The update adds a field to the database
 
 ## 0.15.0 (2027-01-02)
 
