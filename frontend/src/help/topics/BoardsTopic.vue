@@ -23,7 +23,7 @@ import HelpLink from "../HelpLink.vue";
   </ul>
 
   <h3>Opening the board settings</h3>
-  <p><strong>Board settings</strong> is at the top right of the board (on a phone only its gear shows). Board Admins and Workspace Admins see it; on an archived board only Workspace Admins do. It has the board's name, columns, labels, fields, description templates, auto-archive and members. Who can change what is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
+  <p><strong>Board settings</strong> is at the top right of the board (on a phone only its gear shows). Board Admins and Workspace Admins see it; on an archived board only Workspace Admins do. It has the board's name, columns, labels, fields, description templates, auto-archive, members and activity. Who can change what is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
 
   <h3>Members, and leaving a board</h3>
   <p><strong>Board settings → Members</strong> shows who is on the board. Board Admins add people there, choose whether each is a Member or an Admin of the board, and take people off it with the button at the end of their row.</p>
@@ -62,7 +62,7 @@ import HelpLink from "../HelpLink.vue";
   <p>Do you type the same headings or checklist in every newsletter ticket? Board Admins create templates in <strong>Board settings → Description templates</strong>: <strong>Add template</strong> saves such a text under a name. Everyone who can edit tickets on the board can then start an empty description from it. A template has text, lists and links, but no images, and a board can have 20. Changing or deleting a template never changes tickets that started from it.</p>
 
   <h3>What happened on the board</h3>
-  <p>The <strong>Activity</strong> tab shows every change on the board, newest first: who did what and when, with the old and the new value, and a link to the ticket. Only Board Admins and Workspace Admins see it.</p>
+  <p><strong>Board settings → Activity</strong> shows every change on the board, newest first: who did what and when, with the old and the new value, and a link to the ticket. Only Board Admins and Workspace Admins see it.</p>
   <ul>
     <li>It has the history of all tickets, and the changes to the board itself: columns, labels, fields, description templates, recurring tickets, members and their roles, and the board's settings.</li>
     <li>Look for a <strong>person</strong>, a <strong>ticket</strong> (its key or just the number) or a <strong>kind of change</strong>. They work together. What the app did itself, like auto-archive, is under <strong>Automation</strong>.</li>

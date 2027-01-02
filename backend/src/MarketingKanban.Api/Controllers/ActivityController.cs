@@ -7,14 +7,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MarketingKanban.Api.Controllers;
 
-/// <summary>What to look for in the Activity tab. Everything can be combined, except a person with <c>automation</c>.</summary>
+/// <summary>What to look for in the Activity page. Everything can be combined, except a person with <c>automation</c>.</summary>
 public sealed record ActivityQuery(
     [FromQuery] Guid? PersonId = null, [FromQuery] bool Automation = false, [FromQuery] int? Ticket = null, [FromQuery] ActivityKind? Kind = null)
 {
     public ActivityFilter ToFilter() => new(PersonId, Automation, Ticket, Kind);
 }
 
-/// <summary>Who did what on a board (#232), for Board Admins: the Activity tab. What can be restored is <see cref="DeletionsController"/>.</summary>
+/// <summary>Who did what on a board (#232), for Board Admins: the Activity page. What can be restored is <see cref="DeletionsController"/>.</summary>
 [Route("api/boards/{boardId:guid}/activity")]
 public sealed class ActivityController(ActivityService activity) : ApiControllerBase
 {

@@ -3,7 +3,7 @@ import { ACTIVITY_KINDS, type ActivityFilters, type ActivityKind } from "@/servi
 import { ticketNumberFromKey } from "@/services/tickets";
 
 /**
- * What the Activity tab shows (business-rules#Activity). In the address like the board's own filters, so it survives
+ * What the Activity page shows (business-rules#Activity). In the address like the board's own filters, so it survives
  * opening a ticket and going back, and can be shared: `?person=<id>|automation&ticket=12&kind=Labels&deleted=1`.
  */
 export interface ActivityView extends ActivityFilters {

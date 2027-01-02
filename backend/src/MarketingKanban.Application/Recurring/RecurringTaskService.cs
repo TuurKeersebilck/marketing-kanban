@@ -47,7 +47,7 @@ public sealed class RecurringTaskService(
         db.RecurringTasks.Add(task);
         log.Add(boardId, BoardSubject.RecurringTicket, BoardAction.Added, task.Title);
         await db.SaveChangesAsync(ct);
-        await events.BoardChangedAsync(boardId, CancellationToken.None); // someone else with the Recurring or Activity tab open
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // someone else with the Recurring tab or Activity open
         return await ReadAsync(boardId, task.Id, ct);
     }
 
@@ -190,7 +190,7 @@ public sealed class RecurringTaskService(
             task.Labels.Add(new RecurringTaskLabel { RecurringTaskId = task.Id, LabelId = id });
     }
 
-    /// <summary>What it was before an edit, for the board's Activity tab.</summary>
+    /// <summary>What it was before an edit, for the board's Activity page.</summary>
     private sealed record Snapshot(string Title, string? Description, Guid ColumnId, TicketPriority? Priority, RecurrenceRule Rule,
         List<Guid> AssigneeIds, List<Guid> LabelIds)
     {

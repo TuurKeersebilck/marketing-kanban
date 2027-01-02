@@ -7,6 +7,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ### Changed
 - AI assistants find the right help page sooner: the list of topics now names the sections in each, so "can I create templates, and where?" leads straight to the answer (#283)
 - Help explains more: creating a board, opening its settings, leaving a board, light and dark mode, signing out, the workspace's name, logo and timezone, and sending a test email (#283)
+- **Activity is in Board settings** and no longer a tab on the board: only Board Admins see it, and they rarely need it. Its address is the same, so a bookmark still works (#287)
 
 ### Fixed
 - Help said the notification defaults for everyone are on the same page as your own. They are in Settings → Workspace → Notifications (#283)

@@ -37,7 +37,7 @@ import { TEMPLATE_MAX_NAME } from "@/services/descriptionTemplates";
 import { LABEL_MAX_NAME } from "@/services/labels";
 
 /**
- * The board's Activity tab, for Board Admins: everything that happened on it (#232), and with Only deletions what was
+ * The board's Activity page, for Board Admins: everything that happened on it (#232), and with Only deletions what was
  * deleted in the last 30 days, to restore it or to delete it for good (#231).
  */
 const props = defineProps<{ boardId: string; prefix: string }>();

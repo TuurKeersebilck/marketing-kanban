@@ -225,7 +225,7 @@ public class TrelloImportTests(PostgresFixture fixture) : DatabaseTestBase(fixtu
             (await db.BoardMembers.Where(m => m.BoardId == board).ToListAsync()).Select(m => (m.UserId, m.Role)).OrderBy(m => m.UserId != _ann.Id));
         Assert.Equal(["You were added to Spring"], await db.EmailMessages.Select(m => m.Subject).ToListAsync());
         Assert.False(await db.PendingNotifications.AnyAsync() || await db.InboxItems.AnyAsync());
-        // One line on the Activity tab, and each ticket still has its own.
+        // One line on the Activity page, and each ticket still has its own.
         Assert.Equal([BoardAction.Added, BoardAction.Imported], (await db.BoardActivity.ToListAsync()).Select(a => a.Action).Order());
         Assert.Equal("7", (await db.BoardActivity.SingleAsync(a => a.Action == BoardAction.Imported)).NewValue);
         Assert.Equal(7, await db.TicketActivity.CountAsync(a => a.FromBoardChange && a.Type == TicketActivityType.Created));

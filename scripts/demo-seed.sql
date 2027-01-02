@@ -330,7 +330,7 @@ INSERT INTO "DescriptionTemplates" ("Id", "BoardId", "Name", "NormalizedName", "
   ('de300000-0000-4000-8000-000000000211', 'de300000-0000-4000-8000-000000000005', 'Campaign', 'CAMPAIGN', '<h2>Goal</h2><p>What should people do after seeing this?</p><h2>Audience</h2><p></p><h2>Channels and dates</h2><ul><li><p></p></li></ul>', now() - interval '14 days'),
   ('de300000-0000-4000-8000-000000000212', 'de300000-0000-4000-8000-000000000005', 'Post', 'POST', '<p><strong>Channel:</strong></p><p><strong>Text:</strong></p><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Picture with alt text</p></li><li data-type="taskItem" data-checked="false"><p>Link checked</p></li><li data-type="taskItem" data-checked="false"><p>Read by someone else</p></li></ul>', now() - interval '13 days');
 
--- Changes to the boards themselves, for the Activity tab.
+-- Changes to the boards themselves, for the Activity page.
 INSERT INTO "BoardActivity" ("Id", "Step", "BoardId", "ActorId", "Subject", "Action", "Detail", "Name", "OldValue", "NewValue", "CreatedAt") VALUES
   ('de300000-0000-4000-8000-000000000221', 0, 'de300000-0000-4000-8000-000000000005', (SELECT id FROM demo_admin), 'Board', 'Added', NULL, 'Social media', NULL, NULL, now() - interval '14 days 3979 milliseconds'),
   ('de300000-0000-4000-8000-000000000222', 0, 'de300000-0000-4000-8000-000000000005', (SELECT id FROM demo_admin), 'Member', 'Added', NULL, (SELECT "DisplayName" FROM "Users" WHERE "Id" = 'de300000-0000-4000-8000-000000000001'), NULL, 'Member', now() - interval '14 days 3757 milliseconds'),

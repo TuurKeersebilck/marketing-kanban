@@ -19,7 +19,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace MarketingKanban.Tests.Boards;
 
-/// <summary>The board's Activity tab (#232): what is written down, who sees it, how it is filtered and paged.</summary>
+/// <summary>The board's Activity page (#232): what is written down, who sees it, how it is filtered and paged.</summary>
 [Collection(DatabaseCollection.Name)]
 public class BoardActivityTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 {

@@ -2,7 +2,7 @@ import type { DeletedKind, Deletion, Restored } from "@/services/deletions";
 import { daysUntil } from "@/lib/inviteTime";
 
 /** Ends every "Delete ...?" question on a board (#231). */
-export const RESTORABLE = "A Board Admin can restore it for 30 days, in the board's Activity tab.";
+export const RESTORABLE = "A Board Admin can restore it for 30 days, in Board settings, under Activity.";
 
 export const DELETED_KINDS: Record<DeletedKind, string> = {
   Ticket: "Ticket",

@@ -14,7 +14,7 @@ internal static class BoardLeaver
     /// assigning does: an assign at the same moment either commits first (and is removed here) or sees they are gone.
     /// On deleted tickets too (#231), or they would be back on one that is restored.
     /// </summary>
-    /// <param name="logged">The caller logs it as a change to the board, so its Activity tab doesn't list every ticket.</param>
+    /// <param name="logged">The caller logs it as a change to the board, so its Activity page doesn't list every ticket.</param>
     public static async Task UnassignAsync(IAppDbContext db, IReadOnlyCollection<Guid> boardIds, User user,
         Guid actorId, DateTimeOffset now, bool logged, CancellationToken ct)
     {
