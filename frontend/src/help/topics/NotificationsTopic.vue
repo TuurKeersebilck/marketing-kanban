@@ -14,5 +14,8 @@
   <p>From 07:00 (workspace time) the app reminds you of tickets assigned to you that are <strong>due tomorrow</strong>, <strong>due today</strong>, or <strong>overdue</strong> (once, for up to a week after the date). Everything due comes in one email. There are no reminders for tickets in a Done column or archived tickets. If a ticket's due date changes, you are reminded again for the new date.</p>
 
   <h3>Choosing what you get</h3>
-  <p>In <RouterLink to="/settings/notifications">Settings → Notifications</RouterLink> set each kind of email to On, Off or Default (the workspace's setting). This only chooses what is emailed: the bell always shows everything. Reminders for tickets you only watch (not assigned) are off unless you switch them on there, under the bell too. Workspace Admins set the defaults for everyone on the same page.</p>
+  <p>In <RouterLink to="/settings/notifications">Settings → Notifications</RouterLink> set each kind of email to On, Off or Default (the workspace's setting). This only chooses what is emailed: the bell always shows everything. Reminders for tickets you only watch (not assigned) are off unless you switch them on there, under the bell too.</p>
+
+  <h3>For Workspace Admins: defaults and a test email</h3>
+  <p>In <strong>Settings → Workspace → Notifications</strong> you choose what is emailed to everyone who hasn't chosen for themselves. Do emails not arrive? <strong>Send test email</strong> on that page sends one to yourself, to check that the app can send email.</p>
 </template>

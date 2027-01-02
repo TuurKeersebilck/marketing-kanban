@@ -28,7 +28,8 @@ public sealed record McpField(string Name, string Value);
 public sealed record McpComment(string Author, DateTimeOffset At, string Html);
 public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string Reporter, string? DescriptionHtml, IReadOnlyList<McpField> CustomFields, int Attachments, IReadOnlyList<McpComment> Comments);
 public sealed record McpFeedbackSent(string Result);
-public sealed record McpHelp(string Topic, string Title, string Summary, string? Text);
+/// <summary>In the list of topics: with its sections, without the text. A topic that was asked for: the other way round.</summary>
+public sealed record McpHelp(string Topic, string Title, string Summary, IReadOnlyList<string>? Sections, string? Text);
 /// <summary><paramref name="Cannot"/> says for each thing who can; <paramref name="Note"/> when the board itself is what stops things.</summary>
 public sealed record McpPermissions(string User, string WorkspaceRole, string? Board, bool? BoardIsArchived, string? Note, IReadOnlyList<string> Can, IReadOnlyList<string> Cannot);
 
@@ -100,14 +101,14 @@ public sealed partial class KanbanTools(
     }
 
     [McpServerTool(Name = "get_help", Title = "Read the help", ReadOnly = true, OpenWorld = false)]
-    [Description("The app's own help pages: how boards, tickets, notifications, roles and the rest work. Without a topic: the list of topics. Use it for questions about the app instead of guessing.")]
+    [Description("The app's own help pages: how boards, tickets, notifications, roles and the rest work. Without a topic: the list of topics with their sections, to choose from. Use it for questions about the app instead of guessing.")]
     public static IReadOnlyList<McpHelp> GetHelp([Description("A topic from the list, such as tickets")] string? topic = null)
     {
         if (string.IsNullOrWhiteSpace(topic))
-            return HelpText.Topics.Select(t => new McpHelp(t.Topic, t.Title, t.Summary, null)).ToList();
+            return HelpText.Topics.Select(t => new McpHelp(t.Topic, t.Title, t.Summary, t.Sections, null)).ToList();
         var found = HelpText.Topics.FirstOrDefault(t => Same(t.Topic, topic.Trim()) || Same(t.Title, topic.Trim()))
             ?? throw new NotFoundException("HELP_TOPIC_NOT_FOUND", $"No such help topic. Choose from: {string.Join(", ", HelpText.Topics.Select(t => t.Topic))}.");
-        return [new McpHelp(found.Topic, found.Title, found.Summary, found.Text)];
+        return [new McpHelp(found.Topic, found.Title, found.Summary, null, found.Text)];
     }
 
     [McpServerTool(Name = "my_permissions", Title = "My permissions", ReadOnly = true, OpenWorld = false)]

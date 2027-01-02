@@ -27,12 +27,18 @@ import RolesTable from "../RolesTable.vue";
     <li>When someone who left asks to be removed, a Workspace Admin first disables them in <strong>Settings → Users</strong>, and then chooses <strong>Erase personal data</strong>. Their name becomes "Deleted user" everywhere, also in comments and in the history, and their email address, picture and settings go. They are taken off their boards and tickets; the tickets, comments and files they made stay. What people typed themselves, such as a name in a description, isn't changed. This can't be undone.</li>
   </ul>
 
+  <h3>The workspace's name, logo and timezone</h3>
+  <p>Workspace Admins change these in <strong>Settings → Workspace → General</strong>. The name and the logo show in the sidebar, on the sign-in page and in every email. A logo is a PNG, JPEG or WebP image of at most 2 MB, and a square one looks best. The timezone decides when "today" starts for due dates, reminders and recurring tickets.</p>
+
   <h3>Privacy notice and terms</h3>
   <p>Your workspace can have a privacy notice (how it handles your data) and terms of use. When they are there, you find them in your profile menu at the bottom of the sidebar, under the sign-in and invitation forms, and in the invitation email. Anyone can read them, also without an account.</p>
   <p>Workspace Admins write or paste them in <strong>Settings → Workspace → General</strong>, under Privacy and terms. A text is public as soon as it is saved. Tables become a few lines per row when you paste them, and images are left out. Saving an empty text takes the page and the links to it away.</p>
 
   <h3>Your account</h3>
   <p>In <RouterLink to="/settings/account">Settings → Profile</RouterLink> you change your name and your profile picture. Your picture is shown instead of your initials on cards, tickets and comments; the middle square of the image is used, and removing it brings the initials back. Your email address can't be changed in the app.</p>
+
+  <h3>Light or dark mode</h3>
+  <p>Click your name at the bottom of the sidebar and choose a theme: <strong>Light</strong>, <strong>Dark</strong>, or <strong>System</strong>, which follows your device. The app remembers your choice in this browser.</p>
 
   <h3>Signing in</h3>
   <p>You sign in with a password, or with Google when your workspace offers it. You choose when you accept your invitation, and can change it later: your account has one of the two at a time.</p>
@@ -42,4 +48,7 @@ import RolesTable from "../RolesTable.vue";
     <li><strong>From one to the other:</strong> in Settings → Profile, ask for a link by email. "Connect Google" replaces your password, "Use a password" replaces Google. It signs you out on every other device, disconnects your AI assistants and ends your calendar feed. Your boards and tickets stay.</li>
     <li><strong>You can't get in, or you have a new Google account:</strong> "Connect Google" and "Forgot password?" on the sign-in page send the same links. If you never had an account, ask a Workspace Admin to invite you.</li>
   </ul>
+
+  <h3>Signing out</h3>
+  <p>Click your name at the bottom of the sidebar and choose <strong>Sign out</strong>. That logs you out in this browser; on your other devices you stay signed in.</p>
 </template>
