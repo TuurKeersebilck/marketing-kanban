@@ -825,6 +825,8 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         await OwnFieldAsync("Live on", CustomFieldType.Date);
         await OwnFieldAsync("Slogan", CustomFieldType.Text);
 
+        await Db.Boards.Where(b => b.Prefix == "SOC").ExecuteUpdateAsync(s => s.SetProperty(b => b.Subtitle, "Plan: https://example.com/plan"));
+        Assert.Equal("Plan: https://example.com/plan", (await OkAsync(client, "get_board", new { board = "SOC" })).GetProperty("subtitle").GetString());
         var fields = (await OkAsync(client, "get_board", new { board = "SOC" })).GetProperty("customFields").EnumerateArray().ToDictionary(f => f.GetProperty("name").GetString()!);
         Assert.Equal(5, fields.Count); // not the built-in ones
         Assert.Equal("Dropdown", fields["Channel"].GetProperty("type").GetString());

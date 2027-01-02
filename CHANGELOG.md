@@ -5,6 +5,7 @@ All notable changes to this project. Versions follow `frontend/package.json`.
 ## Unreleased
 
 ### Added
+- **A subtitle under the board's title**: say what the board is for, or link to the plan or a shared folder. Board Admins type it in Board settings → General; addresses that start with `https://` or `www.` become links (#291)
 - **AI assistants can do more with a ticket**: archive, restore and duplicate it, put the board's labels on it or take them off, change the reporter, fill in the board's own fields, change a comment you wrote, and watch a ticket for you. They still can't delete anything. An assistant that may already make changes can do this right away, without connecting again; to stop that, disconnect it and choose **Only read** (#284)
 
 ### Changed

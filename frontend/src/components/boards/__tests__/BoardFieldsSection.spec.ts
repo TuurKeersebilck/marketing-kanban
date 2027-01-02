@@ -15,7 +15,7 @@ vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ error, succe
 const DEFAULT = ["assignees", "reporter", "labels", "dueDate", "priority"];
 const list = (...keys: string[]): BoardField[] => keys.map((k) => ({ key: k.replace("-", ""), isHidden: k.startsWith("-") }));
 const board = (fields = list(...DEFAULT)): Board => ({
-  id: "b1", name: "MKT", prefix: "MKT", isArchived: false, prefixLocked: false, permissions: ["BoardManage"], columns: [], fields,
+  id: "b1", name: "MKT", subtitle: null, prefix: "MKT", isArchived: false, prefixLocked: false, permissions: ["BoardManage"], columns: [], fields,
 });
 const sent = () => vi.mocked(boardService.arrangeFields).mock.lastCall![1].map((f) => (f.isHidden ? "-" : "") + f.key);
 

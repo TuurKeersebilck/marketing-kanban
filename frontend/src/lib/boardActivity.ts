@@ -101,6 +101,9 @@ function describeBoardChange(a: ActivityLine): ActivityText {
       switch (a.detail) {
         case "Prefix":
           return { text: `changed the board's prefix from ${from} to ${to}` };
+        case "Subtitle":
+          if (!to) return { text: "removed the board's subtitle", was: quoted(from) };
+          return { text: `${from ? "changed the board's subtitle to" : "gave the board the subtitle"} ${quoted(to)}`, was: from ? quoted(from) : undefined };
         case "AutoArchive":
           if (!to) return { text: "turned off automatic archiving", was: `after ${days(from)}` };
           return { text: from ? `changed automatic archiving from ${days(from)} to ${days(to)}` : `turned on automatic archiving, after ${days(to)}` };
