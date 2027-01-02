@@ -36,7 +36,7 @@ function mountWith(permissions: BoardPermission[], prefixLocked = false, isArchi
   setActivePinia(createPinia());
   board.value = { id: "b1", name: "Social", prefix: "SOC", isArchived, fields: [], prefixLocked, permissions, columns: [] };
   return mount(BoardSettingsView, {
-    global: { stubs: { BoardColumnsSection: true, BoardMembersSection: true, BoardLabelsSection: true } },
+    global: { stubs: { BoardColumnsSection: true, BoardMembersSection: true, BoardLabelsSection: true, RouterLink: { props: ["to"], template: "<a :href='to'><slot /></a>" } } },
     attachTo: document.body,
   });
 }
@@ -110,6 +110,20 @@ describe("BoardSettingsView delete (#172)", () => {
     expect(inBody("[data-testid=confirm-delete]")).not.toBeNull();
     expect(push).not.toHaveBeenCalled();
     wrapper.unmount();
+  });
+});
+
+describe("BoardSettingsView activity (#287)", () => {
+  it("opens the board's activity, for who may see it: not for a member, or on an archived board", () => {
+    const admin = mountWith(["BoardView", "BoardManage"]);
+    expect(admin.get("[data-testid=board-activity] a").attributes("href")).toBe("/b/SOC/activity");
+    admin.unmount();
+
+    for (const [permissions, archived] of [[["BoardView"], false], [["BoardView", "BoardArchive", "BoardDelete"], true]] as [BoardPermission[], boolean][]) {
+      const other = mountWith(permissions, false, archived);
+      expect(other.find("[data-testid=board-activity]").exists()).toBe(false);
+      other.unmount();
+    }
   });
 });
 

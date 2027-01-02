@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, ArrowLeft, Loader2, Lock, SearchX, Trash2 } from "@lucide/vue";
+import { Archive, ArrowLeft, ArrowRight, Loader2, Lock, SearchX, Trash2 } from "@lucide/vue";
 import BoardMark from "@/components/common/BoardMark.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import SettingsSection from "@/components/settings/SettingsSection.vue";
@@ -246,6 +246,22 @@ async function onArchive() {
           :board-name="board.name"
           @self-changed="onSelfChanged"
         />
+
+        <SettingsSection
+          v-if="can('BoardManage')"
+          title="Activity"
+          description="Who did what on this board, and what was deleted."
+          data-testid="board-activity"
+        >
+          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <p class="text-sm text-muted-foreground">
+              Every change, newest first. Something deleted by mistake can be restored there for 30 days.
+            </p>
+            <Button variant="outline" class="shrink-0 self-start sm:self-auto" as-child data-testid="open-activity">
+              <RouterLink :to="`/b/${board.prefix}/activity`">Open activity <ArrowRight class="size-4" /></RouterLink>
+            </Button>
+          </div>
+        </SettingsSection>
 
         <SettingsSection
           v-if="can('BoardArchive') && !board.isArchived"

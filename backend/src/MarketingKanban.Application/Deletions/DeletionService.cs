@@ -68,7 +68,7 @@ public sealed class DeletionService(
         return (await ReadAsync(deletions.OrderByDescending(d => d.DeletedAt).ThenByDescending(d => d.Id).Take(PageSize), ct)).Select(d => d.Deletion).ToList();
     }
 
-    /// <summary>Of these lines in the Activity tab, those whose deletion can still be undone. No permission check.</summary>
+    /// <summary>Of these lines in the Activity page, those whose deletion can still be undone. No permission check.</summary>
     internal async Task<Dictionary<Guid, DeletionDto>> OfActivityAsync(Guid boardId, IReadOnlyCollection<Guid> activityIds, CancellationToken ct) =>
         (await ReadAsync(db.Deletions.Where(d => d.BoardId == boardId && activityIds.Contains(d.ActivityId)), ct)).ToDictionary(d => d.ActivityId, d => d.Deletion);
 
@@ -176,7 +176,7 @@ public sealed class DeletionService(
                 db.ChangeTracker.Clear(); // what a failed one wanted to log mustn't go along with the next
             }
         }
-        foreach (var boardId in changedBoards) // an admin with the Activity tab open
+        foreach (var boardId in changedBoards) // an admin with the Activity page open
             await events.BoardChangedAsync(boardId, CancellationToken.None);
         return removed;
     }

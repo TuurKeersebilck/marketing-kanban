@@ -10,11 +10,11 @@ namespace MarketingKanban.Api.Controllers;
 /// <summary>The length only stops oversized bodies; the rules of a label, field or template name apply.</summary>
 public sealed record RestoreRequest([MaxLength(CustomField.MaxNameLength * 2)] string? Name);
 
-/// <summary>What was deleted on a board in the last 30 days (#231), for Board Admins: the Activity tab.</summary>
+/// <summary>What was deleted on a board in the last 30 days (#231), for Board Admins: the Activity page.</summary>
 [Route("api/boards/{boardId:guid}/deletions")]
 public sealed class DeletionsController(DeletionService deletions) : ApiControllerBase
 {
-    /// <summary>Newest first, 50 at a time, with the filters of the Activity tab: <c>before</c> + <c>beforeId</c> (deletedAt and id of the last row) for the next page.</summary>
+    /// <summary>Newest first, 50 at a time, with the filters of the Activity page: <c>before</c> + <c>beforeId</c> (deletedAt and id of the last row) for the next page.</summary>
     [HttpGet]
     [RequiresPermission(Permission.BoardManage)]
     public Task<IReadOnlyList<DeletionDto>> List(Guid boardId, [FromQuery] ActivityQuery query, CancellationToken ct,

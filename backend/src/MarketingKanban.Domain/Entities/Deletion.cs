@@ -24,7 +24,7 @@ public enum DeletedKind
 }
 
 /// <summary>
-/// Something someone deleted on a board, for the Activity tab (business-rules#Deleted things). A Board Admin can restore it
+/// Something someone deleted on a board, for the Activity page (business-rules#Deleted things). A Board Admin can restore it
 /// for <see cref="KeepFor"/>; then the cleanup deletes it for good. This row goes when either happens.
 /// </summary>
 public class Deletion
@@ -47,7 +47,7 @@ public class Deletion
     public Guid? AuthorId { get; set; }
     public Guid DeletedById { get; set; }
     /// <summary>
-    /// The line that says so in the Activity tab, so it can offer Restore there: a <see cref="TicketActivity"/>, or a
+    /// The line that says so in the Activity page, so it can offer Restore there: a <see cref="TicketActivity"/>, or a
     /// <see cref="BoardActivity"/>. No foreign key: two tables.
     /// </summary>
     public Guid ActivityId { get; set; }

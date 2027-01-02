@@ -17,7 +17,7 @@ import { filterChip } from "@/lib/filters";
 import { ACTIVITY_KINDS, AUTOMATION_ID, type ActivityKind } from "@/services/activity";
 import type { UserRef } from "@/services/tickets";
 
-/** Above the Activity tab (#232): who, which ticket, what kind of change, and only deletions. */
+/** Above the Activity page (#232): who, which ticket, what kind of change, and only deletions. */
 const props = defineProps<{ view: ActivityView; people: UserRef[]; prefix: string }>();
 const emit = defineEmits<{ change: [view: ActivityView] }>();
 

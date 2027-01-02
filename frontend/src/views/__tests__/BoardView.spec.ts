@@ -152,15 +152,17 @@ describe("BoardView: managing columns from the board (#91)", () => {
     }
   });
 
-  it("has an Activity tab for Board Admins only, also by its address (#231)", async () => {
+  it("shows Activity to Board Admins only, without a tab but with a way back to Board settings (#231, #287)", async () => {
     const wrapper = await mountView(admin);
-    await wrapper.get("[data-testid=tab-activity]").trigger("click");
+    expect(wrapper.find("[data-testid=tab-activity]").exists()).toBe(false);
+    await wrapper.vm.$router.push("/b/SOC/activity");
     await flushPromises();
     expect(wrapper.get("[data-testid=activity]").text()).toContain("Nothing happened yet");
+    expect(wrapper.find("[aria-label='Board views'] [aria-current]").exists()).toBe(false);
+    expect(wrapper.get("[data-testid=activity-back]").attributes("href")).toBe("/b/SOC/settings");
     wrapper.unmount();
 
     const other = await mountView(member);
-    expect(other.find("[data-testid=tab-activity]").exists()).toBe(false);
     vi.mocked(activityService.list).mockClear();
     await other.vm.$router.push("/b/SOC/activity");
     await flushPromises();
@@ -169,7 +171,7 @@ describe("BoardView: managing columns from the board (#91)", () => {
     other.unmount();
   });
 
-  it("opens a ticket over the Activity tab, and closing it goes back there with the same filters (#232)", async () => {
+  it("opens a ticket over Activity, and closing it goes back there with the same filters (#232)", async () => {
     const wrapper = await mountView(admin);
     await wrapper.vm.$router.push("/b/SOC/activity/SOC-001?kind=Files");
     await flushPromises();

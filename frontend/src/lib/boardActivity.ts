@@ -5,7 +5,7 @@ import type { ActivityLine, BoardSubject } from "@/services/activity";
 import { COLUMN_CATEGORY_LABELS } from "@/services/boards";
 import type { RecurrenceRule } from "@/services/recurring";
 
-/** The Activity tab in words (#232). Every value is text as of the change; null is "none". */
+/** The Activity page in words (#232). Every value is text as of the change; null is "none". */
 export interface ActivityText {
   /** After the actor's name: "renamed the label “Videos” to “Video”". */
   text: string;
