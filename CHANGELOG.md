@@ -2,6 +2,36 @@
 
 All notable changes to this project. Versions follow `frontend/package.json`.
 
+## 0.15.0 (2027-01-02)
+
+### Added
+- **Saved filters**: turn on filters on a board, choose **Save** in the filter bar and give them a name, such as "My urgent tickets". One click under **Saved** turns them on again, on any device. Save under the same name to change one, and rename or delete them in the same menu. They are only yours, at most 20 per board; to share filters, send the address of the page as before (#261)
+- **Your due dates in your own calendar**: turn on **Calendar feed** in your settings, and add the address it gives to Google Calendar, Outlook, Apple Calendar or another one. It follows My tasks: a changed due date moves the event, and a ticket that is done or no longer yours goes away. Your calendar gets only titles and dates, and decides itself when it looks for changes, which can take a day. You see the address once, can replace it or turn the feed off, and a new password turns it off too (#260)
+- **Import a board from Trello**: at the bottom of **Create board**. Choose the file from Trello's "Export as JSON", check what comes along, and get a new board with its columns, tickets, labels, due dates, checklists and comments in the same order. You say what each list is for and who the people are here; they become members of the board and get the usual email about that, and nobody hears about each ticket. Reminders about due dates do start, as for any ticket. Files don't come along, because Trello doesn't export them: their names are in the descriptions (#255)
+- **A board as a list, and several tickets at once**: choose **List** next to the tabs of a board to see its tickets as lines under their column. Tick tickets there or on the Backlog tab, one by one, a range with Shift or a whole column, and move them, assign someone, add a label, set the priority or due date, or archive them together. Moving and archiving have Undo. At most 100 at a time; the people who follow them get one email (#257)
+- **Calendar**: a new tab on each board, and **Calendar** in the sidebar with all your boards together, show tickets on their due date, by month or by week. Drag a ticket to another day to change its due date, with Undo. Done and backlog tickets are on it too, overdue ones are red, and the filters work as on the board. On a phone it is a list per day (#256)
+- **Duplicate a ticket**: in the ⋯ menu of a card or backlog row, and in the opened ticket. The copy comes right below the original, with its description and images, priority, labels, own fields and assignees; its checklists start unticked. Due date, comments, files and watchers aren't copied. A copy of a done or archived ticket goes to the first To do column (#258)
+- **Search in comments**: the search window (Ctrl+K), the search box on a board and AI assistants also find tickets by what was said in a comment. The window shows the text around it, marked as a comment, after the tickets with the words in their title or description (#259)
+
+### Changed
+- **One email for changes to several tickets**: what happens within five minutes now comes in one email per person, with each ticket and its changes under each other. Moving three tickets to Done sent every watcher three emails. A ticket you are mentioned on keeps an email of its own, so a question to you doesn't get lost in a list. The bell and the due-date reminders stay as they were (#262)
+- With a lot of comments the first start takes a little longer: about fifteen seconds for 100,000 comments on a Raspberry Pi 5 (#259)
+- The search window shows the text around a match on lines of its own. Next to the name of the board the match itself often fell off (#259)
+
+### Fixed
+- **A new password really ends everything**: someone who signed in with the old password, or approved an AI assistant, at the very moment you changed or reset it could stay signed in or connected. The same goes for connecting Google and for disabling an account (#277)
+- **The device you change your password on gets a new session too**, so a copy of its old one stops working like on your other devices. You stay signed in there, also in other tabs (#279)
+- Typing in the list of timezones (Settings → Workspace → General) finds them right away. The chosen timezone was already in the search box, so nothing was found until you cleared it (#273)
+- **A board with many cards opens at once**: a column shows its first 20 cards, and more as you scroll. All cards were drawn together, so a board with 400 cards froze the browser for two seconds, and one whose Done column was never archived for much longer (14 seconds with 3,300 cards on a Raspberry Pi 5). Counts, filters, search and dragging work on the whole column as before. The find of your browser (Ctrl+F) only sees the cards that are shown: use the board's search box (#269)
+- Enter right after typing in the search window (Ctrl+K) opens the first result, also when you press it before the results are there. Nothing happened then, or a result of the text before opened (#259)
+- An update that needs more than 30 seconds for one step in the database, with a lot of data, no longer gives up and fails the same way at every start (#259)
+- The security alerts on `glob`, `minimatch`, `js-beautify` and `ws` are gone. None of them was in the app itself: it is the same, file for file, before and after. The npm overrides from #133 aren't needed any more
+
+### Upgrade notes
+- **Before you update: make a backup of the database and the files**, as always (README, "Back up and go back"). The update changes the database
+- Reload tabs that are open during the update. One that stays open for two weeks without reloading asks you to sign in again, once (#279)
+- **Change your reverse proxy before you update**, so the addresses of calendar feeds stay out of its log: whoever has such an address can read the feed. The [README](README.md#behind-your-reverse-proxy) has the lines for nginx and Caddy (#260)
+
 ## 0.14.0 (2026-12-29)
 
 ### Added

@@ -41,3 +41,15 @@ export const userService = {
     await api.post(`/users/${id}/erase`);
   },
 };
+
+/** Someone with an account, for a picker. */
+export interface UserLookup {
+  id: string;
+  displayName: string;
+  email: string;
+}
+
+/** At most 20 people the caller may see, by name or email; without a term the first ones. */
+export async function lookupUsers(q: string): Promise<UserLookup[]> {
+  return (await api.get<UserLookup[]>("/users/lookup", { params: { q: q || undefined } })).data;
+}

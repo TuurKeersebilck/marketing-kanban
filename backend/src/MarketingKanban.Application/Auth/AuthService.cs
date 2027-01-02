@@ -32,7 +32,7 @@ public sealed class AuthService(
     Realtime.IBoardEvents events,
     TimeProvider time)
 {
-    /// <summary>Sessions unused this long are gone; matches the cookie's sliding lifetime.</summary>
+    /// <summary>Sessions unused this long are gone. Counted here only: the cookie itself lasts longer (#279).</summary>
     public static readonly TimeSpan SessionIdleLifetime = TimeSpan.FromDays(14);
     private static readonly TimeSpan LastSeenResolution = TimeSpan.FromHours(1);
 
@@ -52,32 +52,38 @@ public sealed class AuthService(
         var user = await db.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalized, cancellationToken);
         var result = hasher.VerifyHashedPassword(user ?? new User(), user?.PasswordHash ?? DummyHash, password);
 
-        if (user is null || user.IsDisabled || result == PasswordVerificationResult.Failed)
+        if (user is not null && !user.IsDisabled && result != PasswordVerificationResult.Failed)
         {
-            throttle.RegisterFailure(normalized);
-            throw new UnauthorizedException("INVALID_CREDENTIALS", "Email or password is incorrect.");
+            if (result == PasswordVerificationResult.SuccessRehashNeeded)
+                user.PasswordHash = hasher.HashPassword(user, password); // saved with the session
+            if (await StartSessionAsync(new ProvenUser(user.Id, user.SecurityStamp), cancellationToken) is { } signedIn)
+            {
+                throttle.Reset(normalized);
+                return signedIn;
+            }
         }
-
-        throttle.Reset(normalized);
-        if (result == PasswordVerificationResult.SuccessRehashNeeded)
-            user.PasswordHash = hasher.HashPassword(user, password);
-
-        return await StartSessionAsync(user.Id, cancellationToken);
+        throttle.RegisterFailure(normalized);
+        throw new UnauthorizedException("INVALID_CREDENTIALS", "Email or password is incorrect.");
     }
 
-    /// <summary>Opens a session for a user whose identity is already proven (password, accepted invite).</summary>
-    public async Task<SignedIn> StartSessionAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Opens a session for a user whose identity is already proven (password, Google, accepted invite). Null when the way in
+    /// they used was replaced in the meantime, such as by a new password, or the account was disabled.
+    /// </summary>
+    public async Task<SignedIn?> StartSessionAsync(ProvenUser user, CancellationToken cancellationToken)
     {
-        var now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!await db.HoldAccountAsync(user, cancellationToken))
+            return null;
+        var (userId, now) = (user.Id, time.GetUtcNow());
         // Housekeeping: drop this user's sessions that have expired anyway.
         await db.UserSessions
             .Where(s => s.UserId == userId && s.LastSeenAt < now - SessionIdleLifetime)
             .ExecuteDeleteAsync(cancellationToken);
 
-        var session = new UserSession { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now, LastSeenAt = now };
-        db.UserSessions.Add(session);
-        await db.SaveChangesAsync(cancellationToken);
-        return new SignedIn(userId, session.Id);
+        var signedIn = await db.OpenSessionAsync(userId, now, cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return signedIn;
     }
 
     /// <summary>Ends one session and its live connections. Unknown ids are ignored, so logout is always safe to repeat.</summary>

@@ -1,17 +1,21 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import TicketCard from "@/components/tickets/TicketCard.vue";
 import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
+import ShowMore from "@/components/tickets/ShowMore.vue";
+import { useGrowingList } from "@/composables/useGrowingList";
 import { pointerDrag } from "@/composables/usePointerDrag";
 import type { Ticket, UserRef } from "@/services/tickets";
 
 /**
  * One drop target on the board: a column, or a column within an assignee lane. The parent owns the
  * lists (optimistic during a drag) and reads `data-column-id` and `data-lane-id` from the drop event.
- * `data-drop-list` lets the rest of its column hand drags to it (`useColumnDropZones`).
+ * `data-drop-list` lets the rest of its column hand drags to it (`useColumnDropZones`), and `data-undrawn`
+ * says that its last card isn't the column's last.
  */
 const tickets = defineModel<Ticket[]>({ required: true });
-defineProps<{
+const props = defineProps<{
   columnId: string;
   laneId: string;
   done?: boolean;
@@ -33,13 +37,19 @@ const emit = defineEmits<{
   open: [ticket: Ticket];
   toggleAssignee: [ticket: Ticket, userId: string, assign: boolean];
   moveToBacklog: [ticket: Ticket];
+  duplicate: [ticket: Ticket];
   archive: [ticket: Ticket];
 }>();
+
+/** Cards are heavy to draw (#269): about a screen of them, or a few at a time per cell, with many cells on the page at once. */
+const part = props.byAssignee ? 5 : 20;
+const end = useTemplateRef<InstanceType<typeof ShowMore>>("end");
+const { shown, hidden, more } = useGrowingList(tickets, () => end.value?.$el ?? null, { first: part, step: part });
 </script>
 
 <template>
   <VueDraggable
-    v-model="tickets"
+    v-model="shown"
     v-bind="pointerDrag"
     tag="ol"
     group="tickets"
@@ -59,6 +69,7 @@ const emit = defineEmits<{
     :delay-on-touch-only="true"
     data-testid="column-tickets"
     :data-drop-list="canMove ? '' : undefined"
+    :data-undrawn="hidden ? '' : undefined"
     @start="emit('start')"
     @end="(e: SortableEvent) => emit('end', e)"
   >
@@ -66,7 +77,7 @@ const emit = defineEmits<{
     <!-- Spacing as padding, not a gap: a card between two others must not have a dead strip around it. -->
     <!-- A card with a quick action running (#145) doesn't drag: its move would race that action. -->
     <li
-      v-for="ticket in tickets"
+      v-for="ticket in shown"
       :key="ticket.id"
       :class="['pb-2 last:pb-0', busy?.has(ticket.id) && 'quick-busy']"
       :data-ticket-id="ticket.id"
@@ -83,10 +94,12 @@ const emit = defineEmits<{
         @open="emit('open', ticket)"
         @toggle-assignee="(id, on) => emit('toggleAssignee', ticket, id, on)"
         @move-to-backlog="emit('moveToBacklog', ticket)"
+        @duplicate="emit('duplicate', ticket)"
         @archive="emit('archive', ticket)"
       />
     </li>
   </VueDraggable>
+  <ShowMore v-if="hidden" ref="end" :hidden="hidden" @more="more" />
 </template>
 
 <style scoped>

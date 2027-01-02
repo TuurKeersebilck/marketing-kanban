@@ -183,7 +183,7 @@ public class UserErasureTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         await AddCommentAsync(_bob, await AddTicketAsync(_bob), $"<p>{Mention(_zelda)}</p>");
         // The test only means something when they are there first.
         var before = await PlacesOfAsync(OldName);
-        Assert.Equal(["BoardActivity.Name", "BoardActivity.NewValue", "BoardActivity.OldValue", "Comments.Body", "Deletions.Name", "EmailMessages.Subject",
+        Assert.Equal(["BoardActivity.Name", "BoardActivity.NewValue", "BoardActivity.OldValue", "Comments.Body", "Comments.BodyText", "Deletions.Name", "EmailMessages.Subject",
             "TicketActivity.NewValue", "TicketActivity.OldValue"], before.Except(["InboxItems.Text", "PendingNotifications.Text"]).Order());
         await DisableAsync();
 
@@ -236,6 +236,7 @@ public class UserErasureTests(PostgresFixture fixture) : DatabaseTestBase(fixtur
         // The mention of someone else is untouched.
         Assert.Equal($"<p><span data-type=\"mention\" data-id=\"{_zelda.Id}\">@Deleted user</span> and <span data-type=\"mention\" data-id=\"{_admin.Id}\">@admin</span>, look</p>",
             comments.Single(c => c.GetProperty("id").GetGuid() == comment).GetProperty("body").GetString());
+        Assert.Equal("@Deleted user and @admin, look", (await NewContext().Comments.SingleAsync(c => c.Id == comment)).BodyText); // what search looks in
         Assert.Equal("mentioned you: “@Deleted user and @admin , look”",
             (await NewContext().InboxItems.SingleAsync(i => i.CommentId == comment && i.RecipientId == _admin.Id)).Text);
 

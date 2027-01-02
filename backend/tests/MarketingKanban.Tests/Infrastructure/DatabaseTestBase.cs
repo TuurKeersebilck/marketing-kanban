@@ -50,6 +50,19 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
     /// <summary>An HTTP client for the real API over this test's database.</summary>
     protected HttpClient CreateClient() => CreateApi().CreateClient();
 
+    /// <summary>Until a request waits for a lock in this database; after a few seconds also when none does, so the test fails on what happened.</summary>
+    protected async Task WaitingForLockAsync()
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            var waiting = await NewContext().Database.SqlQuery<int>(
+                $"""SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'""").SingleAsync();
+            if (waiting > 0)
+                return;
+            await Task.Delay(50);
+        }
+    }
+
     /// <summary>Removes a deleted thing for good, as a Board Admin does in the Activity tab (#231).</summary>
     protected async Task DeleteForGoodAsync(HttpClient boardAdmin, Guid itemId)
     {
@@ -85,7 +98,15 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
 
     public virtual async Task DisposeAsync()
     {
-        foreach (var factory in _factories) await factory.DisposeAsync();
-        foreach (var context in _contexts) await context.DisposeAsync();
+        try
+        {
+            foreach (var factory in _factories) await factory.DisposeAsync();
+            foreach (var context in _contexts) await context.DisposeAsync();
+        }
+        finally
+        {
+            // Without one the database couldn't be made, and that is the error to see.
+            if (ConnectionString.Length > 0) await fixture.DropDatabaseAsync(ConnectionString);
+        }
     }
 }

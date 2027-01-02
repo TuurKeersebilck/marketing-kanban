@@ -29,6 +29,9 @@ vi.mock("@/services/myTasks", () => {
 
 const me = { id: "1", email: "a@example.test", displayName: "Ann", workspaceRole: "Member" as const, workspacePermissions: [], workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true };
 
+/** The server says: not signed in. */
+const notSignedIn = () => new AxiosError("fail", "ERR", undefined, {}, { status: 401, data: {}, statusText: "", headers: {}, config: { headers: new AxiosHeaders() } });
+
 function makeRouter() {
   const router = createRouter({ history: createMemoryHistory(), routes });
   installAuthGuard(router);
@@ -135,6 +138,7 @@ describe("auth guard", () => {
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
     await router.push("/settings/notifications");
+    vi.mocked(authService.me).mockRejectedValue(notSignedIn());
     api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
       Promise.reject(new AxiosError("fail", "ERR", config, {}, {
         status: 401, data: {}, statusText: "", headers: {}, config: { ...config, headers: new AxiosHeaders() },
@@ -146,12 +150,57 @@ describe("auth guard", () => {
     expect(assign).toHaveBeenCalledWith("/login?redirect=%2Fsettings%2Fnotifications");
   });
 
+  it.each([
+    ["the same person: stays, and sends it again", me.id, 2],
+    ["someone else: never sends it as them", "2", 1],
+  ])("a 401 while this browser has another session by now, of %s (#279)", async (_, id, times) => {
+    const assign = vi.spyOn(browser, "assign").mockClear().mockImplementation(() => {});
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+    await router.push("/settings/notifications");
+    vi.mocked(authService.me).mockResolvedValue({ ...me, id });
+    let sent = 0;
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      const response = { status: ++sent === 1 ? 401 : 200, data: {}, statusText: "", headers: {}, config };
+      return sent === 1 ? Promise.reject(new AxiosError("fail", "ERR", config, {}, response)) : Promise.resolve(response);
+    };
+
+    await api.post("/tickets/1/comments", { body: "Hello" }).catch(() => {});
+
+    expect(sent).toBe(times);
+    expect(assign).toHaveBeenCalledTimes(times === 2 ? 0 : 1);
+    expect(useAuthStore().isSignedIn).toBe(times === 2);
+  });
+
+  it.each([
+    ["no connection", new AxiosError("Network Error", "ERR_NETWORK")],
+    ["a server that is restarting", new AxiosError("fail", "ERR", undefined, {}, { status: 502, data: "", statusText: "", headers: {}, config: { headers: new AxiosHeaders() } })],
+  ])("a 401 while it can't be asked who is signed in, with %s: nobody is sent away (#279)", async (_, problem) => {
+    const assign = vi.spyOn(browser, "assign").mockClear().mockImplementation(() => {});
+    vi.mocked(authService.me).mockResolvedValue(me);
+    const router = makeRouter();
+    await router.push("/settings/notifications");
+    vi.mocked(authService.me).mockRejectedValue(problem);
+    let sent = 0;
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      sent++;
+      return Promise.reject(new AxiosError("fail", "ERR", config, {}, { status: 401, data: {}, statusText: "", headers: {}, config }));
+    };
+
+    await expect(api.post("/tickets/1/comments", { body: "Hello" })).rejects.toMatchObject({ response: { status: 401 } });
+
+    expect(sent).toBe(1);
+    expect(assign).not.toHaveBeenCalled();
+    expect(useAuthStore().isSignedIn).toBe(true);
+  });
+
   it("a 401 on the page of an emailed link never keeps that link", async () => {
     const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
     vi.mocked(authService.me).mockResolvedValue(me);
     const router = makeRouter();
     await router.push("/reset-password#used-token");
     expect(router.currentRoute.value.name).toBe("reset-password");
+    vi.mocked(authService.me).mockRejectedValue(notSignedIn());
     api.defaults.adapter = (config: InternalAxiosRequestConfig) =>
       Promise.reject(new AxiosError("fail", "ERR", config, {}, {
         status: 401, data: {}, statusText: "", headers: {}, config: { ...config, headers: new AxiosHeaders() },

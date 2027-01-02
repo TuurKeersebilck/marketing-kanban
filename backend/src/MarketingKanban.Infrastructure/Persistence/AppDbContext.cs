@@ -41,6 +41,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CustomField> CustomFields => Set<CustomField>();
     public DbSet<TicketFieldValue> TicketFieldValues => Set<TicketFieldValue>();
     public DbSet<DescriptionTemplate> DescriptionTemplates => Set<DescriptionTemplate>();
+    public DbSet<SavedFilter> SavedFilters => Set<SavedFilter>();
     public DbSet<NotificationDefault> NotificationDefaults => Set<NotificationDefault>();
     public DbSet<UserNotificationPreference> UserNotificationPreferences => Set<UserNotificationPreference>();
     public DbSet<PendingNotification> PendingNotifications => Set<PendingNotification>();
@@ -51,6 +52,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<RecurringOccurrence> RecurringOccurrences => Set<RecurringOccurrence>();
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<McpConnection> McpConnections => Set<McpConnection>();
+    public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
     public DbSet<McpCall> McpCalls => Set<McpCall>();
     public DbSet<FeedbackReport> FeedbackReports => Set<FeedbackReport>();
     public DbSet<Deletion> Deletions => Set<Deletion>();

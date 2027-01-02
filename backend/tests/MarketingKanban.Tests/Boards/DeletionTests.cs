@@ -228,7 +228,7 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
 
         // Every page that lists or finds tickets.
         async Task<string> Read(string url, User? by = null) => await (await As(by ?? _member).GetAsync(url)).Content.ReadAsStringAsync();
-        foreach (var url in new[] { $"{Url}/tickets", $"{Url}/tickets?archived=true", "/api/me/tasks", "/api/me/inbox", "/api/boards/overview", "/api/boards", "/api/search?q=Zebra", $"{Url}/tickets/search?q=Zebra" })
+        foreach (var url in new[] { $"{Url}/tickets", $"{Url}/tickets?archived=true", "/api/me/tasks", "/api/calendar?from=2026-12-01&to=2026-12-31", "/api/me/inbox", "/api/boards/overview", "/api/boards", "/api/search?q=Zebra", $"{Url}/tickets/search?q=Zebra" })
         {
             var text = await Read(url);
             Assert.DoesNotContain("Zebra", text);
@@ -236,6 +236,7 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         }
         Assert.Contains(kept.ToString(), await Read($"{Url}/tickets"));
         Assert.Contains(kept.ToString(), await Read("/api/me/tasks"));
+        Assert.Contains(kept.ToString(), await Read("/api/calendar?from=2026-12-01&to=2026-12-31"));
         Assert.Equal(1, (await Ok(As(_admin).GetAsync($"{Url}/fields/{field}/usage"))).GetProperty("tickets").GetInt32());
 
         // Every address of the ticket itself, its comments and its files.
@@ -246,7 +247,9 @@ public class DeletionTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
             (HttpMethod.Get, $"tickets/{ticket}/activity", null), (HttpMethod.Get, $"tickets/{ticket}/comments", null),
             (HttpMethod.Get, $"tickets/{ticket}/attachments", null), (HttpMethod.Get, $"attachments/{file}", null),
             (HttpMethod.Put, $"tickets/{ticket}", update),
+            (HttpMethod.Put, $"tickets/{ticket}/due-date", new { from = "2026-12-14", to = "2026-12-15" }),
             (HttpMethod.Post, $"tickets/{ticket}/move", new { columnId = ColumnId("Review") }), (HttpMethod.Post, $"tickets/{ticket}/move-to-board", null),
+            (HttpMethod.Post, $"tickets/{ticket}/duplicate", null),
             (HttpMethod.Post, $"tickets/{ticket}/archive", null), (HttpMethod.Post, $"tickets/{ticket}/restore", null), (HttpMethod.Delete, $"tickets/{ticket}", null),
             (HttpMethod.Post, $"tickets/{ticket}/labels", new { labelId = label }), (HttpMethod.Delete, $"tickets/{ticket}/labels/{label}", null),
             (HttpMethod.Post, $"tickets/{ticket}/assignees", new { userId = _admin.Id }), (HttpMethod.Delete, $"tickets/{ticket}/assignees/{_member.Id}", null),

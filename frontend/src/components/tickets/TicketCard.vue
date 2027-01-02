@@ -30,6 +30,7 @@ const emit = defineEmits<{
   open: [];
   toggleAssignee: [userId: string, assign: boolean];
   moveToBacklog: [];
+  duplicate: [];
   archive: [];
 }>();
 
@@ -78,6 +79,7 @@ function onContextMenu(event: MouseEvent) {
         :actions="actions"
         :busy="busy"
         @move-to-backlog="emit('moveToBacklog')"
+        @duplicate="emit('duplicate')"
         @archive="emit('archive')"
       />
     </div>

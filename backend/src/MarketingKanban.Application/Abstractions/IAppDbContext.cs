@@ -39,6 +39,7 @@ public interface IAppDbContext
     DbSet<CustomField> CustomFields { get; }
     DbSet<TicketFieldValue> TicketFieldValues { get; }
     DbSet<DescriptionTemplate> DescriptionTemplates { get; }
+    DbSet<SavedFilter> SavedFilters { get; }
     DbSet<NotificationDefault> NotificationDefaults { get; }
     DbSet<UserNotificationPreference> UserNotificationPreferences { get; }
     DbSet<PendingNotification> PendingNotifications { get; }
@@ -50,6 +51,7 @@ public interface IAppDbContext
     DbSet<SentReminder> SentReminders { get; }
     DbSet<McpConnection> McpConnections { get; }
     DbSet<McpCall> McpCalls { get; }
+    DbSet<CalendarFeed> CalendarFeeds { get; }
     DbSet<FeedbackReport> FeedbackReports { get; }
     DbSet<Deletion> Deletions { get; }
 

@@ -1,18 +1,23 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, Inbox, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
+import { Archive, Columns3, Inbox, List, Loader2, Lock, Settings, SearchX, UserRound } from "@lucide/vue";
 import AssigneeAvatars from "@/components/tickets/AssigneeAvatars.vue";
+import TicketCalendar from "@/components/calendar/TicketCalendar.vue";
 import BoardFilterBar from "@/components/boards/BoardFilterBar.vue";
 import BoardAddColumn from "@/components/boards/BoardAddColumn.vue";
 import BoardColumnHeader from "@/components/boards/BoardColumnHeader.vue";
 import BoardSkeleton from "@/components/boards/BoardSkeleton.vue";
 import ArchivedRow from "@/components/tickets/ArchivedRow.vue";
-import BacklogRow from "@/components/tickets/BacklogRow.vue";
 import ColumnAddTicket from "@/components/tickets/ColumnAddTicket.vue";
+import SelectBox from "@/components/tickets/SelectBox.vue";
+import SelectionBar from "@/components/tickets/SelectionBar.vue";
+import ShowMore from "@/components/tickets/ShowMore.vue";
 import TicketColumnList from "@/components/tickets/TicketColumnList.vue";
+import TicketList from "@/components/tickets/TicketList.vue";
+import TicketRow from "@/components/tickets/TicketRow.vue";
 import type { TicketAction } from "@/components/tickets/TicketActionsMenu.vue";
 import TicketPanel from "@/components/tickets/TicketPanel.vue";
 import BoardActivity from "@/components/boards/BoardActivity.vue";
@@ -22,6 +27,7 @@ import type { RecurringTaskInput } from "@/services/recurring";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ErrorState from "@/components/common/ErrorState.vue";
 import LoadingState from "@/components/common/LoadingState.vue";
+import SegmentedControl from "@/components/common/SegmentedControl.vue";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,10 +43,15 @@ import { Button } from "@/components/ui/button";
 import { useBoard } from "@/composables/useBoard";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useApiCall } from "@/composables/useApiCall";
+import { useBulkActions } from "@/composables/useBulkActions";
 import { useAppToast } from "@/composables/useAppToast";
+import { useCalendarPeriod } from "@/composables/useCalendarPeriod";
+import { useDueDateMoves } from "@/composables/useDueDateMoves";
 import { COLUMN_CATEGORY_LABELS, boardService, type Column, type ColumnCategory } from "@/services/boards";
 import { useColumnActions } from "@/composables/useColumnActions";
-import { useColumnDropZones } from "@/composables/useColumnDropZones";
+import { droppedAtEnd, useColumnDropZones } from "@/composables/useColumnDropZones";
+import { useGrowingList } from "@/composables/useGrowingList";
+import { MAX_SELECTED, checkedState, useSelection } from "@/composables/useSelection";
 import { pointerDrag, useActiveDrag } from "@/composables/usePointerDrag";
 import { useBoardSearch } from "@/composables/useBoardSearch";
 import { isNotOlder, useLiveBoard } from "@/composables/useLiveBoard";
@@ -87,16 +98,17 @@ usePageTitle(title);
 
 /**
  * One view for every tab: the board shows every column except the Backlog, the Backlog tab only that
- * one, Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity
+ * one, Calendar both on their due date (#256), Archived the archived tickets (business-rules#Tickets), Recurring the templates, and Activity
  * what happened on the board (#232) and what was deleted (#231).
  */
-const TABS = { board: "board", "board-backlog": "backlog", "board-archived": "archived", "board-recurring": "recurring", "board-activity": "activity" } as const;
+const TABS = { board: "board", "board-backlog": "backlog", "board-calendar": "calendar", "board-archived": "archived", "board-recurring": "recurring", "board-activity": "activity" } as const;
 const tab = computed(() => TABS[route.name as keyof typeof TABS] ?? "board");
 const tabs = computed(() => {
   const base = `/b/${board.value?.prefix}`;
   return [
     { id: "board", label: "Board", to: base },
     { id: "backlog", label: "Backlog", to: `${base}/backlog` },
+    { id: "calendar", label: "Calendar", to: `${base}/calendar` },
     { id: "archived", label: "Archived", to: `${base}/archived` },
     { id: "recurring", label: "Recurring", to: `${base}/recurring` },
     ...(can("BoardManage") ? [{ id: "activity", label: "Activity", to: `${base}/activity` }] : []),
@@ -267,6 +279,18 @@ function setGroupBy(value: GroupBy) {
   rebuild();
 }
 
+/** The Board tab as columns with cards or as a list (#257), remembered like the grouping. */
+type ViewAs = "board" | "list";
+const VIEWS = [{ value: "board", label: "Board", icon: Columns3 }, { value: "list", label: "List", icon: List }] as const;
+const viewAs = ref<ViewAs>("board");
+const viewAsKey = computed(() => (board.value && auth.user ? `mk.viewAs.${auth.user.id}.${board.value.id}` : null));
+watch(viewAsKey, (key) => (viewAs.value = key && localStorage.getItem(key) === "list" ? "list" : "board"), { immediate: true });
+function setViewAs(value: ViewAs) {
+  viewAs.value = value;
+  if (viewAsKey.value) localStorage.setItem(viewAsKey.value, value);
+}
+const asList = computed(() => tab.value === "board" && viewAs.value === "list");
+
 /** The board's labels for the panel's picker; tickets carry their own labels for the chips. */
 const labels = ref<Label[]>([]);
 /** Whether `labels` is the board's list (not empty because it is loading or failed): filters prune by it. */
@@ -336,13 +360,16 @@ const people = computed<UserRef[]>(() => {
  * builds on the first instead of on the address that doesn't have it yet.
  */
 const requested = ref<Filters | null>(null);
+const known = computed(() => ({
+  labelIds: labelsLoaded.value ? new Set(labels.value.map((l) => l.id)) : null,
+  personIds: assignableLoaded.value ? new Set(people.value.map((p) => p.id)) : null,
+  userId: auth.user?.id,
+}));
+/** For the saved filters (#261): what a shared link would leave out as well. */
+const savedFilters = computed(() => (board.value ? { boardId: board.value.id, prune: (f: Filters) => pruneFilters(f, known.value) } : undefined));
 /** The same object while the choices are the same, so opening a ticket doesn't rebuild every list. */
 const filters = computed<Filters>((previous) => {
-  const next = pruneFilters(requested.value ?? parseFilters(route.query), {
-    labelIds: labelsLoaded.value ? new Set(labels.value.map((l) => l.id)) : null,
-    personIds: assignableLoaded.value ? new Set(people.value.map((p) => p.id)) : null,
-    userId: auth.user?.id,
-  });
+  const next = pruneFilters(requested.value ?? parseFilters(route.query), known.value);
   return previous && sameFilters(previous, next) ? previous : next;
 });
 const filterCount = computed(() => activeFilterCount(filters.value));
@@ -361,12 +388,17 @@ function refreshToday() {
 }
 useIntervalFn(refreshToday, 60_000);
 
-/** Description matches from the server; until it answers, title and key match on the client. */
+/**
+ * Goes up when something a card doesn't show, like the text of a comment, has changed (a card comes in that looks the same) or
+ * can have changed (catching up after being away).
+ */
+const unseenChanges = ref(0);
+/** Matches in descriptions and comments from the server; until it answers, title and key match on the client. */
 const searchIds = useBoardSearch(
   computed(() => board.value?.id),
   computed(() => (isSearchable(filters.value.q) ? filters.value.q : "")),
-  // Only while searching: an edited description, a new or restored ticket can change the answer.
-  computed(() => (filters.value.q ? tickets.value.map((t) => `${t.id}:${t.version}`).join() : "")),
+  // Only while searching: an edited description, a comment, a new or restored ticket can change the answer.
+  computed(() => (filters.value.q ? [unseenChanges.value, ...tickets.value.map((t) => `${t.id}:${t.version}:${t.badges.comments}`)].join() : "")),
 );
 
 const matches = computed(() =>
@@ -379,17 +411,35 @@ const matches = computed(() =>
   }),
 );
 const visible = computed(() => (filterCount.value ? tickets.value.filter(matches.value) : tickets.value));
+/** What the Calendar tab shows (#256). */
+const calendar = useCalendarPeriod(today);
+const calendarPeriod = calendar.period;
+/** The tabs the filter bar is on. */
+const isFiltered = computed(() => tab.value === "board" || tab.value === "backlog" || tab.value === "calendar");
 /** Hidden by the filters on this tab, while the tab has tickets: say so instead of "empty". */
 const tabTickets = (list: Ticket[]) =>
-  list.filter((t) => (tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId)));
+  list.filter((t) => {
+    if (tab.value === "calendar") return !!t.dueDate && calendarPeriod.value.includes(t.dueDate);
+    return tab.value === "backlog" ? t.columnId === backlogColumn.value?.id : onBoard(t.columnId);
+  });
 const filtersHideAll = computed(
-  () => (tab.value === "board" || tab.value === "backlog") && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
+  () => isFiltered.value && filterCount.value > 0 && tabTickets(tickets.value).length > 0 && !tabTickets(visible.value).length,
 );
 
 /** Nothing planned at all; with filters on that hide everything, the note above says so instead. */
 const backlogEmpty = computed(
   () => !!backlogColumn.value && !lists.value[listKey(ALL, backlogColumn.value.id)]?.length && !filtersHideAll.value,
 );
+
+/** The Backlog tab draws its first rows, more on scrolling (#269), like the columns do. */
+const backlogList = computed<Ticket[]>({
+  get: () => lists.value[listKey(ALL, backlogColumn.value?.id ?? "")] ?? [],
+  set: (list) => (lists.value[listKey(ALL, backlogColumn.value!.id)] = list),
+});
+const backlogEnd = useTemplateRef<InstanceType<typeof ShowMore>>("backlogEnd");
+const backlog = useGrowingList(backlogList, () => backlogEnd.value?.$el ?? null, { first: 40, step: 40 });
+const { shown: backlogShown, hidden: backlogHidden } = backlog;
+watch([tab, () => backlogColumn.value?.id], backlog.reset);
 
 const onBoard = (columnId: string) => boardColumns.value.some((c) => c.id === columnId);
 /** With an assignee filter on, only the chosen people's lanes: a shared ticket doesn't bring the others'. */
@@ -400,6 +450,11 @@ const lanes = computed<Lane[]>(() => {
   const chosen = new Set(filters.value.assignee.map((a) => (a === ME ? auth.user?.id : a))); // NONE is UNASSIGNED
   return all.filter((l) => chosen.has(l.id));
 });
+
+/** Each lane is a row of columns with cards: the first ones, the next on scrolling (#269). */
+const lanesEnd = useTemplateRef<InstanceType<typeof ShowMore>>("lanesEnd");
+const { shown: lanesShown, hidden: lanesHidden, more: moreLanes, reset: resetLanes } = useGrowingList(lanes, () => lanesEnd.value?.$el ?? null, { first: 4, step: 4 });
+watch([tab, groupBy, () => board.value?.id], resetLanes);
 
 function rebuild() {
   if (dragging.value || movesInFlight.value > 0) return; // done when the last move settles
@@ -468,15 +523,21 @@ function boardOrder(a: Ticket, b: Ticket) {
 
 /** A server answer for one ticket: archived ones leave the board, others take their place in order. */
 function upsert(ticket: Ticket) {
-  const others = tickets.value.filter((t) => t.id !== ticket.id);
-  if (others.length === tickets.value.length) addedSinceRequest.add(ticket.id);
-  tickets.value = ticket.isArchived ? others : [...others, ticket].sort(boardOrder);
-  changedSinceRequest.set(ticket.id, ticket);
-  latestArchived++; // a list request already running is from before this change
-  if (archived.value) {
-    const rest = archived.value.filter((t) => t.id !== ticket.id);
-    archived.value = ticket.isArchived ? [ticket, ...rest].sort(archivedOrder) : rest;
+  upsertAll([ticket]);
+}
+function upsertAll(changed: Ticket[]) {
+  const ids = new Set(changed.map((t) => t.id));
+  const known = new Set(tickets.value.map((t) => t.id));
+  for (const ticket of changed) {
+    if (!known.has(ticket.id)) addedSinceRequest.add(ticket.id);
+    changedSinceRequest.set(ticket.id, ticket);
   }
+  const others = tickets.value.filter((t) => !ids.has(t.id));
+  const active = changed.filter((t) => !t.isArchived);
+  tickets.value = active.length ? [...others, ...active].sort(boardOrder) : others;
+  latestArchived++; // a list request already running is from before this change
+  if (archived.value)
+    archived.value = [...changed.filter((t) => t.isArchived), ...archived.value.filter((t) => !ids.has(t.id))].sort(archivedOrder);
   rebuild();
 }
 function removeTicket(id: string) {
@@ -602,6 +663,23 @@ async function deleteArchived() {
 
 const canMove = computed(() => can("TicketEdit"));
 
+/** The Calendar tab (#256). A ticket being dragged to another day is filtered by that day already, so it doesn't jump back. */
+const { moving: movingDay, withMoves, move: moveToDay } = useDueDateMoves({
+  changed: (ticket) => {
+    if (board.value?.id === ticket.boardId) upsert(ticket);
+  },
+  reload: () => void loadTickets(),
+  hides: (ticket) => board.value?.id === ticket.boardId && filterCount.value > 0 && !matches.value(ticket),
+});
+const calendarTickets = computed(() => (tab.value === "calendar" ? withMoves(tickets.value).filter((t) => t.dueDate && matches.value(t)) : []));
+const isDone = (ticket: Ticket) => board.value?.columns.find((c) => c.id === ticket.columnId)?.category === "Done";
+const calendarLink = (ticket: Ticket) => ({ name: "board-calendar", params: { prefix: board.value!.prefix, ticketKey: ticket.key }, query: route.query });
+/** Nothing could be loaded: say that in place of the days, which would look as if nothing is due. */
+const calendarFailed = computed(() => tab.value === "calendar" && !!ticketsError.value && !tickets.value.length);
+const calendarHint = computed(() =>
+  tickets.value.some((t) => t.dueDate) ? undefined : "No ticket on this board has a due date yet. Give one a due date and it shows here.",
+);
+
 /** A drop: the lists already show it; tell the server its new neighbours there. */
 async function onDragEnd(event: SortableEvent) {
   // Counted before `dragging` drops, so no reload can rebuild the lists (undoing the drop) before
@@ -615,7 +693,8 @@ async function onDragEnd(event: SortableEvent) {
     const toLane = to.dataset.laneId ?? ALL;
     const fromLane = (event.from as HTMLElement).dataset.laneId ?? ALL;
     const ticketId = (event.item as HTMLElement).dataset.ticketId;
-    if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex)) return;
+    const atEnd = droppedAtEnd(to);
+    if (!b || !columnId || !ticketId || (event.from === event.to && event.oldIndex === event.newIndex && !atEnd)) return;
 
     const dropped = tickets.value.find((t) => t.id === ticketId);
     const change = dropped ? laneChange(dropped, fromLane, toLane) : null;
@@ -633,7 +712,12 @@ async function onDragEnd(event: SortableEvent) {
     const lane = change ?? undefined;
 
     await nextTick(); // v-model has the drop now
-    const list = lists.value[listKey(toLane, columnId)] ?? [];
+    const key = listKey(toLane, columnId);
+    if (atEnd) {
+      const list = lists.value[key] ?? [];
+      lists.value[key] = [...list.filter((t) => t.id !== ticketId), ...list.filter((t) => t.id === ticketId)];
+    }
+    const list = lists.value[key] ?? [];
     const index = list.findIndex((t) => t.id === ticketId);
     if (index < 0) return;
     const beforeId = list[index - 1]?.id ?? null;
@@ -670,6 +754,7 @@ function reloadBoard() {
     return;
   }
   reloadWhenSettled = false;
+  unseenChanges.value++;
   void refreshBoard();
   void loadTickets();
   void loadLabels();
@@ -710,6 +795,7 @@ useLiveBoard(computed(() => board.value?.id ?? openingId.value), {
   ticketChanged(card) {
     const shown = tickets.value.find((t) => t.id === card.id) ?? archived.value?.find((t) => t.id === card.id);
     if (!isNotOlder(card, shown)) return;
+    if (shown?.version === card.version && shown.badges.comments === card.badges.comments) unseenChanges.value++;
     upsert(card);
     void panel.value?.remoteChanged(card);
   },
@@ -733,6 +819,7 @@ useEventListener(document, "visibilitychange", () => {
   refreshToday();
   if (tab.value === "archived") void loadArchived();
   void loadLabels(); // labels may have changed in Board settings meanwhile
+  unseenChanges.value++;
   if (!dragging.value && movesInFlight.value === 0) void loadTickets();
 });
 
@@ -796,7 +883,8 @@ async function undoMove(
  * `quickBusy` holds the ids with one running, for the menu's spinner.
  */
 const quickBusy = ref(new Set<string>());
-const cardActions = computed<TicketAction[]>(() => (!canMove.value ? [] : backlogColumn.value ? ["backlog", "archive"] : ["archive"]));
+const rowActions = computed<TicketAction[]>(() => [...(can("TicketCreate") ? ["duplicate" as const] : []), ...(canMove.value ? ["archive" as const] : [])]);
+const cardActions = computed<TicketAction[]>(() => [...(canMove.value && backlogColumn.value ? ["backlog" as const] : []), ...rowActions.value]);
 async function quickAction(ticket: Ticket, run: (boardId: string) => Promise<void>) {
   const b = board.value;
   if (!b || quickBusy.value.has(ticket.id)) return;
@@ -826,6 +914,22 @@ function moveToBacklog(ticket: Ticket) {
       () => void undoMove(boardId, moved, ticket.columnId, above, below, (back) => `${back.key} moved back to ${from}`));
   });
 }
+function duplicateTicket(ticket: Ticket) {
+  return quickAction(ticket, async (boardId) => onDuplicated(ticket, await ticketService.duplicate(boardId, ticket.id)));
+}
+/** Also from the panel. The copy is right below the original, unless that was done or archived: then the message says where. */
+function onDuplicated(original: Ticket, copy: Ticket) {
+  const b = board.value;
+  if (b?.id !== copy.boardId) return;
+  upsert(copy);
+  const elsewhere = original.isArchived || copy.columnId !== original.columnId ? `, in ${columnName(copy.columnId) || "the board"}` : "";
+  const hidden = filterCount.value && !matches.value(copy) ? ". Your filters hide it." : "";
+  toast.successWithOpen(`${original.key} duplicated as ${copy.key}${elsewhere}${hidden}`, () => {
+    // Clicked later: maybe on another page or board by then.
+    if (route.params.prefix === b.prefix && board.value?.id === b.id) openTicket(copy);
+    else void router.push({ name: "board", params: { prefix: b.prefix, ticketKey: copy.key } });
+  });
+}
 function archiveTicket(ticket: Ticket) {
   return quickAction(ticket, async (boardId) => {
     const done = await ticketService.archive(boardId, ticket.id);
@@ -845,6 +949,34 @@ async function undoArchive(boardId: string, ticket: Ticket) {
   }
 }
 
+/** The Board tab as a list: what the filters show, without the backlog. */
+const listTickets = computed(() => (asList.value ? visible.value.filter((t) => onBoard(t.columnId)) : []));
+/** Changing several tickets at once (#257), in that list and on the Backlog tab. */
+const selectable = computed(() => {
+  if (!canMove.value) return [];
+  return (asList.value ? listTickets.value : tab.value === "backlog" ? backlogList.value : []).map((t) => t.id);
+});
+const { selected, last: lastTicked, toggle, toggleAll, clear: clearSelection } = useSelection(selectable);
+const selectedTickets = computed(() => tickets.value.filter((t) => selected.value.has(t.id)));
+const bulk = useBulkActions({ boardId: computed(() => board.value?.id), tickets, changed: upsertAll, reload: () => void loadTickets() });
+const bulkBusy = bulk.busy;
+function onTick(fits: boolean) {
+  if (!fits) toast.info(`${MAX_SELECTED} tickets selected`, "That is the most you can change at once.");
+}
+/** The bar goes, with the button or menu that had the focus: on to the last box that was ticked, or the list. */
+const rowsBox = useTemplateRef<HTMLElement>("rowsBox");
+watch(() => selected.value.size > 0, async (any) => {
+  if (any) return;
+  const focus = document.activeElement;
+  // Nowhere: a button that is switched off while its action runs loses it.
+  const had = !focus || focus === document.body || !!focus.closest("[data-testid=selection-bar]");
+  await nextTick();
+  if (!had || !rowsBox.value) return;
+  const key = tickets.value.find((t) => t.id === lastTicked.value)?.key;
+  const box = key && rowsBox.value.querySelector<HTMLElement>(`[aria-label="Select ${key}"]`);
+  (box || rowsBox.value).focus({ preventScroll: true });
+}, { flush: "sync" });
+
 const { execute: restore, loading: restoring } = useApiCall((id: string) => boardService.restore(id), { errorToast: true });
 async function onRestore() {
   if (!board.value) return;
@@ -858,7 +990,7 @@ async function onRestore() {
 
 <template>
   <div class="enter-children-fade flex h-full flex-col">
-    <BoardSkeleton v-if="(loading && !board) || (board && !ticketsReady && (tab === 'board' || tab === 'backlog'))" />
+    <BoardSkeleton v-if="(loading && !board) || (board && !ticketsReady && isFiltered)" />
     <EmptyState
       v-else-if="notFound"
       :icon="SearchX"
@@ -889,9 +1021,13 @@ async function onRestore() {
             <span class="shrink-0 font-mono text-xs font-medium text-muted-foreground">{{ board.prefix }}</span>
           </div>
         </div>
-        <Button v-if="showSettings" variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" as-child data-testid="board-settings-link">
-          <RouterLink :to="`/b/${board.prefix}/settings`"><Settings class="size-4" /> <span class="max-sm:sr-only">Board settings</span></RouterLink>
-        </Button>
+        <div class="flex shrink-0 items-center gap-1">
+          <!-- On a phone next to the name: at the end of the tabs nobody finds it there. -->
+          <SegmentedControl v-if="tab === 'board'" class="sm:hidden" icon-only label="Show as" testid="view-as-phone" :options="VIEWS" :model-value="viewAs" @update:model-value="setViewAs" />
+          <Button v-if="showSettings" variant="ghost" size="sm" class="text-muted-foreground hover:text-foreground" as-child data-testid="board-settings-link">
+            <RouterLink :to="`/b/${board.prefix}/settings`"><Settings class="size-4" /> <span class="max-sm:sr-only">Board settings</span></RouterLink>
+          </Button>
+        </div>
       </div>
 
       <!-- The divider is an inset shadow, not a border: the row scrolls sideways (which clips), and a tab's underline must cover it in full. -->
@@ -922,38 +1058,50 @@ async function onRestore() {
             {{ lists[listKey(ALL, backlogColumn.id)]?.length ?? 0 }}
           </span>
         </RouterLink>
-        <!-- A segmented control: the chosen grouping is a raised card on a sunken track. -->
-        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-2 self-center pl-2 text-xs" role="group" aria-label="Group by">
-          <span class="hidden font-medium text-muted-foreground sm:inline">Group by</span>
-          <span class="flex rounded-lg bg-foreground/5 p-0.5 dark:bg-white/6">
-            <button
-              v-for="g in (['status', 'assignee'] as const)"
-              :key="g"
-              type="button"
-              :class="[
-                'h-7 rounded-md px-2.5 font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/80 focus-visible:outline-none',
-                groupBy === g ? 'bg-card text-foreground shadow-card dark:bg-accent' : 'text-muted-foreground hover:text-foreground',
-              ]"
-              :aria-pressed="groupBy === g"
-              :data-testid="`group-by-${g}`"
-              @click="setGroupBy(g)"
-            >
-              {{ g === "status" ? "Status" : "Assignee" }}
-            </button>
-          </span>
+        <div v-if="tab === 'board'" class="ml-auto flex shrink-0 items-center gap-2 self-center pl-2 text-xs">
+          <template v-if="!asList">
+            <span class="hidden font-medium text-muted-foreground xl:inline" aria-hidden="true">Group by</span>
+            <SegmentedControl
+              label="Group by"
+              testid="group-by"
+              :options="[{ value: 'status', label: 'Status' }, { value: 'assignee', label: 'Assignee' }]"
+              :model-value="groupBy"
+              @update:model-value="setGroupBy"
+            />
+          </template>
+          <SegmentedControl class="max-sm:hidden" icon-only="max-xl" label="Show as" testid="view-as" :options="VIEWS" :model-value="viewAs" @update:model-value="setViewAs" />
         </div>
       </nav>
 
-      <BoardFilterBar v-if="tab === 'board' || tab === 'backlog'" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" @change="setFilters" />
+      <BoardFilterBar v-if="isFiltered" :filters="filters" :people="people" :labels="labels" :user-id="auth.user?.id" :saved="savedFilters" @change="setFilters" />
       <p v-if="filtersHideAll" class="px-4 pt-3 text-sm text-muted-foreground sm:px-6" data-testid="filters-hide-all">
-        No tickets match these filters.
+        No tickets{{ tab === "calendar" ? ` in this ${calendarPeriod.mode}` : "" }} match these filters.
         <button class="underline" @click="setFilters(NO_FILTERS)">Clear them</button>
       </p>
-      <p v-if="ticketsError || error" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
+      <p v-if="(ticketsError || error) && !calendarFailed" class="px-4 pt-3 text-sm text-destructive sm:px-6" data-testid="tickets-error">
         {{ ticketsError ?? error?.message }} <button class="underline" @click="retry">Try again</button>
       </p>
 
-      <div v-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
+      <TicketCalendar
+        v-if="tab === 'calendar'"
+        :key="board.id"
+        :tickets="calendarTickets"
+        :period="calendarPeriod"
+        :today="today"
+        :to="calendarLink"
+        :is-done="isDone"
+        :can-move="(ticket: Ticket) => canMove && !movingDay.has(ticket.id)"
+        :empty-hint="calendarHint"
+        :filtered="filtersHideAll"
+        :error="calendarFailed ? ticketsError : null"
+        @go="calendar.go"
+        @today="calendar.goToday"
+        @mode="calendar.setMode"
+        @move="moveToDay"
+        @retry="retry"
+      />
+
+      <div v-else-if="tab === 'recurring'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
         <RecurringList
           ref="recurringList"
           :board-id="board.id"
@@ -1045,17 +1193,27 @@ async function onRestore() {
         </AlertDialog>
       </div>
 
-      <div v-else-if="tab === 'backlog'" class="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6" data-testid="backlog">
+      <div v-else-if="tab === 'backlog'" ref="rowsBox" tabindex="-1" class="min-h-0 flex-1 overflow-y-auto p-4 outline-none sm:px-6" data-testid="backlog">
         <!-- Empty: the text and the add button together in the middle of the tab (#180). -->
         <div v-if="backlogColumn" :class="['flex flex-col gap-1', backlogEmpty ? 'min-h-full justify-center' : 'max-w-5xl']">
+          <!-- As far in as the boxes of the rows, which come after the handle. -->
+          <div v-if="canMove && backlogList.length" class="flex min-h-8 items-center gap-2.5 pl-8.5 text-xs text-muted-foreground">
+            <SelectBox
+              :checked="checkedState(selectable, selected)"
+              label="Select everything in the backlog"
+              data-testid="select-all"
+              @toggle="onTick(toggleAll(selectable))"
+            />
+            <span aria-hidden="true">Select all</span>
+          </div>
           <VueDraggable
             v-if="lists[listKey(ALL, backlogColumn.id)]"
-            v-model="lists[listKey(ALL, backlogColumn.id)]!"
+            v-model="backlogShown"
             v-bind="pointerDrag"
             tag="ol"
             group="backlog"
             handle=".backlog-handle"
-            :class="['flex flex-col', lists[listKey(ALL, backlogColumn.id)]!.length && 'list-card']"
+            :class="['flex flex-col', backlogShown.length && 'list-card']"
             :data-column-id="backlogColumn.id"
             :disabled="!canMove"
             :animation="150"
@@ -1064,19 +1222,26 @@ async function onRestore() {
             @start="dragging = true"
             @end="onDragEnd"
           >
-            <li v-for="ticket in lists[listKey(ALL, backlogColumn.id)]" :key="ticket.id" :data-ticket-id="ticket.id">
-              <BacklogRow
+            <li v-for="ticket in backlogShown" :key="ticket.id" :data-ticket-id="ticket.id">
+              <TicketRow
                 :ticket="ticket"
                 :time-zone="auth.user?.workspaceTimeZone"
                 :can-move="canMove"
+                :can-select="canMove"
+                :selected="selected.has(ticket.id)"
+                :data-testid="`backlog-${ticket.key}`"
+                @select="(range) => onTick(toggle(ticket.id, range))"
                 :moving="movingToBoard.has(ticket.id)"
-                :archiving="quickBusy.has(ticket.id)"
+                :actions="rowActions"
+                :busy="quickBusy.has(ticket.id)"
                 @open="openTicket(ticket)"
                 @move-to-board="moveToBoard(ticket)"
+                @duplicate="duplicateTicket(ticket)"
                 @archive="archiveTicket(ticket)"
               />
             </li>
           </VueDraggable>
+          <ShowMore v-if="backlogHidden" ref="backlogEnd" :hidden="backlogHidden" @more="backlog.more" />
           <div v-if="backlogEmpty" data-testid="backlog-empty">
             <EmptyState :icon="Inbox" title="The backlog is empty" description="Ideas that aren't planned yet go here." class="pt-0 pb-4" />
           </div>
@@ -1089,6 +1254,25 @@ async function onRestore() {
             @created="onCreated"
           />
         </div>
+      </div>
+
+      <!-- No padding at the top: the column names stick there. -->
+      <div v-else-if="asList" ref="rowsBox" tabindex="-1" class="min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none sm:px-6">
+        <TicketList
+          :key="board.id"
+          :columns="boardColumns"
+          :tickets="listTickets"
+          :can-select="canMove"
+          :selected="selected"
+          :time-zone="auth.user?.workspaceTimeZone"
+          :actions="rowActions"
+          :busy="quickBusy"
+          @open="openTicket"
+          @toggle="(ticket, range) => onTick(toggle(ticket.id, range))"
+          @toggle-all="(ids) => onTick(toggleAll(ids))"
+          @duplicate="duplicateTicket"
+          @archive="archiveTicket"
+        />
       </div>
 
       <!-- Phones snap one column at a time, but not during a drag: a snap would undo the drag's autoscroll. -->
@@ -1159,6 +1343,7 @@ async function onRestore() {
                 :busy="quickBusy"
                 @toggle-assignee="toggleAssignee"
                 @move-to-backlog="moveToBacklog"
+                @duplicate="duplicateTicket"
                 @archive="archiveTicket"
               />
             </div>
@@ -1198,7 +1383,7 @@ async function onRestore() {
             />
           </div>
           <!-- A lane: the person, then a row of cells, one per column. The header stays put while scrolling sideways. -->
-          <section v-for="lane in lanes" :key="lane.id" class="flex flex-col gap-2 pt-3" :data-testid="`lane-${lane.name}`">
+          <section v-for="lane in lanesShown" :key="lane.id" class="flex flex-col gap-2 pt-3" :data-testid="`lane-${lane.name}`">
             <h4 class="sticky left-0 flex w-fit items-center gap-2.5 px-1 text-sm font-semibold">
               <AssigneeAvatars
                 v-if="lane.id !== UNASSIGNED"
@@ -1234,13 +1419,27 @@ async function onRestore() {
                   :busy="quickBusy"
                   @toggle-assignee="toggleAssignee"
                   @move-to-backlog="moveToBacklog"
+                  @duplicate="duplicateTicket"
                   @archive="archiveTicket"
                 />
               </div>
             </div>
           </section>
+          <!-- As wide as all columns together, so in view it has to stay at the left, like the names. -->
+          <ShowMore v-if="lanesHidden" ref="lanesEnd" class="sticky left-0 w-fit px-3" what="lanes" :hidden="lanesHidden" @more="moreLanes" />
         </div>
       </div>
+
+      <SelectionBar
+        v-if="selectedTickets.length"
+        :tickets="selectedTickets"
+        :columns="board.columns"
+        :assignable="assignable"
+        :labels="labels"
+        :busy="bulkBusy"
+        @change="(change, name) => bulk.run(change, name, selectedTickets)"
+        @clear="clearSelection"
+      />
 
       <TicketPanel
         ref="panel"
@@ -1253,6 +1452,7 @@ async function onRestore() {
         @removed="removeTicket"
         @close="closeTicket"
         @repeat="onRepeat"
+        @duplicated="onDuplicated"
       />
       <RecurringDialog
         v-model:open="repeatOpen"

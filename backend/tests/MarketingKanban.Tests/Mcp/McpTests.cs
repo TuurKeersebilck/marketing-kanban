@@ -90,9 +90,37 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         ["codeChallengeMethod"] = "S256", ["state"] = "a b&c", ["resource"] = Resource, ["approve"] = true, ["canWrite"] = true,
     };
 
+    private Task<HttpResponseMessage> ApproveAsync(User user, Guid? session, Dictionary<string, object?> decision)
+    {
+        var client = As(user);
+        if (session is { } id)
+            client.DefaultRequestHeaders.Add(TestAuthentication.SessionHeader, id.ToString());
+        return client.PostAsJsonAsync("/api/oauth/authorize", decision);
+    }
+
+    /// <summary>Someone with a copy of the session connects an assistant while the owner chooses a new password (#277).</summary>
+    [Fact]
+    public async Task An_assistant_approved_during_a_password_change_does_not_outlive_it()
+    {
+        await SetUpAsync();
+        var (session, client) = (await TestUsers.AddSessionAsync(NewContext(), _ann), await RegisterAsync());
+        var change = NewContext();
+        await using (var tx = await change.Database.BeginTransactionAsync())
+        {
+            await change.UserSessions.Where(s => s.UserId == _ann.Id).ExecuteDeleteAsync();
+            await change.McpConnections.Where(c => c.UserId == _ann.Id).ExecuteDeleteAsync();
+            var approving = ApproveAsync(_ann, session, Decision(client));
+            await WaitingForLockAsync();
+            await tx.CommitAsync();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await approving).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ApproveAsync(_ann, null, Decision(client))).StatusCode);
+        Assert.Equal(0, await NewContext().McpConnections.CountAsync());
+    }
+
     private async Task<Dictionary<string, Microsoft.Extensions.Primitives.StringValues>> DecideAsync(User user, Dictionary<string, object?> decision)
     {
-        var response = await As(user).PostAsJsonAsync("/api/oauth/authorize", decision);
+        var response = await ApproveAsync(user, await TestUsers.AddSessionAsync(NewContext(), user), decision);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return QueryHelpers.ParseQuery(new Uri((await Json(response)).GetProperty("redirectTo").GetString()!).Query);
     }
@@ -660,6 +688,10 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         var ticket = await OkAsync(client, "get_ticket", new { ticket = "SOC-001" });
         Assert.Equal("<p>Press &lt;Enter&gt; to send<br>Mail Jan &lt;jan@example.com&gt;</p><p>if (a&lt;b &amp;&amp; c&gt;d)</p>", ticket.GetProperty("descriptionHtml").GetString());
         Assert.Contains("See &lt;https://example.com&gt;", Assert.Single(ticket.GetProperty("comments").EnumerateArray()).GetProperty("html").GetString());
+
+        var hit = Assert.Single((await OkAsync(client, "search_tickets", new { query = "see <https" })).EnumerateArray()); // in the comment (#259)
+        Assert.Equal(("SOC-001", "See <https://example.com>", true),
+            (hit.GetProperty("ticket").GetString(), hit.GetProperty("snippet").GetString(), hit.GetProperty("inComment").GetBoolean()));
     }
 
     [Fact]

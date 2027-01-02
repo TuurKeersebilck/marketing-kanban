@@ -3,10 +3,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Infrastructure.Text;
 using MarketingKanban.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Tests.Search;
@@ -68,6 +71,26 @@ public class SearchTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
             });
         return id;
     }
+
+    private async Task<Guid> CommentAsync(Board board, Guid ticket, string body, User? by = null)
+    {
+        var r = await As(by ?? _admin).PostAsJsonAsync($"/api/boards/{board.Id}/tickets/{ticket}/comments", new { body });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        return (await Json(r)).GetProperty("id").GetGuid();
+    }
+
+    private static async Task Ok(Task<HttpResponseMessage> request)
+    {
+        var r = await request;
+        Assert.True(r.IsSuccessStatusCode, $"{r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+    }
+
+    private async Task<(string Key, string? Snippet, bool InComment)[]> Hits(User user, string q) =>
+        (await Json(await As(user).GetAsync($"/api/search?q={Uri.EscapeDataString(q)}"))).EnumerateArray()
+            .Select(e => (e.GetProperty("key").GetString()!, e.GetProperty("snippet").GetString(), e.GetProperty("inComment").GetBoolean())).ToArray();
+
+    private async Task<Guid[]> BoardIds(User user, Board board, string q) =>
+        (await Json(await As(user).GetAsync($"/api/boards/{board.Id}/tickets/search?q={Uri.EscapeDataString(q)}"))).EnumerateArray().Select(e => e.GetGuid()).ToArray();
 
     private async Task<string[]> Keys(User user, string q)
     {
@@ -172,6 +195,128 @@ public class SearchTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Empty(await Keys(_ann, "music"));
         Assert.Equal(["SOC-001"], await Keys(_ann, "voice-over"));
         Assert.Equal("with voice-over", NewContext().Tickets.AsNoTracking().Single(t => t.Id == id).DescriptionText);
+    }
+
+    /// <summary>#259.</summary>
+    [Fact]
+    public async Task Finds_what_was_said_in_a_comment_while_it_is_there()
+    {
+        await SetUpAsync();
+        var ticket = await TicketAsync(_soc, "Reel");
+        var comment = await CommentAsync(_soc, ticket, "<p>Ask <strong>Mar</strong>co for the</p><p>photos &amp; captions</p>", _ann);
+
+        Assert.Equal([("SOC-001", "Ask Marco for the photos & captions", true)], await Hits(_ann, "MARCO for the photos & c"));
+        Assert.Equal([ticket], await BoardIds(_ann, _soc, "marco"));
+
+        await Ok(As(_ann).PutAsJsonAsync($"/api/boards/{_soc.Id}/comments/{comment}", new { body = "<p>Ask Zoë</p>" }));
+        Assert.Empty(await Hits(_ann, "marco"));
+        Assert.Equal([("SOC-001", "Ask Zoë", true)], await Hits(_ann, "zoë"));
+
+        await Ok(As(_ann).DeleteAsync($"/api/boards/{_soc.Id}/comments/{comment}"));
+        Assert.Empty(await Hits(_ann, "zoë"));
+        Assert.Empty(await BoardIds(_ann, _soc, "zoë"));
+
+        var deletion = await NewContext().Deletions.SingleAsync(d => d.ItemId == comment);
+        await Ok(As(_ann).PostAsJsonAsync($"/api/boards/{_soc.Id}/deletions/{deletion.Id}/restore", new { }));
+        Assert.Equal([("SOC-001", "Ask Zoë", true)], await Hits(_ann, "zoë"));
+
+        await Ok(As(_ann).DeleteAsync($"/api/boards/{_soc.Id}/tickets/{ticket}")); // its comments aren't deleted themselves
+        Assert.Empty(await Hits(_ann, "zoë"));
+        Assert.Empty(await BoardIds(_ann, _soc, "zoë"));
+    }
+
+    [Fact]
+    public async Task Comments_only_on_boards_you_can_see()
+    {
+        await SetUpAsync();
+        var hidden = await TicketAsync(_web, "Page");
+        await CommentAsync(_web, hidden, "<p>The merger is secret</p>");
+
+        Assert.Empty(await Hits(_ann, "merger"));
+        Assert.Empty(await BoardIds(_bob, _soc, "merger")); // of another board
+        Assert.Equal(["WEB-001"], await Keys(_bob, "merger"));
+        Assert.Equal(["WEB-001"], await Keys(_admin, "merger"));
+        Assert.Equal([hidden], await BoardIds(_bob, _web, "merger"));
+        Assert.NotEqual(HttpStatusCode.OK, (await As(_ann).GetAsync($"/api/boards/{_web.Id}/tickets/search?q=merger")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Matches_in_a_comment_come_last_and_a_ticket_shows_once()
+    {
+        await SetUpAsync();
+        var talked = await TicketAsync(_soc, "Retro");                                     // SOC-001
+        await TicketAsync(_soc, "Kickoff", "<p>The plan for next year</p>");               // SOC-002
+        var archived = await TicketAsync(_soc, "Old");                                     // SOC-003
+        var both = await TicketAsync(_soc, "Content plan", "<p>A plan</p>");               // SOC-004
+        await CommentAsync(_soc, talked, "<p>First plan</p>");
+        await CommentAsync(_soc, talked, "<p>Second plan</p>");
+        await CommentAsync(_soc, talked, "<p>Something else</p>");
+        await CommentAsync(_soc, archived, "<p>Plan from before</p>");
+        await CommentAsync(_soc, both, "<p>My plan</p>");
+        await Ok(As(_admin).PostAsync($"/api/boards/{_soc.Id}/tickets/{archived}/archive", null));
+
+        Assert.Equal(
+        [
+            ("SOC-004", null, false), // its title says it already
+            ("SOC-002", "The plan for next year", false),
+            ("SOC-001", "Second plan", true), // the newest comment that has it
+            ("SOC-003", "Plan from before", true),
+        ], await Hits(_ann, "plan"));
+        Assert.Equal(3, (await BoardIds(_ann, _soc, "plan")).Length); // each once, and no archived ones
+
+        await CommentAsync(_soc, talked, "<p>See ticket 2</p>");
+        Assert.Equal(["SOC-002", "SOC-001"], await Keys(_ann, "2")); // a key still comes first
+    }
+
+    [Fact]
+    public async Task In_comments_wildcards_are_literal_and_markup_isnt_text()
+    {
+        await SetUpAsync();
+        var ticket = await TicketAsync(_soc, "Reel");
+        await CommentAsync(_soc, ticket, $"<p><span data-type=\"mention\" data-id=\"{_bob.Id}\">@x</span> 100% <strong>sure</strong> of <a href=\"https://hidden.example.com/?a>b\">this</a></p>");
+
+        Assert.Equal([("SOC-001", "@bob 100% sure of this", true)], await Hits(_ann, "100%"));
+        Assert.Equal(["SOC-001"], await Keys(_ann, "@bob"));
+        foreach (var q in new[] { "1_0", "%sure", "strong", "mention", "span", "hidden.example", "noopener", _bob.Id.ToString()[..8], _bob.Id.ToString() })
+            Assert.Empty(await Keys(_ann, q));
+    }
+
+    /// <summary>The migration takes the words out of existing comments in SQL: the same ones as the app.</summary>
+    [Fact]
+    public async Task Comments_from_before_are_found_too()
+    {
+        await SetUpAsync();
+        var ticket = await TicketAsync(_soc, "Reel");
+        foreach (var body in new[]
+                 {
+                     "<p>Hel<strong>lo</strong> wor<em>ld</em></p><p>next</p>",
+                     "<ul><li><p>one</p></li><li><p>two</p></li></ul><blockquote><p>q</p></blockquote>",
+                     "<p>a<br>b</p><pre><code>if (a &lt; b &amp;&amp; c &gt; d) {\n\tsay(\"hi\");\n}</code></pre>",
+                     "<p>&amp;lt; &amp;amp; &quot;x&quot; &#39;y&#39; &amp;nbsp; 5 &gt; 3</p>",
+                     "<p>&nbsp; wide\u00a0\u2003\u3000spaces\u202f \u2028 and\u200b none 🎉 é</p>",
+                     "<p><a href=\"https://example.com/?q=a>b&amp;c='d'\">link</a>, \"quoted\" <a href=\"https://example.com/&quot;x&quot;>\">two</a></p>",
+                     $"<p><span data-type=\"mention\" data-id=\"{_bob.Id}\">@x</span>, look</p>",
+                     "<p>\u200b</p>",
+                 })
+            await CommentAsync(_soc, ticket, body);
+        await Ok(As(_admin).DeleteAsync($"/api/boards/{_soc.Id}/comments/{await CommentAsync(_soc, ticket, "<p>deleted</p>")}"));
+        Task<Dictionary<Guid, string?>> Texts() => NewContext().Comments.WithDeleted().ToDictionaryAsync(c => c.Id, c => c.BodyText);
+        var before = await Texts();
+        Assert.Contains("link, \"quoted\" two", before.Values);
+        Assert.Contains("wide spaces and\u200b none 🎉 é", before.Values);
+
+        await using (var migrating = NewContext())
+        {
+            var migrator = migrating.GetService<IMigrator>();
+            await migrator.MigrateAsync("EraseUsers");
+            await migrator.MigrateAsync();
+        }
+
+        var after = await Texts();
+        Assert.Equal(9, after.Count);
+        foreach (var (id, text) in before)
+            Assert.Equal(text, after[id]);
+        Assert.Equal(["SOC-001"], await Keys(_ann, "say(\"hi\")"));
     }
 
     [Theory]

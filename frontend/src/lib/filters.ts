@@ -16,18 +16,20 @@ export type DueFilter = (typeof DUE_FILTERS)[number];
 export interface Filters {
   /** User ids, `me` (whoever looks: a shared link shows each person their own) and `none` (unassigned). */
   assignee: string[];
+  /** Board ids: only on the calendar of all boards (#256). */
+  board: string[];
   label: string[];
   /** A priority or `none`. */
   priority: (TicketPriority | typeof NONE)[];
   due: DueFilter[];
-  /** Search text: key, title or description (trimmed; "" is none). */
+  /** Search text: key, title, description or comment (trimmed; "" is none). */
   q: string;
 }
 
-export const NO_FILTERS: Filters = { assignee: [], label: [], priority: [], due: [], q: "" };
+export const NO_FILTERS: Filters = { assignee: [], board: [], label: [], priority: [], due: [], q: "" };
 export const MAX_QUERY_LENGTH = 100;
 
-const KEYS = ["assignee", "label", "priority", "due"] as const;
+const KEYS = ["assignee", "board", "label", "priority", "due"] as const;
 export type Key = (typeof KEYS)[number];
 
 /** Each value once, in the order given; empty parts dropped. Repeated keys (?label=a&label=b) count too. */
@@ -42,6 +44,7 @@ export function parseFilters(query: LocationQuery): Filters {
   const dues: readonly string[] = DUE_FILTERS;
   return {
     assignee: values(query.assignee),
+    board: values(query.board),
     label: values(query.label),
     priority: values(query.priority).filter((p) => priorities.includes(p)) as Filters["priority"],
     due: values(query.due).filter((d) => dues.includes(d)) as DueFilter[],
@@ -85,7 +88,19 @@ export function sameFilters(a: Filters, b: Filters): boolean {
   return a.q === b.q && KEYS.every((key) => a[key].length === b[key].length && a[key].every((v, i) => v === b[key][i]));
 }
 
+/** Same choices, in any order: whether these are the filters someone saved (#261). */
+export function sameChoices(a: Filters, b: Filters): boolean {
+  return a.q === b.q && KEYS.every((key) => a[key].length === b[key].length && (a[key] as string[]).every((v) => (b[key] as string[]).includes(v)));
+}
+
+/** How a saved filter (#261) is kept: as in the address. Of one board, so without boards. */
+export const filtersToText = (filters: Filters): string =>
+  new URLSearchParams(filtersToQuery({ ...filters, board: [] }) as Record<string, string>).toString();
+export const filtersFromText = (text: string): Filters => parseFilters(Object.fromEntries(new URLSearchParams(text)));
+
 export interface Known {
+  /** The boards to choose from; a page without that choice leaves it out, and a board in the address means nothing there. */
+  boardIds?: Set<string> | null;
   /** The board's labels; null while not loaded (then nothing is dropped). */
   labelIds: Set<string> | null;
   /** People the assignee filter offers; null while not loaded. */
@@ -102,7 +117,8 @@ export function pruneFilters(filters: Filters, known: Known): Filters {
     (a) => a === ME || a === NONE || !known.personIds || known.personIds.has(a),
   );
   const label = known.labelIds ? filters.label.filter((l) => known.labelIds!.has(l)) : filters.label;
-  return { ...filters, assignee, label };
+  const board = known.boardIds === null ? filters.board : filters.board.filter((b) => known.boardIds?.has(b));
+  return { ...filters, assignee, board, label };
 }
 
 export interface FilterContext {
@@ -115,7 +131,7 @@ export interface FilterContext {
   /** yyyy-MM-dd in the workspace timezone; worked out from `now` when not given. */
   today?: string;
   now?: Date;
-  /** Tickets the server found for `q` (description text too); null while it hasn't answered. */
+  /** Tickets the server found for `q` (in descriptions and comments too); null while it hasn't answered. */
   searchIds?: Set<string> | null;
 }
 
@@ -125,7 +141,7 @@ export function isSearchable(q: string): boolean {
   return text.length >= 2 || /^\d$/.test(text);
 }
 
-/** Title or key, at once on the client: the server's answer adds matches in the description. */
+/** Title or key, at once on the client: the server's answer adds matches in descriptions and comments. */
 export function quickMatch(ticket: Ticket, q: string): boolean {
   const text = q.trim().toLowerCase();
   if (!isSearchable(text)) return true;
@@ -155,6 +171,7 @@ export function ticketMatcher(filters: Filters, ctx: FilterContext): (ticket: Ti
       const ok = t.assignees.length ? t.assignees.some((a) => assignees.has(a.id)) : assignees.has(NONE);
       if (!ok) return false;
     }
+    if (filters.board.length && !filters.board.includes(t.boardId)) return false;
     if (filters.label.length && !t.labels.some((l) => filters.label.includes(l.id))) return false;
     if (filters.priority.length && !filters.priority.includes(t.priority ?? NONE)) return false;
     if (filters.due.length) {

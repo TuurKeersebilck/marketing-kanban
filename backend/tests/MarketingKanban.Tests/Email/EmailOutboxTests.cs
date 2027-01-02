@@ -316,6 +316,20 @@ public class EmailTemplateTests
     public void Links_must_be_absolute_http_urls(string url)
     {
         Assert.Throws<ArgumentException>(() => EmailTemplate.Render("W", "S", ["p"], new EmailAction("Open", url)));
+        Assert.Throws<ArgumentException>(() => EmailTemplate.Render(new EmailBranding("W", null), "S", ["p"], sections: [new EmailSection("T", [], url)]));
+    }
+
+    [Fact]
+    public void Sections_are_encoded_and_in_both_versions()
+    {
+        var content = EmailTemplate.Render(new EmailBranding("Acme", null), "S", ["Two things:"], new EmailAction("Open", "https://example.test/"),
+            sections: [new EmailSection("A <b>one</b>", ["x < y", "more"], "https://example.test/1?a=1&b=2"), new EmailSection("No link", [])]);
+
+        Assert.Contains("<a href=\"https://example.test/1?a=1&amp;b=2\"", content.Html);
+        Assert.Contains("A &lt;b&gt;one&lt;/b&gt;</a>", content.Html);
+        Assert.Contains("x &lt; y", content.Html);
+        Assert.DoesNotContain("<b>", content.Html);
+        Assert.Contains("Two things:\n\nA <b>one</b>\n- x < y\n- more\nhttps://example.test/1?a=1&b=2\n\nNo link\n\nOpen: https://example.test/\n", content.Text);
     }
 
     [Fact]

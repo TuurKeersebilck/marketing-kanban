@@ -219,6 +219,26 @@ public class DescriptionSanitizerTests
     public void Counts_checklist_items_and_ticked_ones(string? html, int total, int done) =>
         Assert.Equal((total, done), new DescriptionSanitizer().Checklist(html));
 
+    [Fact]
+    public void Unticks_every_checklist_item_and_changes_nothing_else()
+    {
+        var s = new DescriptionSanitizer();
+        const string plain = "<h2>Plan &amp; <strong>do</strong></h2><p>a&nbsp;b</p><hr>";
+        static string Item(string ticked, string box, string inside) =>
+            $"<li{ticked} data-type=\"taskItem\"><label><input type=\"checkbox\"{box}><span></span></label><div>{inside}</div></li>";
+        static string List(string items) => $"<ul data-type=\"taskList\">{items}</ul>";
+        const string on = " data-checked=\"true\"", box = " checked=\"checked\"";
+        var html = plain + List(Item(on, box, "<p>a</p>" + List(Item(on, box, "<p>a1</p>"))) + Item(" data-checked=\"false\"", "", "<p>b</p>"));
+
+        var unticked = s.Untick(html);
+
+        Assert.Equal(plain + List(Item("", "", "<p>a</p>" + List(Item("", "", "<p>a1</p>"))) + Item("", "", "<p>b</p>")), unticked);
+        Assert.Equal((3, 0), s.Checklist(unticked));
+        Assert.Equal(unticked, s.Sanitize(unticked, Guid.NewGuid())); // what an edit later would store
+        Assert.Equal(plain, s.Untick(plain));
+        Assert.Null(s.Untick(null));
+    }
+
     private static readonly Guid User = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
     [Fact]

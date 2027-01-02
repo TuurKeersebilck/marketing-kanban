@@ -217,6 +217,27 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("BoardMembers");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CalendarFeed", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("CalendarFeeds");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Column", b =>
                 {
                     b.Property<Guid>("Id")
@@ -268,6 +289,9 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .HasMaxLength(10000)
                         .HasColumnType("character varying(10000)");
 
+                    b.Property<string>("BodyText")
+                        .HasColumnType("text");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -289,6 +313,11 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
+
+                    b.HasIndex("BodyText");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("BodyText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("BodyText"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("TicketId", "CreatedAt");
 
@@ -1105,6 +1134,46 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.ToTable("RecurringTaskLabels");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.SavedFilter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Query")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId");
+
+                    b.HasIndex("UserId", "BoardId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("SavedFilters");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.SentReminder", b =>
                 {
                     b.Property<Guid>("TicketId")
@@ -1716,6 +1785,17 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.CalendarFeed", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("MarketingKanban.Domain.Entities.CalendarFeed", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MarketingKanban.Domain.Entities.Column", b =>
                 {
                     b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
@@ -2028,6 +2108,25 @@ namespace MarketingKanban.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Label");
+                });
+
+            modelBuilder.Entity("MarketingKanban.Domain.Entities.SavedFilter", b =>
+                {
+                    b.HasOne("MarketingKanban.Domain.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MarketingKanban.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("MarketingKanban.Domain.Entities.SentReminder", b =>

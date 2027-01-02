@@ -6,10 +6,10 @@ import type { Component } from "vue";
  */
 export const HELP_TOPICS = [
   { slug: "boards", title: "Boards and columns", summary: "Boards, ticket keys, columns and what their categories mean, and who changed what." },
-  { slug: "tickets", title: "Tickets and the side panel", summary: "Creating tickets, the fields, due dates and saving." },
+  { slug: "tickets", title: "Tickets and the side panel", summary: "Creating tickets, the fields, due dates, saving, and changing several at once." },
   { slug: "backlog", title: "Backlog and drag-and-drop", summary: "Planning in the backlog, moving cards, and using a phone." },
   { slug: "people", title: "Assignees, swimlanes and watchers", summary: "Who works on a ticket, grouping by person, and who gets told." },
-  { slug: "finding", title: "Labels, filters and search", summary: "Labels, the filter bar, searching, and My tasks." },
+  { slug: "finding", title: "Labels, filters and search", summary: "Labels, the filter bar, saved filters, searching, My tasks, and the calendar, also in your own." },
   { slug: "writing", title: "Descriptions, comments and files", summary: "Formatting, images, comments and attachments." },
   { slug: "archive", title: "Archive or delete", summary: "Archiving, restoring, deleting, auto-archive and archived boards." },
   { slug: "recurring", title: "Recurring tickets", summary: "Tickets that create themselves on a schedule." },

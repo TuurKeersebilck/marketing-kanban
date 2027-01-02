@@ -116,8 +116,8 @@ public sealed class PasswordResetService(
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now), ct);
 
     /// <summary>Sets the new password, uses up the token and ends every session of the account.</summary>
-    /// <returns>How many connected AI assistants it disconnected, for the confirmation (#178).</returns>
-    public async Task<int> ResetAsync(string token, string newPassword, CancellationToken ct)
+    /// <returns>What stopped working with it, for the confirmation (#178).</returns>
+    public async Task<EndedAccess> ResetAsync(string token, string newPassword, CancellationToken ct)
     {
         var hash = SecureTokens.Hash(token);
         var now = time.GetUtcNow();
@@ -131,6 +131,7 @@ public sealed class PasswordResetService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Atomic claim: of two requests with the same link, exactly one gets the row.
         var claimed = await ClaimAsync(token, now, ct);
+        await db.HoldAccountAsync(userId, ct);
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && !u.IsDisabled, ct);
         if (!claimed || user is null)
             throw invalid; // the transaction rolls back on dispose
@@ -140,13 +141,13 @@ public sealed class PasswordResetService(
         // One way in at a time (#214): whoever could use the connected Google account can't anymore.
         await db.UserLogins.Where(l => l.UserId == user.Id).ExecuteDeleteAsync(ct);
         await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
-        var assistants = await db.DisconnectAssistantsAsync(user.Id, now, ct);
+        var ended = await db.EndOtherAccessAsync(user.Id, now, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         // The mailbox is proven: failed tries with the old password no longer block signing in with the new one.
         throttle.Reset(PasswordRules.Normalize(user.Email!));
         await events.SessionsEndedAsync(user.Id, CancellationToken.None);
-        return assistants;
+        return ended;
     }
 
     /// <summary>Whose account an unused connect link is for.</summary>

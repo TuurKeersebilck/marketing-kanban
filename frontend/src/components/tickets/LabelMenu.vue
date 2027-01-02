@@ -20,10 +20,13 @@ const props = defineProps<{
   disabled?: boolean;
   /** May create a label by typing its name (#92: LabelCreate, everyone on the board). */
   canCreate?: boolean;
+  /** For several tickets (#257): on some of them (`selected`: on all of them). Each choice closes the menu. */
+  partly?: Label[];
 }>();
 const emit = defineEmits<{ toggle: [labelId: string, add: boolean]; create: [name: string] }>();
 
 const has = (id: string) => props.selected.some((l) => l.id === id);
+const state = (id: string) => has(id) || (props.partly?.some((l) => l.id === id) ? "indeterminate" : false);
 
 /** Typed in the field at the top: narrows the list and, with nothing of that name, offers to create it. */
 const query = ref("");
@@ -107,9 +110,9 @@ function onKeydown(event: KeyboardEvent) {
       <DropdownMenuCheckboxItem
         v-for="label in shown"
         :key="label.id"
-        :model-value="has(label.id)"
+        :model-value="state(label.id)"
         :data-testid="`label-option-${label.name}`"
-        @select.prevent
+        @select="(event: Event) => !partly && event.preventDefault()"
         @update:model-value="(on: boolean) => emit('toggle', label.id, on)"
       >
         <span :class="['size-2.5 shrink-0 rounded-full', LABEL_SWATCH_CLASSES[label.color]]" aria-hidden="true" />

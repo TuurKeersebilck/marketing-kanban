@@ -391,21 +391,26 @@ public sealed class InviteService(
         if (await db.BoardMembers.AnyAsync(m => m.BoardId == boardId && m.UserId == user.Id, ct))
             throw new ConflictException("ALREADY_MEMBER", "This person is already on this board.");
 
+        var boardName = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Name).SingleAsync(ct);
+        await AddMemberAsync(user, boardId, boardName, role, ct);
+        await db.SaveChangesAsync(ct);
+        return new InviteResult(InviteOutcome.AddedToBoard, user.Email!);
+    }
+
+    /// <summary>Puts someone with an account on a board, and tells them by email. The caller has checked everything, and saves.</summary>
+    internal async Task AddMemberAsync(User user, Guid boardId, string boardName, BoardRole role, CancellationToken ct)
+    {
         db.BoardMembers.Add(new BoardMember { BoardId = boardId, UserId = user.Id, Role = role, AddedAt = time.GetUtcNow() });
         log.Add(boardId, BoardSubject.Member, BoardAction.Added, user.DisplayName, newValue: role.ToString(), personId: user.Id);
 
         if (!user.IsDisabled)
         {
-            var boardName = await db.Boards.Where(b => b.Id == boardId).Select(b => b.Name).SingleAsync(ct);
             var inviter = await InviterNameAsync(ct);
             var content = EmailTemplate.Render(await branding.GetAsync(ct), $"You were added to {boardName}",
                 [$"{inviter} added you to the {boardName} board."],
                 new EmailAction("Open the board", links.Home()));
             await outbox.EnqueueAsync($"board-added:{boardId}:{user.Id}:{time.GetUtcNow().ToUnixTimeSeconds()}", user.Email!, content, ct);
         }
-
-        await db.SaveChangesAsync(ct);
-        return new InviteResult(InviteOutcome.AddedToBoard, user.Email!);
     }
 
     /// <summary>For the accept page. Unknown, expired, replaced and used tokens all look the same.</summary>
@@ -417,7 +422,7 @@ public sealed class InviteService(
     }
 
     /// <summary>Creates the account with the invite's role and boards, returns the new user id.</summary>
-    public async Task<Guid> AcceptAsync(string token, string displayName, string password, CancellationToken ct)
+    public async Task<ProvenUser> AcceptAsync(string token, string displayName, string password, CancellationToken ct)
     {
         var invite = await FindOpenAsync(token, ct);
         PasswordRules.Validate(password);
@@ -432,7 +437,7 @@ public sealed class InviteService(
     /// <summary>
     /// The same with a Google account instead of a name and password (#200). It must be the invited address.
     /// </summary>
-    public async Task<Guid> AcceptWithGoogleAsync(string token, GoogleIdentity google, CancellationToken ct)
+    public async Task<ProvenUser> AcceptWithGoogleAsync(string token, GoogleIdentity google, CancellationToken ct)
     {
         var invite = await FindOpenAsync(token, ct);
         GoogleSignInService.EnsureAddress(google, invite.NormalizedEmail);
@@ -454,7 +459,7 @@ public sealed class InviteService(
     private Task<bool> GoogleInUseAsync(GoogleIdentity google, CancellationToken ct) =>
         db.UserLogins.AsNoTracking().AnyAsync(l => l.LoginProvider == GoogleSignInService.Provider && l.ProviderKey == google.Subject, ct);
 
-    private async Task<Guid> CreateAccountAsync(Invite invite, string displayName, string? password, GoogleIdentity? google, CancellationToken ct)
+    private async Task<ProvenUser> CreateAccountAsync(Invite invite, string displayName, string? password, GoogleIdentity? google, CancellationToken ct)
     {
         var userExists = new ConflictException("USER_EXISTS", "This email already has an account. Sign in instead.");
         if (await db.Users.AnyAsync(u => u.NormalizedEmail == invite.NormalizedEmail, ct))
@@ -527,7 +532,7 @@ public sealed class InviteService(
             : boards.Select(b => b.BoardId).ToList();
         foreach (var id in seen)
             await events.BoardChangedAsync(id, CancellationToken.None);
-        return user.Id;
+        return new ProvenUser(user.Id, user.SecurityStamp);
     }
 
     /// <summary>Checked outside the failed transaction, which can't run queries anymore.</summary>

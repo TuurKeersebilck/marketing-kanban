@@ -1,10 +1,12 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using MarketingKanban.Application.Abstractions;
+using MarketingKanban.Application.Calendars;
 using MarketingKanban.Application.Activity;
 using MarketingKanban.Application.Auth;
 using MarketingKanban.Application.Authorization;
 using MarketingKanban.Application.Boards;
+using MarketingKanban.Application.Comments;
 using MarketingKanban.Application.Invites;
 using MarketingKanban.Application.Notifications;
 using MarketingKanban.Application.Recurring;
@@ -90,8 +92,10 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
         await db.UserLogins.Where(l => l.UserId == userId).ExecuteDeleteAsync(ct);
         await db.UserSessions.Where(s => s.UserId == userId).ExecuteDeleteAsync(ct);
         await db.McpConnections.Where(c => c.UserId == userId).ExecuteDeleteAsync(ct); // with the record of what they did
+        await db.EndCalendarFeedAsync(userId, ct);
         await db.PasswordResetTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync(ct);
         await db.UserNotificationPreferences.Where(p => p.UserId == userId).ExecuteDeleteAsync(ct);
+        await db.SavedFilters.Where(f => f.UserId == userId).ExecuteDeleteAsync(ct);
         await db.InboxItems.WithDeleted().Where(i => i.RecipientId == userId).ExecuteDeleteAsync(ct);
         await db.PendingNotifications.WithDeleted().Where(n => n.RecipientId == userId).ExecuteDeleteAsync(ct);
         await db.SentReminders.Where(r => r.UserId == userId).ExecuteDeleteAsync(ct);
@@ -166,7 +170,7 @@ public sealed class UserErasureService(IAppDbContext db, IAccessService access, 
         {
             var body = sanitizer.RenameMention(comment.Body, userId, User.ErasedName);
             // The name can be longer than theirs, and the comment as long as it may be.
-            comment.Body = body.Length <= Comment.MaxBodyLength ? body : sanitizer.RenameMention(comment.Body, userId, "?");
+            comment.SetBody(body.Length <= Comment.MaxBodyLength ? body : sanitizer.RenameMention(comment.Body, userId, "?"), sanitizer);
             await notifier.UpdateCommentAsync(comment.Id, comment.Body, ct);
             var excerpt = TicketNotifier.Excerpt(comment.Body);
             await db.Deletions.Where(d => d.Kind == DeletedKind.Comment && d.ItemId == comment.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.Name, excerpt), ct);

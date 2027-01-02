@@ -30,7 +30,7 @@ public sealed class PendingNotificationConfiguration : IEntityTypeConfiguration<
     {
         builder.Property(n => n.Event).HasConversion<string>().HasMaxLength(40);
         builder.Property(n => n.Text).HasMaxLength(PendingNotification.MaxTextLength).IsRequired();
-        // The digest groups by recipient and ticket and looks for groups whose first row is old enough.
+        // The digest looks for recipients whose first row is old enough, then reads everything of each.
         builder.HasIndex(n => new { n.RecipientId, n.TicketId, n.CreatedAt });
         builder.HasIndex(n => n.CreatedAt);
         // A deleted ticket sends nothing.

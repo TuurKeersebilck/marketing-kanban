@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MarketingKanban.Application.Abstractions;
 using MarketingKanban.Domain.Authorization;
 using MarketingKanban.Domain.Entities;
 using MarketingKanban.Tests.Infrastructure;
@@ -227,43 +228,37 @@ public class LabelTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     }
 
     [Fact]
-    public async Task Labelling_racing_the_label_delete_never_fails_with_a_server_error()
+    public async Task A_label_deleted_at_that_moment_doesnt_go_on_a_ticket()
     {
         await SetUpAsync();
-        for (var round = 0; round < 10; round++)
-        {
-            var label = await LabelId($"L{round}");
-            var t = await AddTicket($"t{round}");
+        var label = await LabelId("Video");
+        var ticket = await AddTicket("Launch");
 
-            var responses = await Task.WhenAll(ApplyLabel(t, label), As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{label}"));
+        var response = await WhileWaitingForBoardAsync(_board.Id, () => ApplyLabel(ticket, label),
+            db => db.Labels.Where(l => l.Id == label).MarkDeletedAsync(DateTimeOffset.UtcNow, CancellationToken.None));
 
-            Assert.Contains(responses[0].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound });
-            Assert.Equal(HttpStatusCode.NoContent, responses[1].StatusCode);
-            Assert.False(await NewContext().TicketLabels.AnyAsync(tl => tl.LabelId == label));
-        }
+        Assert.Equal((HttpStatusCode.NotFound, "LABEL_NOT_FOUND"), (response.StatusCode, await Code(response)));
+        Assert.Empty(await NewContext().TicketLabels.WithDeleted().ToListAsync()); // so putting the label back doesn't add it after all
+        Assert.False(await NewContext().TicketActivity.AnyAsync(a => a.Type == TicketActivityType.LabelAdded));
     }
 
     [Fact]
-    public async Task Deleting_a_label_while_its_tickets_are_deleted_never_fails_with_a_server_error()
+    public async Task Deleting_a_label_while_its_tickets_are_deleted_works_and_logs_it_on_the_ones_that_can_come_back()
     {
         await SetUpAsync();
-        for (var round = 0; round < 10; round++)
+        var label = await LabelId("Video");
+        var (deleted, goneForGood) = (await AddTicket("Launch"), await AddTicket("Newsletter"));
+        await ApplyLabel(deleted, label);
+        await ApplyLabel(goneForGood, label);
+
+        var response = await WhileWaitingForBoardAsync(_board.Id, () => As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{label}"), async db =>
         {
-            var label = await LabelId($"L{round}");
-            var tickets = new List<Guid>();
-            for (var i = 0; i < 3; i++)
-            {
-                var t = await AddTicket($"t{round}.{i}");
-                await ApplyLabel(t, label);
-                tickets.Add(t);
-            }
+            await db.Tickets.Where(t => t.Id == deleted).MarkDeletedAsync(DateTimeOffset.UtcNow, CancellationToken.None);
+            await db.Tickets.Where(t => t.Id == goneForGood).ExecuteDeleteAsync();
+        });
 
-            var responses = await Task.WhenAll(
-                tickets.Select(t => As(_member).DeleteAsync($"/api/boards/{_board.Id}/tickets/{t}"))
-                    .Append(As(_admin).DeleteAsync($"/api/boards/{_board.Id}/labels/{label}")));
-
-            Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
-        }
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode); // no error over a line on a ticket that isn't there anymore
+        Assert.Equal([deleted], await NewContext().TicketActivity.WithDeleted().Where(a => a.Type == TicketActivityType.LabelRemoved).Select(a => a.TicketId).ToListAsync());
     }
 
     [Fact]

@@ -3,9 +3,12 @@ import {
   NO_FILTERS,
   activeFilterCount,
   endOfWeek,
+  filtersFromText,
   filtersToQuery,
+  filtersToText,
   parseFilters,
   pruneFilters,
+  sameChoices,
   sameFilters,
   ticketMatcher,
   toggleFilter,
@@ -108,6 +111,18 @@ describe("board filters", () => {
     expect(pruneFilters(shared, { labelIds: null, personIds: null, userId: "x" })).toEqual(shared);
   });
 
+  it("boards: only where a page lets you choose them (#256)", () => {
+    const tickets = [ticket({ id: "1" }), ticket({ id: "2", boardId: "b2" }), ticket({ id: "3", boardId: "b3" })];
+    const chosen = parseFilters({ board: "b1,b3,gone" });
+    expect(keep(chosen, tickets)).toEqual(["1", "3"]);
+    expect(filtersToQuery(f({ board: ["b1", "b3"] }), {})).toEqual({ board: "b1,b3" });
+
+    const known = { labelIds: null, personIds: null, userId: "ann" };
+    expect(pruneFilters(chosen, { ...known, boardIds: null }).board).toEqual(["b1", "b3", "gone"]); // not loaded yet
+    expect(pruneFilters(chosen, { ...known, boardIds: new Set(["b1", "b2", "b3"]) }).board).toEqual(["b1", "b3"]);
+    expect(pruneFilters(chosen, known).board).toEqual([]); // a board's own page: it would hide everything
+  });
+
   it("uses the given today, so a board left open moves on", () => {
     const due = [ticket({ id: "monday", dueDate: "2026-12-14" })];
     const week = f({ due: ["week"] });
@@ -153,5 +168,23 @@ describe("board filters", () => {
     expect(filtersToQuery({ ...filters, q: "" }, { q: "old" })).toEqual({ label: "video" });
     expect(parseFilters({ q: "x".repeat(150) }).q).toHaveLength(100);
     expect(sameFilters(filters, { ...filters, q: "other" })).toBe(false);
+  });
+});
+
+describe("saved filters (#261)", () => {
+  it("come back as they were kept", () => {
+    const filters: Filters = { assignee: ["me", "none", "p1"], board: [], label: ["l1", "l2"], priority: ["High", "none"], due: ["week"], q: "50% off & more, é🚀 = +1" };
+    const text = filtersToText(filters);
+    expect(text).toMatch(/^[!-~]+$/);
+    expect(filtersFromText(text)).toEqual(filters);
+    expect(filtersToText({ ...NO_FILTERS, board: ["b1"] })).toBe("");
+  });
+
+  it("are the same in another order, and not with one more or one less", () => {
+    const a: Filters = { ...NO_FILTERS, label: ["l1", "l2"], q: "x" };
+    expect(sameChoices(a, { ...a, label: ["l2", "l1"] })).toBe(true);
+    expect(sameChoices(a, { ...a, label: ["l1"] })).toBe(false);
+    expect(sameChoices(a, { ...a, label: ["l1", "l3"] })).toBe(false);
+    expect(sameChoices(a, { ...a, q: "y" })).toBe(false);
   });
 });

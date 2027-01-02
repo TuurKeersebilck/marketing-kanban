@@ -33,6 +33,7 @@ try
     builder.Host.UseSerilog((ctx, lc) => lc
         .ReadFrom.Configuration(ctx.Configuration)
         .Enrich.With<OneLineLogValues>()
+        .Enrich.With<HideFeedAddresses>()
         .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}"));
 
     // Read through configuration, not Environment: environment variables (and .env) are part of it,
@@ -106,7 +107,11 @@ try
     if (app.Configuration.GetValue("MIGRATE_ON_STARTUP", true))
     {
         using var scope = app.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+        // Not the 30 seconds of a request: filling a new column or index can take longer with a lot of data, and giving up
+        // would undo it and fail the same way at every start.
+        database.SetCommandTimeout(TimeSpan.FromHours(1));
+        database.Migrate();
     }
 
     if (app.Configuration.GetValue("BOOTSTRAP_ADMIN", true))

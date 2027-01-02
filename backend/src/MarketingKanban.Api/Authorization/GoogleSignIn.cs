@@ -139,15 +139,18 @@ public static class GoogleSignIn
             var google = Identity(ctx.Principal!);
             var service = http.RequestServices.GetRequiredService<GoogleSignInService>();
             var token = ctx.Properties!.GetString(TokenKey) ?? "";
-            var userId = Flow(ctx.Properties) switch
+            var user = Flow(ctx.Properties) switch
             {
                 GoogleFlow.Invite => await service.AcceptInviteAsync(token, google, ct),
                 GoogleFlow.Connect => await service.ConnectAsync(token, google, ct),
                 _ => await service.SignInAsync(google, ct),
             };
-            var signedIn = await http.RequestServices.GetRequiredService<AuthService>().StartSessionAsync(userId, ct);
-            await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthCookie.Principal(signedIn),
-                new AuthenticationProperties { IsPersistent = true });
+            var auth = http.RequestServices.GetRequiredService<AuthService>();
+            // Changed or disabled just now: looking the Google account up again says which.
+            var signedIn = await auth.StartSessionAsync(user, ct)
+                ?? await auth.StartSessionAsync(await service.SignInAsync(google, ct), ct)
+                ?? throw GoogleSignInService.NotConnected();
+            await AuthCookie.SignInAsync(http, signedIn);
             Return(http, ctx.Properties, null);
         }
         catch (DomainException ex)

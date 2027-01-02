@@ -46,6 +46,8 @@ public enum TicketActivityType
     CommentRestored,
     /// <summary>New value: the file name.</summary>
     AttachmentRestored,
+    /// <summary>Instead of Created, for a duplicate (#258). New value: the key at the time of the ticket it was made from.</summary>
+    CreatedAsCopy,
 }
 
 /// <summary>

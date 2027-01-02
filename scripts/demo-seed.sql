@@ -212,6 +212,8 @@ INSERT INTO "Comments" ("Id", "TicketId", "AuthorId", "Body", "CreatedAt", "Noti
   ('de300000-0000-4000-8000-000000000059', 'de300000-0000-4000-8000-000000000048', 'de300000-0000-4000-8000-000000000002', '<p>Looks good. Could the button stand out more?</p>', now() - interval '8 days 980 milliseconds', '{}'),
   ('de300000-0000-4000-8000-000000000060', 'de300000-0000-4000-8000-000000000052', 'de300000-0000-4000-8000-000000000002', '<p>Loads twice as fast now, thanks!</p>', now() - interval '13 days 581 milliseconds', '{}'),
   ('de300000-0000-4000-8000-000000000061', 'de300000-0000-4000-8000-000000000034', 'de300000-0000-4000-8000-000000000001', '<p>Budget is approved.</p>', now() - interval '8 days 310 milliseconds', '{}');
+-- What the search looks in: the comment without its tags.
+UPDATE "Comments" SET "BodyText" = regexp_replace("Body", '<[^>]*>', '', 'g') WHERE "Id"::text LIKE 'de300000-%';
 
 INSERT INTO "TicketActivity" ("Id", "Step", "TicketId", "BoardId", "ActorId", "Type", "OldValue", "NewValue", "CreatedAt") VALUES
   ('de300000-0000-4000-8000-000000000062', 0, 'de300000-0000-4000-8000-000000000039', 'de300000-0000-4000-8000-000000000005', 'de300000-0000-4000-8000-000000000001', 'Created', NULL, 'Teaser video for the spring collection', now() - interval '8 days 3455 milliseconds'),

@@ -31,6 +31,7 @@ public static class DependencyInjection
         services.AddSingleton(SmtpOptions.FromConfiguration(configuration));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddSingleton<IDescriptionSanitizer, DescriptionSanitizer>();
+        services.AddSingleton<IMarkdownToHtml, MarkdownToHtml>();
         services.AddScoped<ITicketSearch, TicketSearch>();
         // /data/attachments (a named volume) in the container; next to the app when run locally.
         services.AddSingleton<IAttachmentStorage>(sp => new LocalAttachmentStorage(

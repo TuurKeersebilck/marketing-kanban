@@ -304,6 +304,35 @@ public class GoogleAttackTests(PostgresFixture fixture) : GoogleTestBase(fixture
     }
 
     [Fact]
+    public async Task A_password_chosen_while_someone_signs_in_with_Google_keeps_them_out()
+    {
+        var ann = await AddUserAsync("ann@example.test", "google-ann");
+        var change = NewContext();
+        await using var tx = await change.Database.BeginTransactionAsync();
+        await AccessDuringChangeTests.ChangeAsync(change, ann);
+        var browser = Browser();
+        var signingIn = browser.GoAsync("Login", Ann); // still connected when it is looked up
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        await AssertRefusedAsync(browser, "/login?error=GOOGLE_NOT_CONNECTED", await signingIn);
+        Assert.Equal(0, await NewContext().UserSessions.CountAsync());
+    }
+
+    [Fact]
+    public async Task Someone_disabled_while_signing_in_is_told_they_have_no_access()
+    {
+        var ann = await AddUserAsync("ann@example.test", "google-ann");
+        var disabling = NewContext();
+        await using var tx = await disabling.Database.BeginTransactionAsync();
+        await disabling.Users.Where(u => u.Id == ann.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, true));
+        var browser = Browser();
+        var signingIn = browser.GoAsync("Login", Ann);
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        await AssertRefusedAsync(browser, "/login?error=GOOGLE_NO_ACCESS", await signingIn);
+    }
+
+    [Fact]
     public async Task A_callback_works_once()
     {
         await AddUserAsync("ann@example.test", Ann.Subject);
@@ -469,6 +498,7 @@ public class GoogleInviteTests(PostgresFixture fixture) : GoogleTestBase(fixture
             var (code, state) = Google.Approve(await tab.StartUrlAsync("Invite", token), Ann);
             trips.Add((tab, $"?code={code}&state={Uri.EscapeDataString(state)}"));
         }
+        // Stopped twice over, like A_double_submit_creates_one_account.
         var ends = await Task.WhenAll(trips.Select(t => t.Browser.CallbackAsync(t.Query)));
 
         Assert.Single(ends, "/");
@@ -544,6 +574,7 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
     {
         var user = await AddUserAsync("ann@example.test", role: WorkspaceRole.Admin);
         Db.UserSessions.Add(new UserSession { Id = Guid.NewGuid(), UserId = user.Id, CreatedAt = DateTimeOffset.UtcNow, LastSeenAt = DateTimeOffset.UtcNow });
+        Db.CalendarFeeds.Add(new CalendarFeed { UserId = user.Id, TokenHash = "x", CreatedAt = DateTimeOffset.UtcNow });
         Db.McpConnections.Add(new McpConnection { Id = Guid.NewGuid(), UserId = user.Id, ClientName = "Claude", RefreshTokenHash = "x", RefreshExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
         await Db.SaveChangesAsync();
         var browser = Browser();
@@ -557,8 +588,43 @@ public class GoogleConnectTests(PostgresFixture fixture) : GoogleTestBase(fixtur
         Assert.Null(after.PasswordHash);
         Assert.NotEqual(user.SecurityStamp, after.SecurityStamp);
         Assert.Equal(1, await NewContext().UserSessions.CountAsync()); // only the new one
-        Assert.Equal(0, await NewContext().McpConnections.CountAsync());
+        Assert.Equal((0, 0), (await NewContext().McpConnections.CountAsync(), await NewContext().CalendarFeeds.CountAsync()));
         Assert.Equal("CONNECT_LINK_INVALID", await Code(await Browser().StartAsync("Connect", token)));
+    }
+
+    [Fact]
+    public async Task Connecting_waits_for_someone_signing_in_with_the_password_and_ends_that_too()
+    {
+        var user = await AddUserAsync("ann@example.test");
+        var browser = Browser();
+        var token = await ConnectTokenAsync(browser, "ann@example.test");
+        var signingIn = NewContext();
+        await using var tx = await signingIn.Database.BeginTransactionAsync();
+        await signingIn.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Users" WHERE "Id" = {user.Id} FOR NO KEY UPDATE""");
+        var old = await TestUsers.AddSessionAsync(signingIn, user);
+        var connecting = browser.GoAsync("Connect", Ann, token);
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        Assert.Equal("/", await connecting);
+        Assert.DoesNotContain(old, await NewContext().UserSessions.Select(s => s.Id).ToListAsync());
+        await AssertSignedInAsync(browser, "ann@example.test");
+    }
+
+    [Fact]
+    public async Task An_account_that_is_being_disabled_is_not_connected()
+    {
+        var user = await AddUserAsync("ann@example.test");
+        var browser = Browser();
+        var token = await ConnectTokenAsync(browser, "ann@example.test");
+        var disabling = NewContext();
+        await using var tx = await disabling.Database.BeginTransactionAsync();
+        await disabling.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsDisabled, true));
+        var connecting = browser.GoAsync("Connect", Ann, token);
+        await WaitingForLockAsync();
+        await tx.CommitAsync();
+        Assert.Contains("error=CONNECT_LINK_INVALID", await connecting);
+        Assert.Equal(0, await NewContext().UserLogins.CountAsync());
+        Assert.Equal(user.PasswordHash, await NewContext().Users.Select(u => u.PasswordHash).SingleAsync());
     }
 
     [Fact]

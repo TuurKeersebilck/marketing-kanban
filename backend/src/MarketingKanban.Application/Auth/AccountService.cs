@@ -34,11 +34,11 @@ public sealed class AccountService(
 
     /// <summary>
     /// Needs the current password, so an unlocked computer or a stolen session can't lock the owner out.
-    /// A wrong one counts towards a lockout like signing in has (its own counter). Every other session ends; the one
-    /// making the change (<paramref name="keepSessionId"/>) stays signed in. A link asked for earlier stops working (#233).
+    /// A wrong one counts towards a lockout like signing in has (its own counter). Every session ends, and the
+    /// device making the change gets a new one (#279). A link asked for earlier stops working (#233).
     /// </summary>
-    /// <returns>How many connected AI assistants it disconnected, for the confirmation (#178).</returns>
-    public async Task<int> ChangePasswordAsync(string currentPassword, string newPassword, Guid? keepSessionId, CancellationToken ct)
+    /// <returns>What stopped working with it, for the confirmation (#178), and the new session.</returns>
+    public async Task<(EndedAccess Ended, SignedIn SignedIn)> ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken ct)
     {
         var user = await CallerAsync(ct);
         // Its own key, not the login one: someone at an unlocked computer guessing here must not
@@ -62,18 +62,21 @@ public sealed class AccountService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await PasswordResetService.EndOpenLinksAsync(db, user.Id, time.GetUtcNow(), ct);
-        await db.UserSessions.Where(s => s.UserId == user.Id && s.Id != keepSessionId).ExecuteDeleteAsync(ct);
-        var assistants = await db.DisconnectAssistantsAsync(user.Id, time.GetUtcNow(), ct);
+        if (!await db.HoldAccountAsync(user.Id, ct))
+            throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in."); // disabled just now: its password stays
+        await db.UserSessions.Where(s => s.UserId == user.Id).ExecuteDeleteAsync(ct);
+        var ended = await db.EndOtherAccessAsync(user.Id, time.GetUtcNow(), ct);
         // Only over the password that was just checked. A link used at this very moment replaced it (maybe with a Google
         // account) and ended every session, this one too: a password on top would be a second way in.
         var (checkedHash, newHash, stamp) = (user.PasswordHash, hasher.HashPassword(user, newPassword), Guid.NewGuid().ToString("N"));
         if (await db.Users.Where(u => u.Id == user.Id && u.PasswordHash == checkedHash)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.PasswordHash, newHash).SetProperty(u => u.SecurityStamp, stamp), ct) != 1)
             throw new UnauthorizedException("UNAUTHORIZED", "You need to sign in.");
+        var signedIn = await db.OpenSessionAsync(user.Id, time.GetUtcNow(), ct);
         await tx.CommitAsync(ct);
         throttle.Reset(key);
         await events.SessionsEndedAsync(user.Id, CancellationToken.None);
-        return assistants;
+        return (ended, signedIn);
     }
 
     /// <summary>The app scales a picture to 256 px before upload (a few dozen KB); this only stops abuse.</summary>

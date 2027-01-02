@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
-import { useColumnDropZones } from "@/composables/useColumnDropZones";
+import { droppedAtEnd, useColumnDropZones } from "@/composables/useColumnDropZones";
 
 const box = (left: number, top: number, right: number, bottom: number) =>
   ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top }) as DOMRect;
@@ -88,6 +88,30 @@ describe("useColumnDropZones (#117)", () => {
     moveOver(document.querySelector("section")!, 95, 120);
     expect(seen[0]!.target).toBe(card);
     expect([seen[0]!.clientX, seen[0]!.clientY]).toEqual([101, 120]);
+  });
+
+  it("remembers a drop below the cards of a column that doesn't draw them all, until the pointer is elsewhere (#269)", () => {
+    const add = document.getElementById("add")!;
+    moveOver(add, 150, 290);
+    expect(droppedAtEnd(list)).toBe(false); // all drawn: the last card is the last
+    list.dataset.undrawn = "";
+    moveOver(add, 150, 290);
+    expect(droppedAtEnd(list)).toBe(true);
+    expect(droppedAtEnd(list)).toBe(false); // the next drag starts without it
+    moveOver(add, 150, 290);
+    moveOver(document.getElementById("outside")!, 900, 900);
+    expect(droppedAtEnd(list)).toBe(true); // let go outside every column: it stays where it was last
+
+    moveOver(add, 150, 290);
+    moveOver(document.getElementById("card1")!, 150, 100);
+    expect(droppedAtEnd(list)).toBe(false);
+    moveOver(add, 150, 290);
+    moveOver(document.getElementById("header")!, 150, 70);
+    expect(droppedAtEnd(list)).toBe(false);
+    moveOver(add, 150, 290);
+    vi.mocked(document.elementFromPoint).mockReturnValue(document.getElementById("card1")!);
+    moveOver(document.querySelector("section")!, 95, 120);
+    expect(droppedAtEnd(list)).toBe(false);
   });
 
   it("leaves a move over the list itself to SortableJS", () => {

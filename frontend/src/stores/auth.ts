@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import { useWorkspaceStore } from "./workspace";
 import { restartLive } from "@/services/live";
+import { toApiError } from "@/lib/apiError";
 import { queryClient } from "@/lib/queryClient";
 import { authService, type Me, type WorkspacePermission } from "@/services/auth";
 
@@ -34,6 +35,20 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
+  /**
+   * After a refused request: does this browser have a session of the same person? Someone else's doesn't count: nothing of
+   * this page may be sent as them. Undefined when it can't be asked now, such as without a connection.
+   */
+  async function stillSignedIn(): Promise<boolean | undefined> {
+    const id = user.value?.id;
+    if (id === undefined) return false;
+    try {
+      return (await authService.me()).id === id;
+    } catch (e) {
+      return toApiError(e).status === 401 ? false : undefined;
+    }
+  }
+
   /** Throws the API error (wrong credentials, too many attempts) for the login form to show. */
   async function login(email: string, password: string) {
     user.value = await authService.login(email, password);
@@ -56,5 +71,5 @@ export const useAuthStore = defineStore("auth", () => {
   /** For showing or hiding actions only: the backend checks every permission itself. */
   const can = (permission: WorkspacePermission) => user.value?.workspacePermissions.includes(permission) ?? false;
 
-  return { user, checked, isSignedIn, fetchMe, login, logout, clear, can };
+  return { user, checked, isSignedIn, fetchMe, stillSignedIn, login, logout, clear, can };
 });

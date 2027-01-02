@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MarketingKanban.Tests.Infrastructure;
 
@@ -38,7 +40,12 @@ public class ApiFactory(string connectionString, string environment = "Developme
         builder.UseSetting("DELETED_CLEANUP_WORKER_ENABLED", "false");
         builder.UseSetting("ATTACHMENT_SWEEP_ENABLED", "false");
         builder.UseSetting("ATTACHMENTS_PATH", AttachmentsPath);
+        if (FastPasswords)
+            builder.ConfigureServices(services => services.Configure<PasswordHasherOptions>(o => o.IterationCount = TestUsers.HashIterations));
     }
+
+    /// <summary>Passwords are slow to hash on purpose, which a test only pays for (#250). PasswordHashingTests looks at the real strength.</summary>
+    protected virtual bool FastPasswords => true;
 
     /// <summary>A directory of this factory's own, so tests can look at the files and never share them.</summary>
     public string AttachmentsPath { get; } = Path.Combine(Path.GetTempPath(), "mk-test-attachments", Guid.NewGuid().ToString("N"));

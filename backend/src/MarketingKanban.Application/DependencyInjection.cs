@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<Activity.BoardLog>();
         services.AddScoped<BoardService>();
         services.AddScoped<BoardMemberService>();
+        services.AddScoped<Imports.TrelloImportService>();
         services.AddScoped<ColumnService>();
         services.AddScoped<LabelService>();
         services.AddScoped<AttachmentService>();
@@ -64,9 +65,11 @@ public static class DependencyInjection
         services.AddScoped<AutoArchiveService>();
         services.AddScoped<BoardFieldService>();
         services.AddScoped<DescriptionTemplateService>();
+        services.AddScoped<SavedFilterService>();
         services.AddScoped<Realtime.BoardViewCheck>();
         services.AddScoped<Search.SearchService>();
         services.AddScoped<Mcp.McpConnectionService>();
+        services.AddScoped<Calendars.CalendarFeedService>();
         services.AddScoped<Feedback.FeedbackService>();
         services.AddScoped<NotificationDigestProcessor>();
         services.AddScoped<Deletions.DeletionService>();

@@ -2,8 +2,8 @@ import { ref, watch, type Ref } from "vue";
 import { searchService } from "@/services/search";
 
 /**
- * The server's matches for a board's search text (description included, #33): null while there is none
- * yet. `revision` changes with the tickets (an edit, a new or restored ticket), so the answer is asked
+ * The server's matches for a board's search text (descriptions and comments included, #33, #259): null while there
+ * is none yet. `revision` changes with the tickets (an edit, a comment, a new or restored ticket), so the answer is asked
  * again then; the old answer stays until the new one comes, so the board doesn't flicker. Only the
  * latest question counts.
  */
@@ -26,7 +26,7 @@ export function useBoardSearch(boardId: Ref<string | undefined>, q: Ref<string>,
         const found = await searchService.boardTicketIds(board, text, mine.signal);
         if (controller === mine) ids.value = new Set(found);
       } catch {
-        // Title and key still match; a failed description search only finds less.
+        // Title and key still match; a failed search only finds less.
       }
     },
     { immediate: true },

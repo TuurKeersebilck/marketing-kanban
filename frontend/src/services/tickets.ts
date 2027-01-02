@@ -70,6 +70,31 @@ export interface LaneChange {
   to: string | null;
 }
 
+/** One change to several tickets at once (#257). Restore is the Undo of Archive: each back where it was. */
+export type BulkChange =
+  | { action: "Move"; columnId: string }
+  | { action: "Assign" | "Unassign"; userId: string }
+  | { action: "AddLabel" | "RemoveLabel"; labelId: string }
+  | { action: "SetPriority"; priority: TicketPriority | null }
+  | { action: "SetDueDate"; dueDate: string | null }
+  | { action: "Archive" | "Restore" };
+
+export interface BulkResult {
+  changed: Ticket[];
+  /** How many already were like that. */
+  unchanged: number;
+  /** How many were archived or deleted meanwhile. */
+  skipped: number;
+}
+
+/** Where a ticket was before a move, between which two. */
+export interface MovedFrom {
+  ticketId: string;
+  columnId: string;
+  beforeId: string | null;
+  afterId: string | null;
+}
+
 /** The fields an edit sends; the server replaces all of them. */
 export interface TicketFields {
   title: string;
@@ -139,10 +164,18 @@ export const ticketService = {
   async create(boardId: string, columnId: string, title: string): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets`, { columnId, title })).data;
   },
+  /** A copy right below it; of a done or archived ticket at the bottom of the first To do column (without one: started, then backlog). */
+  async duplicate(boardId: string, ticketId: string): Promise<Ticket> {
+    return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/duplicate`)).data;
+  },
   async update(boardId: string, ticketId: string, fields: TicketFields, version: number): Promise<Ticket> {
     // "" is "no description": the server requires the field, so an old client can't erase one by leaving it out.
     const body = { ...fields, description: fields.description ?? "", version };
     return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}`, body)).data;
+  },
+  /** Only the due date, for a drag on the calendar (#256). 409 DUE_DATE_CHANGED when it isn't due on `from` any more. */
+  async moveDueDate(boardId: string, ticketId: string, from: string, to: string): Promise<Ticket> {
+    return (await api.put<Ticket>(`/boards/${boardId}/tickets/${ticketId}/due-date`, { from, to })).data;
   },
   /**
    * Into `columnId` between two neighbours: `beforeId` ends up directly above, `afterId` directly
@@ -152,6 +185,14 @@ export const ticketService = {
     boardId: string, ticketId: string, columnId: string, beforeId: string | null, afterId: string | null, lane?: LaneChange,
   ): Promise<Ticket> {
     return (await api.post<Ticket>(`/boards/${boardId}/tickets/${ticketId}/move`, { columnId, beforeId, afterId, lane })).data;
+  },
+  /** All or nothing, at most 100 (MAX_SELECTED). */
+  async changeMany(boardId: string, ticketIds: string[], change: BulkChange): Promise<BulkResult> {
+    return (await api.post<BulkResult>(`/boards/${boardId}/tickets/bulk`, { ticketIds, ...change })).data;
+  },
+  /** The Undo of a move: `tickets` in board order, `columnId` where the move put them. */
+  async moveManyBack(boardId: string, columnId: string, tickets: MovedFrom[]): Promise<BulkResult> {
+    return (await api.post<BulkResult>(`/boards/${boardId}/tickets/bulk/move-back`, { columnId, tickets })).data;
   },
   /** Board members and Workspace Admins, enabled ones, by name. */
   async assignable(boardId: string): Promise<UserRef[]> {

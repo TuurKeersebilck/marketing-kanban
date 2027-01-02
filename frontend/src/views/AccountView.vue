@@ -10,7 +10,7 @@ import PasswordInput from "@/components/auth/PasswordInput.vue";
 import { Label } from "@/components/ui/label";
 import { useApiCall } from "@/composables/useApiCall";
 import { useAppToast } from "@/composables/useAppToast";
-import { assistantsDisconnected, authService } from "@/services/auth";
+import { alsoEnded, authService } from "@/services/auth";
 import { AVATAR_SOURCE_MAX_BYTES, toAvatar } from "@/lib/avatarImage";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -126,8 +126,7 @@ async function changePassword() {
   if (passwordError.value || !changed) return;
   current.value = next.value = confirm.value = "";
   touched.value = false;
-  const assistants = assistantsDisconnected(changed.disconnectedAssistants);
-  toast.success("Password changed. Other devices were signed out.", assistants || undefined);
+  toast.success("Password changed. Other devices were signed out.", alsoEnded(changed) || undefined);
 }
 
 // Changing how you sign in (#214) goes through your mailbox, like on the sign-in page.
@@ -257,7 +256,7 @@ async function sendLink(to: "google" | "password") {
               ? "We email you a link to connect the Google account with this address. It replaces your password."
               : `We email you a link${workspace.googleSignIn ? " to connect another Google account with this address, or" : ""} to use a password instead.`
           }}
-          Using it signs you out on every other device and disconnects your AI assistants.
+          Using it signs you out on every other device, disconnects your AI assistants and turns off your calendar feed.
         </p>
         <p v-if="linkSent" class="text-sm" role="status" data-testid="account-link-sent">
           A link is on its way to {{ auth.user.email }}. It works for one hour.

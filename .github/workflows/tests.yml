@@ -1,11 +1,11 @@
 name: Tests
 
-# Only for releases: PRs into staging are tested locally before they are opened (CLAUDE.md), so CI
-# would repeat the same run. The staging -> main PR tests the combined code; the push to main is the
-# run docker-publish waits for. Run it by hand from the Actions tab for anything else.
+# Everything, on every PR: locally only the tests that belong to a change run (CLAUDE.md), so this is the check that nothing
+# else broke. The staging -> main PR tests the combined code; the push to main is the run docker-publish waits for. Run it by
+# hand from the Actions tab for a branch without a PR.
 on:
   pull_request:
-    branches: [main]
+    branches: [staging, main]
   push:
     branches: [main]
   workflow_dispatch:

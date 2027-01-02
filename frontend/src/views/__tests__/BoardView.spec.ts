@@ -10,6 +10,7 @@ import { ticketService, type Ticket } from "@/services/tickets";
 import { activityService } from "@/services/activity";
 import { queryClient } from "@/lib/queryClient";
 import { keepBoard, keptBoard } from "@/lib/keptBoard";
+import { useBoardSearch } from "@/composables/useBoardSearch";
 import { useLiveBoard } from "@/composables/useLiveBoard";
 import { useAuthStore } from "@/stores/auth";
 
@@ -32,14 +33,14 @@ vi.mock("@/composables/useLiveBoard", async (orig) => ({
   ...(await orig<typeof import("@/composables/useLiveBoard")>()),
   useLiveBoard: vi.fn(),
 }));
-vi.mock("@/composables/useBoardSearch", () => ({ useBoardSearch: () => ref(null) }));
+vi.mock("@/composables/useBoardSearch", () => ({ useBoardSearch: vi.fn(() => ref(null)) }));
 vi.mock("@/services/boards", async (orig) => ({
   ...(await orig<typeof import("@/services/boards")>()),
   columnService: { add: vi.fn(), update: vi.fn(), move: vi.fn(), remove: vi.fn() },
 }));
 vi.mock("@/services/tickets", async (orig) => ({
   ...(await orig<typeof import("@/services/tickets")>()),
-  ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn() },
+  ticketService: { list: vi.fn(), assignable: vi.fn(), move: vi.fn(), archive: vi.fn(), restore: vi.fn(), duplicate: vi.fn(), moveDueDate: vi.fn(), changeMany: vi.fn(), moveManyBack: vi.fn() },
 }));
 vi.mock("@/services/activity", async (orig) => {
   const real = await orig<typeof import("@/services/activity")>();
@@ -60,7 +61,9 @@ enableAutoUnmount(afterEach);
 const success = vi.fn();
 const error = vi.fn();
 const successWithUndo = vi.fn();
-vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info: vi.fn(), successWithUndo }) }));
+const successWithOpen = vi.fn();
+const info = vi.fn();
+vi.mock("@/composables/useAppToast", () => ({ useAppToast: () => ({ success, error, info, successWithUndo, successWithOpen, dismiss: vi.fn() }) }));
 
 const col = (id: string, name: string, category: Column["category"], position: string): Column => ({ id, name, category, position });
 const makeBoard = (permissions: BoardPermission[]): Board => ({
@@ -80,6 +83,7 @@ async function mountView(permissions: BoardPermission[], isArchived = false) {
       { path: "/", component: { template: "<div />" } },
       { path: "/b/:prefix/:ticketKey(SOC-\\d+)?", name: "board", component: BoardView },
       { path: "/b/:prefix/backlog/:ticketKey?", name: "board-backlog", component: BoardView },
+      { path: "/b/:prefix/calendar/:ticketKey?", name: "board-calendar", component: BoardView },
       { path: "/b/:prefix/archived/:ticketKey?", name: "board-archived", component: BoardView },
       { path: "/b/:prefix/recurring", name: "board-recurring", component: BoardView },
       { path: "/b/:prefix/activity/:ticketKey?", name: "board-activity", component: BoardView },
@@ -112,6 +116,40 @@ describe("BoardView: managing columns from the board (#91)", () => {
     useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
     vi.mocked(ticketService.list).mockResolvedValue([ticket]);
     vi.mocked(ticketService.assignable).mockResolvedValue([]);
+  });
+
+  it("asks its search again when a comment is added, edited or deleted (#259)", async () => {
+    const card = (over: object = {}, comments = 0) => ({ ...ticket, version: 1, updatedAt: "2026-12-31T10:00:00Z", badges: { comments }, ...over }) as unknown as Ticket;
+    vi.mocked(ticketService.list).mockResolvedValue([card()]);
+    const wrapper = await mountView(member);
+    Object.assign(wrapper.findComponent({ name: "TicketPanel" }).vm, { remoteChanged: vi.fn() }); // the stub doesn't have it
+    const { ticketChanged } = vi.mocked(useLiveBoard).mock.calls.at(-1)![1];
+    const live = vi.mocked(useLiveBoard).mock.calls.at(-1)![1];
+    const revision = vi.mocked(useBoardSearch).mock.calls.at(-1)![2];
+    ticketChanged(card()); // nobody searches: nothing to ask
+    expect(revision.value).toBe("");
+    await wrapper.vm.$router.push("/b/SOC?q=invoice");
+    await flushPromises();
+
+    const seen = [revision.value];
+    for (const [what, change] of [["added", card({}, 1)], ["edited", card({}, 1)], ["deleted", card()], ["description", card({ version: 2 })]] as const) {
+      ticketChanged(change);
+      await flushPromises();
+      expect(seen, what).not.toContain(revision.value);
+      seen.push(revision.value);
+    }
+    ticketChanged(card({ updatedAt: "2026-12-31T09:00:00Z" })); // an old one that comes late
+    await flushPromises();
+    expect(revision.value).toBe(seen.at(-1));
+
+    // What was missed: the list that comes looks the same after an edited comment.
+    vi.mocked(ticketService.list).mockResolvedValue([card({ version: 2 })]);
+    for (const [what, catchUp] of [["reconnected", () => live.reconnected()], ["back on the tab", () => document.dispatchEvent(new Event("visibilitychange"))]] as const) {
+      catchUp();
+      await flushPromises();
+      expect(seen, what).not.toContain(revision.value);
+      seen.push(revision.value);
+    }
   });
 
   it("has an Activity tab for Board Admins only, also by its address (#231)", async () => {
@@ -472,6 +510,96 @@ describe("BoardView: quick actions on cards and backlog rows (#145)", () => {
     expect(wrapper.find("[data-testid=backlog-SOC-003]").exists()).toBe(false);
     wrapper.unmount();
   });
+
+  describe("Duplicate (#258)", () => {
+    const copy = { ...ticket, id: "t9", number: 9, key: "SOC-009", title: "Launch (copy)", position: "a0V" } as Ticket;
+    const said = () => successWithOpen.mock.calls.at(-1)?.[0];
+
+    it("puts the copy right below the card, and Open in the message opens it", async () => {
+      vi.mocked(ticketService.duplicate).mockResolvedValue(copy);
+      const wrapper = await mountView(member);
+
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+
+      expect(ticketService.duplicate).toHaveBeenCalledExactlyOnceWith("b1", "t1");
+      expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-009", "ticket-SOC-002"]);
+      expect(said()).toBe("SOC-001 duplicated as SOC-009");
+      expect(wrapper.vm.$route.fullPath).toBe("/b/SOC"); // stays where you were
+      successWithOpen.mock.calls[0]![1]();
+      await flushPromises();
+      expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/SOC-009");
+    });
+
+    it("still opens the copy from another page", async () => {
+      vi.mocked(ticketService.duplicate).mockResolvedValue(copy);
+      const wrapper = await mountView(member);
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+      const router = wrapper.vm.$router;
+      await router.push("/");
+
+      successWithOpen.mock.calls[0]![1]();
+      await flushPromises();
+
+      expect(router.currentRoute.value.fullPath).toBe("/b/SOC/SOC-009");
+    });
+
+    it("says where the copy of a done ticket went, and that a filter hides it", async () => {
+      vi.mocked(ticketService.list).mockResolvedValue([{ ...ticket, columnId: "done", priority: "High" }]);
+      vi.mocked(ticketService.duplicate).mockResolvedValueOnce({ ...copy, priority: "High" }).mockResolvedValueOnce({ ...copy, id: "t10", key: "SOC-010", priority: null });
+      const wrapper = await mountView(member);
+      await wrapper.vm.$router.push("/b/SOC?priority=High");
+      await flushPromises();
+
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+      expect(said()).toBe("SOC-001 duplicated as SOC-009, in To Do");
+      await pick(wrapper, "li[data-ticket-id=t1]", "action-duplicate");
+      expect(said()).toBe("SOC-001 duplicated as SOC-010, in To Do. Your filters hide it.");
+    });
+
+    it("duplicates a backlog row", async () => {
+      vi.mocked(ticketService.duplicate).mockResolvedValue({ ...copy, columnId: "bl" });
+      const wrapper = await mountView(member);
+      await wrapper.get("[data-testid=tab-backlog]").trigger("click");
+      await flushPromises();
+
+      await pick(wrapper, "[data-testid=backlog-SOC-003]", "action-duplicate");
+
+      expect(ticketService.duplicate).toHaveBeenCalledWith("b1", "t3");
+      expect(wrapper.findAll("[data-testid^=backlog-SOC]").map((r) => r.attributes("data-testid"))).toEqual(["backlog-SOC-003", "backlog-SOC-009"]);
+      expect(said()).toBe("SOC-003 duplicated as SOC-009");
+    });
+
+    it("shows a copy made in the panel, also of an archived ticket, and none of a board left meanwhile", async () => {
+      const wrapper = await mountView(member);
+      const panel = wrapper.findComponent({ name: "TicketPanel" });
+
+      panel.vm.$emit("duplicated", { ...ticket, isArchived: true }, copy);
+      await flushPromises();
+      expect(cardKeys(wrapper)).toContain("ticket-SOC-009");
+      expect(said()).toBe("SOC-001 duplicated as SOC-009, in To Do");
+
+      panel.vm.$emit("duplicated", ticket, { ...copy, id: "t10", key: "WEB-010", boardId: "b2" });
+      await flushPromises();
+      expect(cardKeys(wrapper)).not.toContain("ticket-WEB-010");
+      expect(successWithOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it("is offered with TicketCreate, whatever else someone may do", async () => {
+      const create = await mountView(["BoardView", "TicketCreate"]);
+      await create.get("li[data-ticket-id=t1] [data-testid=card-actions]").trigger("keydown", { key: "Enter" });
+      await flushPromises();
+      expect(inBody("[data-testid=action-duplicate]")).not.toBeNull();
+      expect(inBody("[data-testid=action-archive]")).toBeNull();
+      create.unmount();
+      document.body.innerHTML = "";
+
+      const edit = await mountView(["BoardView", "TicketEdit"]);
+      await edit.get("li[data-ticket-id=t1] [data-testid=card-actions]").trigger("keydown", { key: "Enter" });
+      await flushPromises();
+      expect(inBody("[data-testid=action-duplicate]")).toBeNull();
+      expect(inBody("[data-testid=action-archive]")).not.toBeNull();
+    });
+  });
 });
 
 describe("BoardView: a list request that was already running (#147)", () => {
@@ -597,5 +725,420 @@ describe("BoardView: a list request that was already running (#147)", () => {
 
     expect(cardKeys(wrapper)).toEqual(["ticket-SOC-001", "ticket-SOC-002"]);
     wrapper.unmount();
+  });
+});
+
+describe("BoardView: the Calendar tab (#256)", () => {
+  const due = (n: number, dueDate: string | null, over: object = {}) =>
+    ({ ...ticket, id: `t${n}`, number: n, key: `SOC-00${n}`, dueDate, version: 1, updatedAt: "2027-01-01T08:00:00Z", badges: { comments: 0 }, ...over }) as unknown as Ticket;
+  const shown = (w: Awaited<ReturnType<typeof mountView>>) => w.findAll("[data-testid=calendar] a").map((a) => a.attributes("data-testid")!.slice("calendar-".length));
+  const on = (w: Awaited<ReturnType<typeof mountView>>, key: string) => w.find(`[data-testid=calendar-${key}]`).element.closest<HTMLElement>("[data-day]")?.dataset.day;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+    setActivePinia(createPinia());
+    vi.useFakeTimers({ now: new Date("2027-01-01T09:00:00Z"), toFake: ["Date"] });
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+    vi.mocked(ticketService.list).mockResolvedValue([
+      due(1, "2027-01-05"), due(2, "2027-01-05", { columnId: "done" }), due(3, "2027-01-06", { columnId: "bl", priority: "High" }), due(4, null),
+    ]);
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  async function openCalendar(permissions = member, address = "/b/SOC/calendar") {
+    const wrapper = await mountView(permissions);
+    await wrapper.vm.$router.push(address);
+    await flushPromises();
+    return wrapper;
+  }
+
+  it("shows the board's dated tickets, done and backlog included, with the board's filters", async () => {
+    const wrapper = await openCalendar();
+    expect(wrapper.get("[data-testid=tab-calendar]").attributes("aria-current") ?? wrapper.get("[data-testid=tab-calendar]").attributes("aria-selected")).toBeTruthy();
+    expect(shown(wrapper)).toEqual(["SOC-001", "SOC-002", "SOC-003"]);
+    expect(wrapper.findComponent({ name: "BoardFilterBar" }).exists()).toBe(true);
+
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High");
+    await flushPromises();
+    expect(shown(wrapper)).toEqual(["SOC-003"]);
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=Low");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(true);
+  });
+
+  it("opens a ticket over the calendar, and closing it keeps the week and the filters", async () => {
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?view=week&date=2027-01-05&priority=High");
+    await wrapper.get("[data-testid=calendar-SOC-003]").trigger("click");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar/SOC-003?view=week&date=2027-01-05&priority=High");
+    wrapper.findComponent({ name: "TicketPanel" }).vm.$emit("close");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar?view=week&date=2027-01-05&priority=High");
+  });
+
+  it("the button of what is shown already changes nothing", async () => {
+    const wrapper = await openCalendar();
+    await wrapper.get("[data-testid=calendar-month]").trigger("click");
+    await flushPromises();
+    expect(wrapper.vm.$route.fullPath).toBe("/b/SOC/calendar"); // not December, where the first row starts
+    expect(wrapper.get("[data-testid=calendar-title]").text()).toContain("January 2027");
+  });
+
+  it("says so when the filters hide everything in this month, whatever there is in another", async () => {
+    vi.mocked(ticketService.list).mockResolvedValue([due(1, "2027-01-05"), due(2, "2027-03-05", { priority: "High" }), due(3, "2026-12-29", { priority: "High" })]);
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?priority=High");
+    expect(wrapper.get("[data-testid=filters-hide-all]").text()).toContain("No tickets in this month match these filters");
+    expect(wrapper.findComponent({ name: "TicketCalendar" }).props("filtered")).toBe(true);
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-03-01");
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(false);
+    await wrapper.vm.$router.push("/b/SOC/calendar?priority=High&date=2027-05-01"); // nothing there without filters either
+    await flushPromises();
+    expect(wrapper.find("[data-testid=filters-hide-all]").exists()).toBe(false);
+  });
+
+  it("saves a drop, and the board has the new date too", async () => {
+    vi.mocked(ticketService.moveDueDate).mockResolvedValue(due(1, "2027-01-15", { version: 2, updatedAt: "2027-01-01T09:00:00Z" }));
+    const wrapper = await openCalendar();
+    wrapper.findComponent({ name: "TicketCalendar" }).vm.$emit("move", due(1, "2027-01-05"), "2027-01-05", "2027-01-15");
+    await wrapper.vm.$nextTick();
+    expect(on(wrapper, "SOC-001")).toBe("2027-01-15"); // before the server has answered
+    await flushPromises();
+    expect(ticketService.moveDueDate).toHaveBeenCalledWith("b1", "t1", "2027-01-05", "2027-01-15");
+    expect(on(wrapper, "SOC-001")).toBe("2027-01-15");
+  });
+
+  it("says where a ticket went that the filters hide on its new day", async () => {
+    vi.mocked(ticketService.moveDueDate).mockResolvedValue(due(1, "2027-02-15", { version: 2, updatedAt: "2027-01-01T09:00:00Z" }));
+    const wrapper = await openCalendar(member, "/b/SOC/calendar?due=week");
+    wrapper.findComponent({ name: "TicketCalendar" }).vm.$emit("move", due(1, "2027-01-05"), "2027-01-05", "2027-02-15");
+    await flushPromises();
+    expect(successWithUndo.mock.lastCall![0]).toContain("Your filters hide it.");
+  });
+
+  it("follows what someone else changes", async () => {
+    const wrapper = await openCalendar();
+    Object.assign(wrapper.findComponent({ name: "TicketPanel" }).vm, { remoteChanged: vi.fn() }); // the stub doesn't have it
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].ticketChanged(due(1, "2027-01-20", { version: 2, updatedAt: "2027-01-01T09:00:00Z" }));
+    await flushPromises();
+    expect(on(wrapper, "SOC-001")).toBe("2027-01-20");
+  });
+
+  it("lets only who can edit tickets drag them", async () => {
+    for (const [permissions, allowed] of [[member, true], [["BoardView"] as BoardPermission[], false]] as const) {
+      const wrapper = await openCalendar([...permissions]);
+      expect(wrapper.findComponent({ name: "TicketCalendar" }).props("canMove")(due(1, "2027-01-05"))).toBe(allowed);
+      wrapper.unmount();
+    }
+  });
+
+  it("says that loading failed instead of that nothing is due", async () => {
+    vi.mocked(ticketService.list).mockRejectedValueOnce({ isAxiosError: true, response: { status: 500, data: { code: "X", message: "Something broke" } } });
+    const wrapper = await openCalendar();
+    expect(wrapper.find("[data-testid=calendar-hint]").exists()).toBe(false);
+    expect(wrapper.find("[data-day]").exists()).toBe(false);
+    expect(wrapper.text().match(/Something broke/g)).toHaveLength(1);
+    await wrapper.get("[data-testid=error-state] button").trigger("click");
+    await flushPromises();
+    expect(shown(wrapper)).toHaveLength(3);
+  });
+
+  it("says so when no ticket has a due date at all", async () => {
+    vi.mocked(ticketService.list).mockResolvedValue([due(4, null)]);
+    expect((await openCalendar()).get("[data-testid=calendar-hint]").text()).toContain("No ticket on this board has a due date yet");
+  });
+});
+
+describe("BoardView: a column with many cards (#269)", () => {
+  const many = (columnId: string, n: number, from = 1) =>
+    Array.from({ length: n }, (_, i) => ({
+      ...ticket, id: `${columnId}-${from + i}`, columnId, number: from + i, key: `SOC-${from + i}`, title: `Ticket ${from + i}`, position: `a${String(from + i).padStart(4, "0")}`,
+    })) as unknown as Ticket[];
+  const drawn = (wrapper: Awaited<ReturnType<typeof mountView>>, where: string) => wrapper.get(where).findAll("[data-ticket-id]").length;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    queryClient.clear();
+    setActivePinia(createPinia());
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+    vi.mocked(ticketService.list).mockResolvedValue([...many("bl", 90, 1000), ...many("todo", 50), ...many("done", 3, 500)]);
+  });
+
+  /** What SortableJS reports for a drop, after `v-model` has it. */
+  function drop(wrapper: Awaited<ReturnType<typeof mountView>>, id: string, from: string, to: string, [oldIndex, newIndex]: [number, number]) {
+    const list = (column: string) => wrapper.findAllComponents({ name: "TicketColumnList" }).find((l) => l.props("columnId") === column)!;
+    const ol = (column: string) => wrapper.get<HTMLElement>(`[data-testid=column-tickets][data-column-id=${column}]`).element;
+    const item = document.querySelector(`[data-ticket-id=${id}]`)!;
+    return { ol: ol(to), end: () => list(from).vm.$emit("end", { from: ol(from), to: ol(to), item, oldIndex, newIndex }) };
+  }
+
+  it("draws the first ones, counts them all, and the button shows more", async () => {
+    const wrapper = await mountView(member);
+    expect(drawn(wrapper, "[data-testid='column-To Do']")).toBe(20);
+    expect(wrapper.get("[data-testid='column-To Do']").text()).toContain("50");
+    expect(wrapper.get("[data-testid=show-more]").text()).toBe("Show more (30 not shown)");
+    const undrawn = () => wrapper.findAll("[data-testid=column-tickets][data-undrawn]").map((l) => l.attributes("data-column-id"));
+    expect(undrawn()).toEqual(["todo"]); // for useColumnDropZones
+    expect(wrapper.find("[data-testid=column-Done] [data-testid=show-more]").exists()).toBe(false);
+    await wrapper.get("[data-testid=show-more]").trigger("click");
+    expect(drawn(wrapper, "[data-testid='column-To Do']")).toBe(40);
+    await wrapper.get("[data-testid=show-more]").trigger("click");
+    expect(drawn(wrapper, "[data-testid='column-To Do']")).toBe(50);
+    expect(wrapper.find("[data-testid=show-more]").exists()).toBe(false);
+    expect(undrawn()).toEqual([]);
+  });
+
+  it("goes on with the first new card after the button, for who uses the keyboard", async () => {
+    const wrapper = await mountView(member);
+    const press = async (where: string) => {
+      const button = wrapper.get<HTMLElement>(`${where} [data-testid=show-more]`);
+      button.element.focus();
+      await button.trigger("click");
+      await flushPromises();
+      return document.activeElement?.closest("[data-ticket-id]")?.getAttribute("data-ticket-id");
+    };
+    expect(await press("[data-testid='column-To Do']")).toBe("todo-21");
+    expect(await press("[data-testid='column-To Do']")).toBe("todo-41"); // and the button is gone
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(await press("[data-testid=backlog]")).toBe("bl-1040");
+  });
+
+  it("draws fewer per cell in the lanes of the assignee grouping", async () => {
+    const wrapper = await mountView(member);
+    await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
+    await flushPromises();
+    expect(drawn(wrapper, "[data-testid=board-lanes]")).toBe(5 + 3);
+  });
+
+  it("draws the first lanes, and starts again with them after the other grouping", async () => {
+    const people = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, displayName: `Person ${i}`, isDisabled: false }));
+    vi.mocked(ticketService.list).mockResolvedValue(many("todo", 9).map((t, i) => ({ ...t, assignees: [people[i]!] })) as unknown as Ticket[]);
+    const wrapper = await mountView(member);
+    const lanes = () => wrapper.findAll("[data-testid^='lane-Person']").length;
+    await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
+    await flushPromises();
+    expect(lanes()).toBe(4);
+    const more = wrapper.get("[data-testid=board-lanes] [data-testid=show-more]");
+    expect(more.text()).toBe("Show more lanes (6 not shown)"); // and Unassigned
+    await more.trigger("click");
+    expect(lanes()).toBe(8);
+    await flushPromises();
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("ticket-SOC-5"); // the first card of the fifth lane
+    await wrapper.get("[data-testid=group-by-status]").trigger("click");
+    await wrapper.get("[data-testid=group-by-assignee]").trigger("click");
+    await flushPromises();
+    expect(lanes()).toBe(4);
+  });
+
+  it("does the same on the Backlog tab, and starts again when it is opened again", async () => {
+    const wrapper = await mountView(member);
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(drawn(wrapper, "[data-testid=backlog]")).toBe(40);
+    await wrapper.get("[data-testid=show-more]").trigger("click");
+    expect(drawn(wrapper, "[data-testid=backlog]")).toBe(80);
+    await wrapper.vm.$router.push("/b/SOC");
+    await flushPromises();
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(drawn(wrapper, "[data-testid=backlog]")).toBe(40);
+  });
+
+  it("sends the neighbours of a card dropped as the last one drawn: the next isn't drawn", async () => {
+    const wrapper = await mountView(member);
+    const cards = many("todo", 50);
+    vi.mocked(ticketService.move).mockResolvedValue({ ...cards[0]!, position: "a00205" });
+    const draggable = wrapper.get("[data-testid=column-tickets][data-column-id=todo]");
+    const { end } = drop(wrapper, "todo-1", "todo", "todo", [0, 19]);
+    const component = wrapper.findAllComponents({ name: "VueDraggable" }).find((d) => d.element === draggable.element)!;
+    component.vm.$emit("update:modelValue", [...cards.slice(1, 20), cards[0]!]);
+    end();
+    await flushPromises();
+    expect(vi.mocked(ticketService.move).mock.calls).toEqual([["b1", "todo-1", "todo", "todo-20", "todo-21", undefined]]);
+  });
+
+  it("puts a card dropped on Add ticket below the ones that aren't drawn, also the last one drawn", async () => {
+    const wrapper = await mountView(member);
+    vi.mocked(ticketService.move).mockResolvedValue({ ...many("todo", 50)[19]!, position: "a0099" });
+    const { ol, end } = drop(wrapper, "todo-20", "todo", "todo", [19, 19]);
+    end(); // in its own place: nothing to save
+    await flushPromises();
+    expect(ticketService.move).not.toHaveBeenCalled();
+    ol.toggleAttribute("data-drop-at-end", true); // the pointer was on Add ticket (useColumnDropZones)
+    end();
+    await flushPromises();
+    expect(vi.mocked(ticketService.move).mock.calls).toEqual([["b1", "todo-20", "todo", "todo-50", null, undefined]]);
+    expect(document.querySelector("[data-ticket-id=todo-20]")).toBeNull(); // not drawn there
+    expect(ol.hasAttribute("data-drop-at-end")).toBe(false);
+  });
+});
+
+describe("BoardView: the list, and several tickets at once (#257)", () => {
+  type View = Awaited<ReturnType<typeof mountView>>;
+  const make = (id: string, columnId: string, over: object = {}) =>
+    ({ ...ticket, id, columnId, number: Number(id), key: `SOC-${id}`, title: `Ticket ${id}`, position: `a${id}`, priority: null, dueDate: null, badges: {}, updatedAt: "2026-12-31T10:00:00Z", ...over }) as unknown as Ticket;
+  const rows = (w: View, where = "") => w.findAll(`${where} [data-testid^=list-SOC]`).map((r) => r.attributes("data-testid")!.slice(9));
+  const box = (w: View, id: string) => w.get<HTMLElement>(`[aria-label="Select SOC-${id}"]`);
+  const count = (w: View) => (w.find("[data-testid=selection-count]").exists() ? w.get("[data-testid=selection-count]").text() : "none");
+  const asList = async (w: View) => w.get("[data-testid=view-as-list]").trigger("click");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = "";
+    localStorage.clear();
+    queryClient.clear();
+    setActivePinia(createPinia());
+    useAuthStore().user = { id: "ann", workspaceTimeZone: "Europe/Brussels", avatarUrl: null, hasPassword: true } as never;
+    vi.mocked(ticketService.assignable).mockResolvedValue([]);
+    vi.mocked(ticketService.list).mockResolvedValue([make("1", "bl"), make("2", "bl"), make("3", "todo"), make("4", "todo"), make("5", "todo"), make("6", "done")]);
+  });
+
+  it("shows the same tickets under their column, without the backlog, and remembers the choice per person and board", async () => {
+    const wrapper = await mountView(member);
+    expect(wrapper.find("[data-testid=ticket-list]").exists()).toBe(false);
+    await asList(wrapper);
+    expect(rows(wrapper, "[data-testid='list-To Do']")).toEqual(["3", "4", "5"]);
+    expect(rows(wrapper)).toEqual(["3", "4", "5", "6"]);
+    expect(wrapper.find("[data-testid=board-columns]").exists()).toBe(false);
+    expect(wrapper.find("[data-testid=group-by-status]").exists()).toBe(false);
+    wrapper.unmount();
+
+    expect((await mountView(member)).find("[data-testid=ticket-list]").exists()).toBe(true);
+    useAuthStore().user = { ...useAuthStore().user!, id: "bob" };
+    expect((await mountView(member)).find("[data-testid=ticket-list]").exists()).toBe(false);
+  });
+
+  it("opens a ticket from the list and comes back to it", async () => {
+    const wrapper = await mountView(member);
+    await asList(wrapper);
+    await wrapper.findAll("[data-testid=list-SOC-4] button").find((b) => b.text().includes("Ticket 4"))!.trigger("click");
+    await flushPromises();
+    expect(wrapper.vm.$route.params.ticketKey).toBe("SOC-4");
+    expect(wrapper.find("[data-testid=ticket-list]").exists()).toBe(true);
+  });
+
+  it("has no boxes for who can't edit tickets, in the list and the backlog", async () => {
+    const wrapper = await mountView(["BoardView"]);
+    await asList(wrapper);
+    expect(rows(wrapper)).toHaveLength(4);
+    expect(wrapper.find("[role=checkbox]").exists()).toBe(false);
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(wrapper.find("[role=checkbox]").exists()).toBe(false);
+  });
+
+  it("ticks one, a range and a column, and changes all of them with one request", async () => {
+    const wrapper = await mountView(member);
+    await asList(wrapper);
+    await box(wrapper, "3").trigger("click");
+    await box(wrapper, "5").trigger("click", { shiftKey: true });
+    expect(count(wrapper)).toBe("3 selected");
+    await wrapper.get("[data-testid=list-Done] [data-testid=select-all]").trigger("click");
+    expect(count(wrapper)).toBe("4 selected");
+    await box(wrapper, "4").trigger("click");
+
+    vi.mocked(ticketService.changeMany).mockResolvedValue({ changed: [make("3", "todo", { isArchived: true }), make("5", "todo", { isArchived: true }), make("6", "done", { isArchived: true })], unchanged: 0, skipped: 0 });
+    await wrapper.get("[data-testid=bulk-archive]").trigger("click");
+    await flushPromises();
+    expect(ticketService.changeMany).toHaveBeenCalledExactlyOnceWith("b1", ["3", "5", "6"], { action: "Archive" });
+    expect(rows(wrapper)).toEqual(["4"]);
+    expect(count(wrapper)).toBe("none");
+    expect(successWithUndo.mock.calls[0]![0]).toBe("3 tickets archived");
+
+    vi.mocked(ticketService.changeMany).mockResolvedValue({ changed: [make("3", "todo"), make("5", "todo"), make("6", "done")], unchanged: 0, skipped: 0 });
+    successWithUndo.mock.calls[0]![1]();
+    await flushPromises();
+    expect(rows(wrapper)).toEqual(["3", "4", "5", "6"]);
+    expect(count(wrapper)).toBe("none");
+  });
+
+  it("forgets a ticket that a filter hides, that someone else archives, and all on another tab or view", async () => {
+    const wrapper = await mountView(member);
+    Object.assign(wrapper.findComponent({ name: "TicketPanel" }).vm, { remoteChanged: vi.fn() });
+    await asList(wrapper);
+    await wrapper.get("[data-testid='list-To Do'] [data-testid=select-all]").trigger("click");
+    await wrapper.vm.$router.push("/b/SOC?q=Ticket+4");
+    await flushPromises();
+    expect(count(wrapper)).toBe("1 selected");
+    await wrapper.vm.$router.push("/b/SOC");
+    await flushPromises();
+    expect(count(wrapper)).toBe("1 selected");
+
+    await box(wrapper, "5").trigger("click");
+    vi.mocked(useLiveBoard).mock.calls.at(-1)![1].ticketChanged(make("4", "todo", { isArchived: true, updatedAt: "2026-12-31T11:00:00Z" }));
+    await flushPromises();
+    expect(count(wrapper)).toBe("1 selected");
+
+    await wrapper.get("[data-testid=view-as-board]").trigger("click");
+    expect(count(wrapper)).toBe("none");
+    await asList(wrapper);
+    expect(count(wrapper)).toBe("none");
+    await box(wrapper, "5").trigger("click");
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    expect(count(wrapper)).toBe("none");
+  });
+
+  it("ends when the board becomes read-only meanwhile", async () => {
+    const wrapper = await mountView(member);
+    await asList(wrapper);
+    await box(wrapper, "4").trigger("click");
+    current.value = { ...current.value!, isArchived: true, permissions: ["BoardView"] };
+    await flushPromises();
+    expect(count(wrapper)).toBe("none");
+  });
+
+  it("works on the Backlog tab, and what moves to the board leaves it", async () => {
+    const wrapper = await mountView(member);
+    await wrapper.vm.$router.push("/b/SOC/backlog");
+    await flushPromises();
+    await wrapper.get("[data-testid=select-all]").trigger("click");
+    expect(count(wrapper)).toBe("2 selected");
+    await wrapper.get("[data-testid=bulk-move]").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    vi.mocked(ticketService.changeMany).mockResolvedValue({ changed: [make("1", "todo", { position: "b1" }), make("2", "todo", { position: "b2" })], unchanged: 0, skipped: 0 });
+    inBody("[data-testid='bulk-move-To Do']")!.click();
+    await flushPromises();
+    expect(ticketService.changeMany).toHaveBeenCalledWith("b1", ["1", "2"], { action: "Move", columnId: "todo" });
+    expect(wrapper.findAll("[data-testid^=backlog-SOC]")).toHaveLength(0);
+    expect(count(wrapper)).toBe("none");
+  });
+
+  it("gives the focus back to the last box after Clear", async () => {
+    const wrapper = await mountView(member);
+    await asList(wrapper);
+    await box(wrapper, "4").trigger("click");
+    const clear = wrapper.get<HTMLElement>("[data-testid=selection-clear]");
+    clear.element.focus();
+    await clear.trigger("click");
+    await flushPromises();
+    expect(document.activeElement).toBe(box(wrapper, "4").element);
+  });
+
+  it("draws the first 40, ticks a whole column with what isn't drawn, and says when 100 is reached", async () => {
+    vi.mocked(ticketService.list).mockResolvedValue([...Array.from({ length: 130 }, (_, i) => make(String(1000 + i), "todo")), make("6", "done")]);
+    const wrapper = await mountView(member);
+    await asList(wrapper);
+    expect(rows(wrapper)).toHaveLength(40);
+    expect(wrapper.get("[data-testid='list-To Do']").text()).toContain("130");
+    expect(wrapper.find("[data-testid=list-Done]").exists()).toBe(false); // it isn't there yet, right under 40 of 130
+    const more = wrapper.get<HTMLElement>("[data-testid=show-more]");
+    more.element.focus();
+    await more.trigger("click");
+    await flushPromises();
+    expect(rows(wrapper)).toHaveLength(80);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Select SOC-1040"); // the first new one
+    for (const _ of [1, 2]) await wrapper.get("[data-testid=show-more]").trigger("click");
+    expect(rows(wrapper, "[data-testid=list-Done]")).toEqual(["6"]);
+    expect(wrapper.find("[data-testid=show-more]").exists()).toBe(false);
+
+    await wrapper.get("[data-testid='list-To Do'] [data-testid=select-all]").trigger("click");
+    expect(count(wrapper)).toBe("100 selected");
+    expect(info).toHaveBeenCalledExactlyOnceWith("100 tickets selected", "That is the most you can change at once.");
   });
 });

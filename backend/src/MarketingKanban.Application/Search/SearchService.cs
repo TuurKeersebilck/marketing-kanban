@@ -6,14 +6,15 @@ using MarketingKanban.Domain.Entities;
 
 namespace MarketingKanban.Application.Search;
 
-/// <param name="Snippet">Text around the match when only the description matched; else null.</param>
+/// <param name="Snippet">Text around the match when only the description or a comment matched; else null.</param>
+/// <param name="InComment">The match, and so the snippet, is from a comment (#259).</param>
 public sealed record SearchResultDto(
     Guid Id, Guid BoardId, string BoardName, string BoardPrefix, string Key, string Title, string ColumnName,
-    bool IsArchived, string? Snippet);
+    bool IsArchived, string? Snippet, bool InComment);
 
 /// <summary>
-/// Ticket search (business-rules#Search, #33): by key (<c>MKT-12</c>, <c>mkt12</c>, <c>12</c>), title and
-/// description text, case-insensitive, only on boards the caller can see.
+/// Ticket search (business-rules#Search, #33): by key (<c>MKT-12</c>, <c>mkt12</c>, <c>12</c>), title, description
+/// and comment text (#259), case-insensitive, only on boards the caller can see.
 /// </summary>
 public sealed partial class SearchService(IAppDbContext db, IAccessService access, ITicketSearch search)
 {
@@ -31,7 +32,7 @@ public sealed partial class SearchService(IAppDbContext db, IAccessService acces
         var boards = await access.VisibleBoardsAsync(ct);
         var rows = await search.SearchAsync(db.Tickets.Where(t => boards.Any(b => b.Id == t.BoardId)), query, QuickJumpLimit, ct);
         return rows.Select(r => new SearchResultDto(r.Id, r.BoardId, r.BoardName, r.Prefix, Ticket.FormatKey(r.Prefix, r.Number),
-            r.Title, r.ColumnName, r.IsArchived, r.Rank == 3 ? Snippet(r.DescriptionText, q!.Trim()) : null)).ToList();
+            r.Title, r.ColumnName, r.IsArchived, r.Rank >= 3 ? Snippet(r.Text, q!.Trim()) : null, r.Rank == 4)).ToList();
     }
 
     /// <summary>The board's search box: ids of the active tickets on this board that match.</summary>
@@ -79,7 +80,7 @@ public sealed partial class SearchService(IAppDbContext db, IAccessService acces
         // Not in the middle of a surrogate pair.
         if (start > 0 && char.IsLowSurrogate(text[start])) start--;
         if (end < text.Length && char.IsLowSurrogate(text[end])) end++;
-        return (start > 0 ? "…" : "") + text[start..end] + (end < text.Length ? "…" : "");
+        return (start > 0 ? "…" : "") + text[start..end].Trim() + (end < text.Length ? "…" : "");
     }
 
     [GeneratedRegex(@"^(?:(?<prefix>[A-Za-z]{2,6})-?)?(?<number>\d{1,9})$")]

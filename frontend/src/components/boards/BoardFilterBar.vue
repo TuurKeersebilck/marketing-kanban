@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ChevronDown, Search, X } from "@lucide/vue";
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { BookmarkPlus, ChevronDown, Search, X } from "@lucide/vue";
+import SavedFiltersMenu from "./SavedFiltersMenu.vue";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,15 +20,20 @@ const props = defineProps<{
   /** People to filter by: who can be assigned, plus anyone still assigned on the board. */
   people: UserRef[];
   labels: Label[];
+  /** On a page with several boards (the calendar, #256): the boards to choose from, instead of one board's labels and the due date. */
+  boards?: { id: string; name: string }[];
   /** Who is looking: left out of the people list, "Assigned to me" covers them. */
   userId?: string;
+  /** With saved filters (#261), which are of one board: the board, and what leaves out labels and people that are gone. */
+  saved?: { boardId: string; prune: (filters: Filters) => Filters };
 }>();
 const emit = defineEmits<{ change: [filters: Filters] }>();
 
 type Key = FilterKey;
 type Option = { value: string; label: string; swatch?: string };
 
-const menus = computed<{ key: Key; title: string; options: Option[]; empty?: string }[]>(() => [
+const searchLabel = computed(() => (props.boards ? "Search in these tickets" : "Search this board"));
+const allMenus = computed<{ key: Key; title: string; options: Option[]; empty?: string }[]>(() => [
   {
     key: "assignee",
     title: "Assignee",
@@ -36,6 +42,7 @@ const menus = computed<{ key: Key; title: string; options: Option[]; empty?: str
       { value: NONE, label: "Unassigned" },
     ],
   },
+  { key: "board", title: "Board", options: (props.boards ?? []).map((b) => ({ value: b.id, label: b.name })) },
   {
     key: "label",
     title: "Label",
@@ -57,6 +64,12 @@ const menus = computed<{ key: Key; title: string; options: Option[]; empty?: str
     ],
   },
 ]);
+const menus = computed(() =>
+  allMenus.value.filter((m) => {
+    if (m.key === "board") return (props.boards?.length ?? 0) > 1;
+    return !props.boards || (m.key !== "label" && m.key !== "due");
+  }),
+);
 
 const has = (key: Key, value: string) => (props.filters[key] as string[]).includes(value);
 const set = (key: Key, value: string, on: boolean) => emit("change", toggleFilter(props.filters, key, value, on));
@@ -88,6 +101,15 @@ function flush() {
   emit("change", { ...props.filters, q });
 }
 onBeforeUnmount(() => clearTimeout(timer));
+
+const searchBox = useTemplateRef<InstanceType<typeof Input>>("searchBox");
+const savedMenu = useTemplateRef<InstanceType<typeof SavedFiltersMenu>>("savedMenu");
+async function save(event: MouseEvent) {
+  const button = event.currentTarget as HTMLElement;
+  flush(); // typed just now: it belongs to what is saved
+  await nextTick();
+  if (count.value) savedMenu.value?.openSave(button); // the words were the only filter, and just emptied
+}
 </script>
 
 <template>
@@ -96,10 +118,11 @@ onBeforeUnmount(() => clearTimeout(timer));
     <div class="relative w-full sm:mr-1 sm:w-56">
       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
+        ref="searchBox"
         :model-value="text"
         type="search"
-        placeholder="Search this board"
-        aria-label="Search this board"
+        :placeholder="searchLabel"
+        :aria-label="searchLabel"
         :maxlength="MAX_QUERY_LENGTH"
         :class="['h-8 pl-8 shadow-none', text && 'border-ring/70']"
         data-testid="filter-search"
@@ -109,6 +132,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     </div>
     <!-- One line that scrolls sideways on a phone (#36), wrapping with the search from sm up. -->
     <div class="scrollbar-hidden -mx-4 flex w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4 pt-1 *:shrink-0 sm:contents">
+      <SavedFiltersMenu v-if="saved" ref="savedMenu" :board-id="saved.boardId" :filters="filters" :prune="saved.prune" @change="emit('change', $event)" @empty="searchBox?.$el.focus()" />
       <Button
         size="sm"
         variant="ghost"
@@ -146,6 +170,16 @@ onBeforeUnmount(() => clearTimeout(timer));
           </template>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Button
+        v-if="count && saved && !savedMenu?.isSaved"
+        size="sm"
+        variant="ghost"
+        class="h-8 px-2 text-muted-foreground hover:text-foreground"
+        data-testid="filter-save"
+        @click="save"
+      >
+        <BookmarkPlus class="size-4" /> Save
+      </Button>
       <Button
         v-if="count"
         size="sm"
