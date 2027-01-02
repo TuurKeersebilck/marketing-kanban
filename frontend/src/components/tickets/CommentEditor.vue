@@ -5,7 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import Mention from "@tiptap/extension-mention";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
-import { LINK_OPTIONS, createLinkFinisher, openLinkOnClick } from "@/lib/editorLinks";
+import { LINK_OPTIONS, TypedLinks, finishLinks, openLinkOnClick } from "@/lib/editorLinks";
 import type { UserRef } from "@/services/tickets";
 import { Bold, Code, Italic, Link as LinkIcon, List, ListOrdered, Unlink } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
@@ -97,7 +97,6 @@ const BoardMention = Mention.extend({
   },
 });
 
-const links = createLinkFinisher();
 const editor = useEditor({
   content: props.content,
   extensions: [
@@ -106,6 +105,7 @@ const editor = useEditor({
       horizontalRule: false,
       link: LINK_OPTIONS,
     }),
+    TypedLinks,
     Placeholder.configure({ placeholder: props.placeholder }),
     BoardMention.configure({
       suggestion: {
@@ -135,7 +135,7 @@ const editor = useEditor({
     attributes: { class: "rich-text min-h-14 px-3 pt-2.5 pb-1 outline-none", "data-testid": props.testid },
     handleKeyDown: (_view, event) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-        if (editor.value) links.finish(editor.value);
+        if (editor.value) finishLinks(editor.value);
         emit("submit");
         return true;
       }
@@ -155,8 +155,7 @@ const editor = useEditor({
     },
   },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
-  onTransaction: links.onTransaction,
-  onBlur: ({ editor }) => links.finish(editor), // also on the way to the Post button
+  onBlur: ({ editor }) => finishLinks(editor), // also on the way to the Post button
 });
 onBeforeUnmount(() => editor.value?.destroy());
 

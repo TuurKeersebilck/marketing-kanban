@@ -1,7 +1,9 @@
 import type { Editor } from "@tiptap/core";
+import type { Mark, Node } from "@tiptap/pm/model";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { Extension } from "@tiptap/vue-3";
 
 type View = Editor["view"];
-type Transaction = Editor["state"]["tr"];
 
 /** Links in every text editor (#286). The same attributes the server sets, so its copy and ours agree (security#Rich text). */
 export const LINK_OPTIONS = {
@@ -30,31 +32,116 @@ export function openLinkOnClick(view: Pick<View, "editable">, _pos: number, even
   return true;
 }
 
+interface LinkRange {
+  from: number;
+  to: number;
+  /** The text is the address itself, not words someone chose for it. */
+  isAddress: boolean;
+}
+
+/** Where typed text ends: an address that ends there isn't a link yet. */
+const typedEnds = new PluginKey<number[]>("typedEnds");
+/** Not typing: a link made or removed with the button, text put in by the app, undo. What someone took away must not come back. */
+const notTyped = (tr: Transaction) => ["preventAutolink", "preventUpdate", "history$"].some((m) => tr.getMeta(m));
+const bare = (address: string) => address.replace(/^(https?:\/\/|mailto:)/i, "").replace(/\/$/, "");
+
+/** Every link in the text. One with a bold part is several text nodes, but one link. */
+function linksIn(doc: Node): LinkRange[] {
+  const found: (LinkRange & { mark: Mark; text: string })[] = [];
+  doc.descendants((node, pos) => {
+    const mark = node.isText && node.marks.find((m) => m.type.name === "link");
+    if (!mark) return;
+    const last = found.at(-1);
+    if (last?.to === pos && last.mark.eq(mark)) {
+      last.to += node.nodeSize;
+      last.text += node.text;
+    } else found.push({ from: pos, to: pos + node.nodeSize, mark, text: node.text!, isAddress: false });
+  });
+  return found.map(({ from, to, mark, text }) => ({ from, to, isAddress: bare(text) === bare(String(mark.attrs.href)) }));
+}
+
+/** The text from here to the next space. An image, a mention or a new line counts as one. */
+function wordAt(doc: Node, pos: number): string {
+  const { parent, parentOffset } = doc.resolve(pos);
+  return /^\S*/.exec(parent.textBetween(parentOffset, parent.content.size, undefined, " "))![0];
+}
+
 /**
- * Tiptap makes a typed address a link at the space or Enter after it. `finish` does that for an address that is the
- * last thing typed: call it when the text is done (on blur, before posting). One per editor.
+ * The link Tiptap would make of the address that ends here, if it is one. Tried out on a copy, by typing the space it
+ * waits for: so the same addresses count. Without what closes a sentence, which Tiptap doesn't take for an address.
  */
-export function createLinkFinisher() {
-  let typed = false;
-  return {
-    /** Only after typing: a link that was just removed or undone must not come back. */
-    onTransaction({ transaction }: { transaction: Transaction }) {
-      if (transaction.docChanged) typed = !["preventAutolink", "preventUpdate", "history$"].some((m) => transaction.getMeta(m));
-    },
-    finish(editor: Editor) {
-      const { state } = editor;
-      const { empty, $from } = state.selection;
-      const block = $from.parent;
-      if (!typed || !empty || /^\S/.test(block.textBetween($from.parentOffset, block.content.size, undefined, " "))) return;
-      // What would a space here do? Tried out on a copy of the state, so the same addresses count and no space stays behind.
-      const tried = state.applyTransaction(state.tr.insertText(" ")).state.doc;
-      const type = state.schema.marks.link!;
-      const tr = state.tr;
-      tried.nodesBetween($from.start(), $from.pos, (node, pos) => {
-        const link = type.isInSet(node.marks);
-        if (link && !state.doc.rangeHasMark(pos, pos + node.nodeSize, type)) tr.addMark(pos, pos + node.nodeSize, link);
-      });
-      if (tr.docChanged) editor.view.dispatch(tr.setMeta("preventAutolink", true));
-    },
-  };
+function addressBefore(state: EditorState, end: number): { from: number; to: number; mark: Mark } | null {
+  const $end = state.doc.resolve(end);
+  const word = /\S*$/.exec($end.parent.textBetween(0, $end.parentOffset, undefined, " "))![0];
+  for (const closing of new Set(["", /[.,;:!?]*$/.exec(word)![0]])) {
+    const stop = end - closing.length;
+    if (stop <= end - word.length) continue;
+    let found: { from: number; to: number; mark: Mark } | null = null;
+    state.applyTransaction(state.tr.insertText(" ", stop)).state.doc.nodesBetween(end - word.length, stop, (node, pos) => {
+      const mark = node.isText && node.marks.find((m) => m.type.name === "link");
+      if (mark) found = { from: found?.from ?? pos, to: Math.min(pos + node.nodeSize, stop), mark };
+    });
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Keeps a link and its text together while someone types (#286): an address that is typed on in, or changed, opens what
+ * it says and not what it said before. Also remembers where was typed, for `finishLinks`.
+ */
+export const TypedLinks = Extension.create({
+  name: "typedLinks",
+  addProseMirrorPlugins: () => [
+    new Plugin<number[]>({
+      key: typedEnds,
+      state: {
+        init: () => [],
+        apply(tr, ends) {
+          const set = tr.getMeta(typedEnds) as number[] | undefined;
+          if (set || !tr.docChanged) return set ?? ends;
+          if (notTyped(tr)) return [];
+          // An end moves along with what is typed right behind it.
+          return [...new Set([...ends.map((end) => tr.mapping.map(end)), ...(tr.selection.empty ? [tr.selection.from] : [])])];
+        },
+      },
+      appendTransaction(transactions, before, state) {
+        if (!transactions.some((tr) => tr.docChanged) || transactions.some(notTyped)) return null;
+        const type = state.schema.marks.link!;
+        const tr = state.tr;
+        const ends: number[] = [];
+        for (const link of linksIn(before.doc)) {
+          let { from, to, isAddress } = link;
+          for (const { mapping } of transactions) {
+            // Typed over as a whole: words for the link now, like a name for the page.
+            if (mapping.mapResult(from).deletedAfter && mapping.mapResult(to).deletedBefore) isAddress = false;
+            [from, to] = [mapping.map(from), mapping.map(to)];
+          }
+          if (to <= from) continue;
+          const word = wordAt(state.doc, from);
+          const end = from + word.length;
+          if (link.isAddress && isAddress && to > end) tr.removeMark(end, to, type); // what follows an address isn't part of it
+          if (word === wordAt(before.doc, link.from) || (!isAddress && !/^(https?:\/\/|www\.)/i.test(word))) continue;
+          tr.removeMark(from, Math.max(end, to), type);
+          const address = addressBefore(state.apply(state.tr.removeMark(from, Math.max(end, to), type)), end);
+          if (address) tr.addMark(address.from, address.to, address.mark);
+          else ends.push(end);
+        }
+        if (!tr.docChanged) return null;
+        return tr.setMeta(typedEnds, [...new Set([...typedEnds.getState(state)!, ...ends])]);
+      },
+    }),
+  ],
+});
+
+/** Makes typed addresses that aren't a link yet one: call it when the text is done (on blur, before posting). */
+export function finishLinks(editor: Editor) {
+  const { state } = editor;
+  const tr = state.tr;
+  for (const end of typedEnds.getState(state)!) {
+    if (!state.doc.resolve(end).parent.isTextblock || wordAt(state.doc, end)) continue; // in the middle of a word
+    const address = addressBefore(state, end);
+    if (address && !state.doc.rangeHasMark(address.from, address.to, address.mark.type)) tr.addMark(address.from, address.to, address.mark);
+  }
+  if (tr.docChanged) editor.view.dispatch(tr.setMeta(typedEnds, []).setMeta("preventAutolink", true));
 }

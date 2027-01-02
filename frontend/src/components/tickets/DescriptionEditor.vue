@@ -7,7 +7,7 @@ import { Placeholder } from "@tiptap/extensions";
 import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
 import type { Editor } from "@tiptap/core";
-import { LINK_OPTIONS, createLinkFinisher, openLinkOnClick } from "@/lib/editorLinks";
+import { LINK_OPTIONS, TypedLinks, finishLinks, openLinkOnClick } from "@/lib/editorLinks";
 import { tablesToLines } from "@/lib/pastedTables";
 import { INLINE_IMAGE_TYPES } from "@/services/attachments";
 import type { DescriptionTemplate } from "@/services/descriptionTemplates";
@@ -56,7 +56,6 @@ const emit = defineEmits<{
   files: [files: File[]];
 }>();
 
-const links = createLinkFinisher();
 const editor = useEditor({
   content: props.content ?? "",
   editable: props.editable,
@@ -65,6 +64,7 @@ const editor = useEditor({
       heading: { levels: [1, 2, 3] },
       link: LINK_OPTIONS,
     }),
+    TypedLinks,
     Placeholder.configure({ placeholder: props.placeholder ?? "Add a description…" }),
     ...(props.basic
       ? []
@@ -79,11 +79,13 @@ const editor = useEditor({
           }),
         ]),
   ],
-  editorProps: { handleClick: openLinkOnClick, transformPastedHTML: (html) => (props.basic ? tablesToLines(html) : html), attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }) },
+  editorProps: {
+    handleClick: openLinkOnClick,
+    transformPastedHTML: (html) => (props.basic ? tablesToLines(html) : html), attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }),
+  },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
-  onTransaction: links.onTransaction,
   onBlur: ({ editor }) => {
-    links.finish(editor); // first: the blur saves
+    finishLinks(editor); // first: the blur saves
     emit("blur");
   },
 });
@@ -118,6 +120,8 @@ watch(
   (editable) => editor.value?.setEditable(editable, false),
 );
 onBeforeUnmount(() => editor.value?.destroy());
+/** For a parent that saves while the cursor is still in the text, so before a blur. */
+defineExpose({ finish: () => editor.value && finishLinks(editor.value) });
 
 /** Only while empty, and with no image on its way into it, so a template never replaces or mixes with what someone put in. */
 const offered = computed(() => (props.editable && !uploading.value && editor.value?.isEmpty ? (props.templates ?? []) : []));
