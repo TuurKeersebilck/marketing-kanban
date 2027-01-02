@@ -41,7 +41,7 @@ public sealed class DescriptionTemplateService(IAppDbContext db, IAccessService 
         log.Add(boardId, BoardSubject.Template, BoardAction.Added, validName);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity tab open
+        await events.BoardChangedAsync(boardId, CancellationToken.None); // an admin with the Activity page open
         return new DescriptionTemplateDto(template.Id, template.Name, template.Body);
     }
 

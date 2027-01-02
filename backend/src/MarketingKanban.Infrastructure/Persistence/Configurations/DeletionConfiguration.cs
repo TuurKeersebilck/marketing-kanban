@@ -11,7 +11,7 @@ public sealed class DeletionConfiguration : IEntityTypeConfiguration<Deletion>
         builder.Property(d => d.Kind).HasConversion<string>().HasMaxLength(20);
         builder.Property(d => d.Name).HasMaxLength(Deletion.MaxNameLength).IsRequired();
         builder.HasIndex(d => d.ItemId).IsUnique();
-        builder.HasIndex(d => new { d.BoardId, d.DeletedAt }); // the Activity tab, newest first
+        builder.HasIndex(d => new { d.BoardId, d.DeletedAt }); // the Activity page, newest first
         builder.HasIndex(d => d.DeletedAt); // the cleanup
         builder.HasOne(d => d.Board).WithMany().HasForeignKey(d => d.BoardId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne(d => d.Ticket).WithMany().HasForeignKey(d => d.TicketId).OnDelete(DeleteBehavior.Cascade);

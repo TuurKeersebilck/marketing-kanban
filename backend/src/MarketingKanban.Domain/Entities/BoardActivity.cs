@@ -73,7 +73,7 @@ public enum BoardDetail
 }
 
 /// <summary>
-/// One change to a board itself, for its Activity tab (business-rules#Activity, #232), written in the same transaction as
+/// One change to a board itself, for its Activity page (business-rules#Activity, #232), written in the same transaction as
 /// the change. Changes to tickets are <see cref="TicketActivity"/>. Names and values are text as of that moment; null is
 /// "none". Deleted with the board.
 /// </summary>

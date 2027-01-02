@@ -14,7 +14,7 @@ const describeRow = ([subject, action, detail, name, oldValue, newValue]: Row, o
 };
 const rule = (over: object) => JSON.stringify({ frequency: "Weekly", interval: 1, weekdays: ["Monday"], monthDay: null, startDate: "2026-12-14", endDate: null, ...over });
 
-describe("the Activity tab in words (#232)", () => {
+describe("the Activity page in words (#232)", () => {
   const cases: [Row, string][] = [
     [["Board", "Added", null, "Social", null, null], "created this board"],
     [["Board", "Renamed", null, "Social media", "Social", "Social media"], "renamed the board from “Social” to “Social media”"],

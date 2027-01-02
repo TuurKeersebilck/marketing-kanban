@@ -63,7 +63,7 @@ public abstract class DatabaseTestBase(PostgresFixture fixture) : IAsyncLifetime
         }
     }
 
-    /// <summary>Removes a deleted thing for good, as a Board Admin does in the Activity tab (#231).</summary>
+    /// <summary>Removes a deleted thing for good, as a Board Admin does in the Activity page (#231).</summary>
     protected async Task DeleteForGoodAsync(HttpClient boardAdmin, Guid itemId)
     {
         var deletion = await NewContext().Deletions.SingleAsync(d => d.ItemId == itemId);

@@ -89,7 +89,7 @@ public sealed class TicketActivityConfiguration : IEntityTypeConfiguration<Ticke
         builder.Property(a => a.Type).HasConversion<string>().HasMaxLength(40);
         builder.Property(a => a.FieldName).HasMaxLength(CustomField.MaxNameLength);
         builder.HasIndex(a => new { a.TicketId, a.CreatedAt });
-        // The board's Activity tab (#232), newest first: everything, or what one person did (also who did anything at all).
+        // The board's Activity page (#232), newest first: everything, or what one person did (also who did anything at all).
         builder.HasIndex(a => new { a.BoardId, a.CreatedAt });
         builder.HasIndex(a => new { a.BoardId, a.ActorId, a.CreatedAt });
         builder.HasOne<Board>().WithMany().HasForeignKey(a => a.BoardId).OnDelete(DeleteBehavior.Cascade);

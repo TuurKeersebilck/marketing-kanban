@@ -26,7 +26,7 @@ public static class DeletedItems
         query.ExecuteUpdateAsync(s => s.SetProperty(x => x.DeletedAt, now), ct);
 
     /// <summary>
-    /// Makes it restorable from the board's Activity tab, saved with the caller's changes. <paramref name="activityId"/>: the
+    /// Makes it restorable from the board's Activity page, saved with the caller's changes. <paramref name="activityId"/>: the
     /// line in that tab that says it was deleted.
     /// </summary>
     public static void Record(this DbSet<Deletion> deletions, DeletedKind kind, Guid boardId, Guid itemId, string name, Guid deletedById,

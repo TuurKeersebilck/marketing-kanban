@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MarketingKanban.Application.Activity;
 
-/// <summary>The kinds of change someone can look for in the Activity tab.</summary>
+/// <summary>The kinds of change someone can look for in the Activity page.</summary>
 public enum ActivityKind
 {
     /// <summary>Everything on a ticket except its comments and files.</summary>
@@ -36,7 +36,7 @@ public sealed record ActivityCursor(DateTimeOffset CreatedAt, int Step, Guid Id)
 public sealed record ActivityTicketDto(string Key, string? Title, bool IsDeleted);
 
 /// <summary>
-/// One line of the Activity tab: a change to a ticket (<paramref name="TicketChange"/>) or to the board itself
+/// One line of the Activity page: a change to a ticket (<paramref name="TicketChange"/>) or to the board itself
 /// (<paramref name="Subject"/>, <paramref name="Action"/>, <paramref name="Detail"/>, <paramref name="Name"/>).
 /// </summary>
 /// <param name="Actor">Null: the app itself.</param>
@@ -48,7 +48,7 @@ public sealed record ActivityDto(
     DeletionDto? Deletion);
 
 /// <summary>
-/// The board's Activity tab (business-rules#Activity, #232), for Board Admins: the history of its tickets and the changes to
+/// The board's Activity page (business-rules#Activity, #232), for Board Admins: the history of its tickets and the changes to
 /// the board itself, together, newest first. Only reading: undoing a deletion is <see cref="DeletionService"/>'s.
 /// </summary>
 public sealed class ActivityService(IAppDbContext db, IAccessService access, DeletionService deletions)
