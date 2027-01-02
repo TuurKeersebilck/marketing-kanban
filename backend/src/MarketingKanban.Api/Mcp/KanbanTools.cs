@@ -19,14 +19,16 @@ using ModelContextProtocol.Server;
 namespace MarketingKanban.Api.Mcp;
 
 public sealed record McpBoard(string Prefix, string Name, bool IsArchived);
-public sealed record McpBoardDetails(string Prefix, string Name, bool IsArchived, IReadOnlyList<string> Columns, IReadOnlyList<string> Labels, IReadOnlyList<string> People);
+public sealed record McpBoardDetails(string Prefix, string Name, bool IsArchived, IReadOnlyList<string> Columns, IReadOnlyList<string> Labels, IReadOnlyList<string> People, IReadOnlyList<McpBoardField> CustomFields);
+/// <summary>One of the board's own fields (#197), for <c>set_field</c>. <paramref name="Options"/>: of a dropdown.</summary>
+public sealed record McpBoardField(string Name, string Type, IReadOnlyList<string>? Options);
 public sealed record McpSearchHit(string Ticket, string Title, string Board, string Column, bool IsArchived, string? Snippet, bool InComment, string Url);
 public sealed record McpTicketRow(string Ticket, string Title, string Board, string Column, string? DueDate, string? Priority, IReadOnlyList<string> Assignees, IReadOnlyList<string> Labels, string Url);
 public sealed record McpTicketList(string Today, IReadOnlyList<McpTicketRow> Tickets);
 /// <summary>One of the board's own fields that is filled in on the ticket (#197).</summary>
 public sealed record McpField(string Name, string Value);
-public sealed record McpComment(string Author, DateTimeOffset At, string Html);
-public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, string CreatedBy, string Reporter, string? DescriptionHtml, IReadOnlyList<McpField> CustomFields, int Attachments, IReadOnlyList<McpComment> Comments);
+public sealed record McpComment(Guid Id, string Author, DateTimeOffset At, string Html);
+public sealed record McpTicket(McpTicketRow Ticket, bool IsArchived, bool IsDone, bool YouWatch, string CreatedBy, string Reporter, string? DescriptionHtml, IReadOnlyList<McpField> CustomFields, int Attachments, IReadOnlyList<McpComment> Comments);
 public sealed record McpFeedbackSent(string Result);
 /// <summary>In the list of topics: with its sections, without the text. A topic that was asked for: the other way round.</summary>
 public sealed record McpHelp(string Topic, string Title, string Summary, IReadOnlyList<string>? Sections, string? Text);
@@ -36,8 +38,9 @@ public sealed record McpPermissions(string User, string WorkspaceRole, string? B
 /// <summary>
 /// What an AI assistant can do (#156). Thin on purpose: names and keys are looked up among what the caller can
 /// see, then the app's own services do the work, with their permission checks, activity and notifications.
-/// No tool deletes or archives anything. Every tool that only reads must say <c>ReadOnly = true</c>:
-/// all others are refused on a read-only connection.
+/// No tool deletes anything, and none names someone else as a watcher (#284): what a tool does, the user must be able to
+/// put right. One that replaces or hides something says <c>Destructive = true</c>, so the assistant can ask first. Every
+/// tool that only reads must say <c>ReadOnly = true</c>: all others are refused on a read-only connection.
 /// </summary>
 [McpServerToolType]
 public sealed partial class KanbanTools(
@@ -51,13 +54,14 @@ public sealed partial class KanbanTools(
         (await boards.ListAsync(ct)).Select(b => new McpBoard(b.Prefix, b.Name, b.IsArchived)).ToList();
 
     [McpServerTool(Name = "get_board", Title = "Show a board", ReadOnly = true, OpenWorld = false)]
-    [Description("A board's columns in order (the first is the backlog), its labels, and the people tickets can be assigned to.")]
+    [Description("A board's columns in order (the first is the backlog), its labels, the people tickets can be assigned to, and the board's own fields with their type and options.")]
     public async Task<McpBoardDetails> GetBoard([Description("Prefix (MKT) or name")] string board, CancellationToken ct)
     {
         var b = await BoardAsync(board, ct);
         return new McpBoardDetails(b.Prefix, b.Name, b.IsArchived, b.Columns.Select(c => c.Name).ToList(),
             (await labels.ListAsync(b.Id, ct)).Select(l => l.Name).ToList(),
-            (await tickets.AssignableAsync(b.Id, ct)).Select(u => u.DisplayName).ToList());
+            (await tickets.AssignableAsync(b.Id, ct)).Select(u => u.DisplayName).ToList(),
+            OwnFields(b).Select(f => new McpBoardField(f.Name!, f.Type!.Value.ToString(), f.Options?.Select(o => o.Name).ToList())).ToList());
     }
 
     [McpServerTool(Name = "list_tickets", Title = "List tickets on a board", ReadOnly = true, OpenWorld = false)]
@@ -93,7 +97,7 @@ public sealed partial class KanbanTools(
     }
 
     [McpServerTool(Name = "get_ticket", Title = "Show a ticket", ReadOnly = true, OpenWorld = false)]
-    [Description("One ticket with its description (HTML), who asked for it (reporter), the board's own fields that are filled in, and comments, newest first.")]
+    [Description("One ticket with its description (HTML), who asked for it (reporter), whether the user watches it, the board's own fields that are filled in, and comments, newest first.")]
     public async Task<McpTicket> GetTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
@@ -203,13 +207,117 @@ public sealed partial class KanbanTools(
         return await DetailsAsync(b, await tickets.UnassignAsync(b.Id, t.Id, Person(t.Assignees.Select(a => (a.Id, a.DisplayName)), person), ct), ct);
     }
 
+    [McpServerTool(Name = "set_reporter", Title = "Change who asked for a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Sets the reporter: who asked for the work. They start watching the ticket.")]
+    public async Task<McpTicket> SetReporter([Description("Key, such as MKT-012")] string ticket, [Description("Name as get_board gives it, or me")] string person, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        var people = (await tickets.AssignableAsync(b.Id, ct)).Select(u => (u.Id, u.DisplayName));
+        return await DetailsAsync(b, await tickets.SetReporterAsync(b.Id, t.Id, Person(people, person), ct), ct);
+    }
+
+    [McpServerTool(Name = "add_label", Title = "Put a label on a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Adds one of the board's labels to a ticket. It can't make a new label.")]
+    public async Task<McpTicket> AddLabel([Description("Key, such as MKT-012")] string ticket, [Description("Name as get_board gives it")] string label, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        return await DetailsAsync(b, await tickets.AddLabelAsync(b.Id, t.Id, await LabelAsync(b, label, ct), ct), ct);
+    }
+
+    [McpServerTool(Name = "remove_label", Title = "Take a label off a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Takes a label off a ticket. The board keeps the label.")]
+    public async Task<McpTicket> RemoveLabel([Description("Key, such as MKT-012")] string ticket, [Description("Name as get_ticket gives it")] string label, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        return await DetailsAsync(b, await tickets.RemoveLabelAsync(b.Id, t.Id, await LabelAsync(b, label, ct), ct), ct);
+    }
+
+    [McpServerTool(Name = "set_field", Title = "Fill in one of the board's own fields", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Fills in one of the board's own fields on a ticket, in place of what was there. get_board gives the fields with their type and options. Title, due date, priority and the like: update_ticket.")]
+    public async Task<McpTicket> SetField(
+        [Description("Key, such as MKT-012")] string ticket,
+        [Description("Name as get_board gives it")] string field,
+        [Description("Empty to clear it. Number: 1250.5. Date: yyyy-MM-dd. Dropdown: the name of an option. Checkbox: yes or no")] string value,
+        CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        var own = OwnFields(b).ToList();
+        var f = own.FirstOrDefault(x => Same(x.Name!, field.Trim()))
+            ?? throw new NotFoundException("FIELD_NOT_FOUND", own.Count == 0 ? "This board has no fields of its own." : $"Field not found. This board has: {string.Join(", ", own.Select(x => x.Name))}.");
+        value = value.Trim();
+        var stored = f.Type switch
+        {
+            _ when value.Length == 0 => null,
+            CustomFieldType.Dropdown => (f.Options!.FirstOrDefault(o => Same(o.Name, value))
+                ?? throw new ValidationException("FIELD_VALUE_INVALID", $"{f.Name} must be one of: {string.Join(", ", f.Options!.Select(o => o.Name))}.")).Id.ToString(),
+            CustomFieldType.Checkbox => Same(value, "yes") || Same(value, "true") ? "true"
+                : Same(value, "no") || Same(value, "false") ? null
+                : throw new ValidationException("FIELD_VALUE_INVALID", $"{f.Name} must be yes or no."),
+            CustomFieldType.Date => Text(Date(value, f.Name!)!.Value),
+            _ => value,
+        };
+        return await DetailsAsync(b, await tickets.SetFieldAsync(b.Id, t.Id, Guid.Parse(f.Key), stored, ct), ct);
+    }
+
+    [McpServerTool(Name = "duplicate_ticket", Title = "Duplicate a ticket", Destructive = false, OpenWorld = false)]
+    [Description("Makes a copy right below the ticket, or in the first column for work not started yet if it is done or archived. Copied: title, description, priority, labels, the board's own fields and assignees. Not: due date, comments, files and watchers. Gives the copy.")]
+    public async Task<McpTicket> DuplicateTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        return await DetailsAsync(b, await tickets.DuplicateAsync(b.Id, t.Id, ct), ct);
+    }
+
+    [McpServerTool(Name = "archive_ticket", Title = "Archive a ticket", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Takes a ticket off the board for everyone, done or not. It keeps everything and becomes read-only. restore_ticket brings it back. Deleting is only possible in the app.")]
+    public Task<McpTicket> ArchiveTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct) => SetArchivedAsync(ticket, true, ct);
+
+    [McpServerTool(Name = "restore_ticket", Title = "Restore an archived ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Brings an archived ticket back, to the bottom of its column. Not for a deleted ticket: a Board Admin restores that in the app.")]
+    public Task<McpTicket> RestoreTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct) => SetArchivedAsync(ticket, false, ct);
+
+    private async Task<McpTicket> SetArchivedAsync(string ticket, bool archived, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        return await DetailsAsync(b, await tickets.SetArchivedAsync(b.Id, t.Id, archived, ct), ct);
+    }
+
+    [McpServerTool(Name = "watch_ticket", Title = "Watch a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The user hears about changes to this ticket from now on. Only for the user, not for someone else.")]
+    public async Task<McpTicket> WatchTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        return await DetailsAsync(b, await tickets.AddWatcherAsync(b.Id, t.Id, currentUser.UserId!.Value, ct), ct);
+    }
+
+    [McpServerTool(Name = "unwatch_ticket", Title = "Stop watching a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("The user no longer watches this ticket. Someone assigned to it still hears about it. Only for the user, not for someone else.")]
+    public async Task<McpTicket> UnwatchTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        return await DetailsAsync(b, await tickets.RemoveWatcherAsync(b.Id, t.Id, currentUser.UserId!.Value, ct), ct);
+    }
+
     [McpServerTool(Name = "add_comment", Title = "Comment on a ticket", Destructive = false, OpenWorld = false)]
     [Description("Adds a comment in the user's name. People watching the ticket are notified.")]
     public async Task<McpComment> AddComment([Description("Key, such as MKT-012")] string ticket, [Description("Plain text, or HTML with " + CommentTags)] string text, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
-        var c = await comments.AddAsync(b.Id, t.Id, Html(text, forComment: true), ct);
-        return new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body);
+        return Comment(await comments.AddAsync(b.Id, t.Id, Html(text, forComment: true), ct));
+    }
+
+    [McpServerTool(Name = "edit_comment", Title = "Edit your comment", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Replaces the whole text of a comment the user wrote: read it with get_ticket first and keep what should stay, mentions included. Someone else's comment can't be changed.")]
+    public async Task<McpComment> EditComment(
+        [Description("Key, such as MKT-012")] string ticket,
+        [Description("Id as get_ticket gives it")] string commentId,
+        [Description("The whole new text. Plain text, or HTML with " + CommentTags)] string text,
+        CancellationToken ct)
+    {
+        var (b, t) = await TicketAsync(ticket, ct);
+        // On this ticket: the service would take any comment of the board.
+        var c = (await comments.ListAsync(b.Id, t.Id, ct)).FirstOrDefault(x => Same(x.Id.ToString(), commentId.Trim()))
+            ?? throw new NotFoundException("COMMENT_NOT_FOUND", "This ticket has no such comment. get_ticket gives the comments with their ids.");
+        return Comment(await comments.EditAsync(b.Id, c.Id, Html(text, forComment: true), ct));
     }
 
     [McpServerTool(Name = "report_feedback", Title = "Report a problem with the app or ask for a change", Destructive = false, OpenWorld = false)]
@@ -301,15 +409,26 @@ public sealed partial class KanbanTools(
         };
     }
 
+    private async Task<Guid> LabelAsync(BoardDto board, string label, CancellationToken ct)
+    {
+        var all = await labels.ListAsync(board.Id, ct);
+        return (all.FirstOrDefault(l => Same(l.Name, label.Trim()))
+            ?? throw new NotFoundException("LABEL_NOT_FOUND", all.Count == 0 ? "This board has no labels. A Board Admin makes them in the app."
+                : $"Label not found. This board has: {string.Join(", ", all.Select(l => l.Name))}.")).Id;
+    }
+
+    /// <summary>The board's own ones, without the built-in properties. In its order, hidden ones too: hiding is only about the panel.</summary>
+    private static IEnumerable<BoardFieldDto> OwnFields(BoardDto b) => b.Fields.Where(f => f.Name is not null);
+
+    private static McpComment Comment(CommentDto c) => new(c.Id, c.Author.DisplayName, c.CreatedAt, c.Body);
+
     private async Task<McpTicket> DetailsAsync(BoardDto b, TicketDto t, CancellationToken ct) => new(
         Row(t, b.Prefix, b.Name, b.Columns), t.IsArchived, b.Columns.Any(c => c.Id == t.ColumnId && c.Category == ColumnCategory.Done),
-        t.CreatedBy.DisplayName, t.Reporter!.DisplayName, t.Description, CustomFields(b, t), t.Badges.Attachments,
-        (await comments.ListAsync(b.Id, t.Id, ct)).Select(c => new McpComment(c.Author.DisplayName, c.CreatedAt, c.Body)).ToList());
+        t.Watchers!.Any(w => w.Id == currentUser.UserId), t.CreatedBy.DisplayName, t.Reporter!.DisplayName, t.Description, CustomFields(b, t), t.Badges.Attachments,
+        (await comments.ListAsync(b.Id, t.Id, ct)).Select(Comment).ToList());
 
-    /// <summary>In the board's order, hidden ones too: hiding is only about the panel.</summary>
     private static List<McpField> CustomFields(BoardDto b, TicketDto t) =>
-        [.. from f in b.Fields
-            where f.Name is not null
+        [.. from f in OwnFields(b)
             let stored = t.Fields?.FirstOrDefault(v => CustomField.KeyOf(v.FieldId) == f.Key)?.Value
             let shown = f.Type switch
             {

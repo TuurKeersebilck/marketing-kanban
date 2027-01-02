@@ -60,7 +60,17 @@ const NAMES: Record<string, string> = {
   move_ticket: "Moved a ticket",
   assign_ticket: "Assigned a ticket",
   unassign_ticket: "Unassigned a ticket",
+  set_reporter: "Changed the reporter",
+  add_label: "Added a label",
+  remove_label: "Removed a label",
+  set_field: "Filled in a field",
+  duplicate_ticket: "Duplicated a ticket",
+  archive_ticket: "Archived a ticket",
+  restore_ticket: "Restored a ticket",
+  watch_ticket: "Started watching a ticket",
+  unwatch_ticket: "Stopped watching a ticket",
   add_comment: "Commented",
+  edit_comment: "Edited a comment",
   report_feedback: "Sent feedback about the app",
 };
 const label = (call: McpCall) =>

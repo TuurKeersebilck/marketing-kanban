@@ -584,7 +584,20 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     // ---- Tools ----
 
     private static readonly string[] Reads = ["get_board", "get_help", "get_ticket", "list_boards", "list_tickets", "my_permissions", "my_tasks", "search_tickets"];
-    private static readonly string[] Writes = ["add_comment", "assign_ticket", "create_ticket", "move_ticket", "report_feedback", "unassign_ticket", "update_ticket"];
+    private static readonly string[] Writes =
+    [
+        "add_comment", "add_label", "archive_ticket", "assign_ticket", "create_ticket", "duplicate_ticket", "edit_comment", "move_ticket", "remove_label",
+        "report_feedback", "restore_ticket", "set_field", "set_reporter", "unassign_ticket", "unwatch_ticket", "update_ticket", "watch_ticket",
+    ];
+
+    /// <summary>A call of every tool added in #284, to a ticket of this board.</summary>
+    private static (string Tool, object Args)[] MoreWrites(string ticket) =>
+    [
+        ("archive_ticket", new { ticket }), ("restore_ticket", new { ticket }), ("duplicate_ticket", new { ticket }),
+        ("add_label", new { ticket, label = "Press" }), ("remove_label", new { ticket, label = "Press" }), ("set_reporter", new { ticket, person = "me" }),
+        ("set_field", new { ticket, field = "Budget", value = "1" }), ("edit_comment", new { ticket, commentId = Guid.NewGuid().ToString(), text = "No" }),
+        ("watch_ticket", new { ticket }), ("unwatch_ticket", new { ticket }),
+    ];
 
     [Fact]
     public async Task A_read_only_connection_neither_lists_nor_runs_a_tool_that_changes_something()
@@ -603,10 +616,10 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
                      ("move_ticket", new { ticket = "SOC-001", column = "Done" }), ("assign_ticket", new { ticket = "SOC-001", person = "me" }),
                      ("unassign_ticket", new { ticket = "SOC-001", person = "me" }), ("add_comment", new { ticket = "SOC-001", text = "No" }),
                      ("report_feedback", Problem()),
-                 })
+                 }.Concat(MoreWrites("SOC-001")))
             Assert.Contains("can only read", await ErrorAsync(reader, tool, args));
         var ticket = await NewContext().Tickets.SingleAsync();
-        Assert.Equal("Launch", ticket.Title);
+        Assert.Equal(("Launch", false), (ticket.Title, ticket.IsArchived));
         Assert.Empty(await NewContext().Comments.ToListAsync());
         Assert.Empty(await NewContext().FeedbackReports.ToListAsync());
         Assert.Contains("report_feedback", reader.ServerInstructions); // it hears why the tool isn't there
@@ -675,10 +688,12 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
                      ("get_board", new { board = "WEB" }), ("my_permissions", new { board = "WEB" }), ("list_tickets", new { board = "Website" }), ("create_ticket", new { board = "WEB", title = "x" }),
                      ("get_ticket", new { ticket = "WEB-001" }), ("update_ticket", new { ticket = "WEB-001", title = "x" }), ("move_ticket", new { ticket = "WEB-001", column = "Done" }),
                      ("assign_ticket", new { ticket = "WEB-001", person = "me" }), ("unassign_ticket", new { ticket = "WEB-001", person = "me" }), ("add_comment", new { ticket = "WEB-001", text = "x" }),
-                 })
+                 }.Concat(MoreWrites("WEB-001")))
             Assert.Contains("not found", await ErrorAsync(client, tool, args));
         Assert.Equal(await ErrorAsync(client, "get_ticket", new { ticket = "WEB-001" }), await ErrorAsync(client, "get_ticket", new { ticket = "NOPE-001" }));
-        Assert.Equal("Secret relaunch", (await NewContext().Tickets.SingleAsync()).Title);
+        var secret = await NewContext().Tickets.Include(t => t.Watchers).SingleAsync();
+        Assert.Equal(("Secret relaunch", false), (secret.Title, secret.IsArchived));
+        Assert.DoesNotContain(secret.Watchers, w => w.UserId == _ann.Id);
     }
 
     [Fact]
@@ -751,6 +766,132 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
                      TicketActivityType.CommentAdded, TicketActivityType.TitleChanged, TicketActivityType.StatusChanged })
             Assert.Contains(type, activity);
         Assert.NotEmpty(await NewContext().InboxItems.Where(i => i.RecipientId == _bob.Id).ToListAsync());
+    }
+
+    private async Task<CustomField> OwnFieldAsync(string name, CustomFieldType type, params string[] options)
+    {
+        var field = new CustomField { Id = Guid.NewGuid(), BoardId = _soc.Id, Name = name, NormalizedName = name.ToUpperInvariant(), Type = type, CreatedAt = DateTimeOffset.UtcNow };
+        field.Options.AddRange(options.Select((o, i) => new CustomFieldOption { Id = Guid.NewGuid(), Name = o, NormalizedName = o.ToUpperInvariant(), Position = i }));
+        var db = NewContext();
+        db.CustomFields.Add(field);
+        await db.SaveChangesAsync();
+        return field;
+    }
+
+    private async Task<List<TicketActivityType>> ActivityOfAsync(User user) =>
+        await NewContext().TicketActivity.Where(a => a.ActorId == user.Id).OrderBy(a => a.CreatedAt).Select(a => a.Type).ToListAsync();
+
+    [Fact]
+    public async Task Archiving_labels_reporter_and_a_copy_leave_the_same_traces_as_in_the_app()
+    {
+        await SetUpAsync();
+        await TicketAsync(_soc, "Launch"); // the admin made it, and watches it
+        var db = NewContext();
+        db.Labels.AddRange(new Label { Id = Guid.NewGuid(), BoardId = _soc.Id, Name = "Press", NormalizedName = "PRESS" }, new Label { Id = Guid.NewGuid(), BoardId = _web.Id, Name = "Secret", NormalizedName = "SECRET" });
+        await db.SaveChangesAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+
+        Assert.Equal("Press", (await OkAsync(client, "add_label", new { ticket = "SOC-001", label = "press" })).GetProperty("ticket").GetProperty("labels")[0].GetString());
+        var unknown = await ErrorAsync(client, "add_label", new { ticket = "SOC-001", label = "Secret" }); // another board's: no new label, and no word about it
+        Assert.Contains("This board has: Press.", unknown);
+        Assert.Equal(2, await NewContext().Labels.CountAsync());
+        Assert.Equal("bob", (await OkAsync(client, "set_reporter", new { ticket = "SOC-001", person = "Bob" })).GetProperty("reporter").GetString());
+
+        var copy = await OkAsync(client, "duplicate_ticket", new { ticket = "SOC-001" });
+        Assert.Equal(("SOC-002", "Press"), (copy.GetProperty("ticket").GetProperty("ticket").GetString(), copy.GetProperty("ticket").GetProperty("labels")[0].GetString()));
+        Assert.Empty((await OkAsync(client, "remove_label", new { ticket = "SOC-001", label = "Press" })).GetProperty("ticket").GetProperty("labels").EnumerateArray());
+
+        Assert.True((await OkAsync(client, "archive_ticket", new { ticket = "SOC-001" })).GetProperty("isArchived").GetBoolean());
+        await OkAsync(client, "archive_ticket", new { ticket = "SOC-001" }); // again: nothing happens
+        Assert.Contains("read-only", await ErrorAsync(client, "add_label", new { ticket = "SOC-001", label = "Press" }));
+        Assert.Equal("SOC-002", Assert.Single((await OkAsync(client, "list_tickets", new { board = "SOC" })).GetProperty("tickets").EnumerateArray()).GetProperty("ticket").GetString());
+        Assert.False((await OkAsync(client, "restore_ticket", new { ticket = "SOC-001" })).GetProperty("isArchived").GetBoolean());
+
+        Assert.Equal([TicketActivityType.LabelAdded, TicketActivityType.ReporterChanged, TicketActivityType.CreatedAsCopy, TicketActivityType.LabelRemoved, TicketActivityType.Archived, TicketActivityType.Restored],
+            await ActivityOfAsync(_ann));
+        Assert.Equal(2, await NewContext().Tickets.CountAsync(t => !t.IsArchived));
+    }
+
+    [Fact]
+    public async Task The_boards_own_fields_are_listed_with_their_options_and_filled_in_by_name()
+    {
+        await SetUpAsync();
+        await TicketAsync(_soc, "Launch");
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        Assert.Contains("no fields of its own", await ErrorAsync(client, "set_field", new { ticket = "SOC-001", field = "Budget", value = "1" }));
+        await OwnFieldAsync("Channel", CustomFieldType.Dropdown, "Web shop", "Newsletter");
+        await OwnFieldAsync("Budget", CustomFieldType.Number);
+        await OwnFieldAsync("Approved", CustomFieldType.Checkbox);
+        await OwnFieldAsync("Live on", CustomFieldType.Date);
+        await OwnFieldAsync("Slogan", CustomFieldType.Text);
+
+        var fields = (await OkAsync(client, "get_board", new { board = "SOC" })).GetProperty("customFields").EnumerateArray().ToDictionary(f => f.GetProperty("name").GetString()!);
+        Assert.Equal(5, fields.Count); // not the built-in ones
+        Assert.Equal("Dropdown", fields["Channel"].GetProperty("type").GetString());
+        Assert.Equal(["Web shop", "Newsletter"], fields["Channel"].GetProperty("options").EnumerateArray().Select(o => o.GetString()));
+
+        async Task<string?> Set(string field, string value) => (await OkAsync(client, "set_field", new { ticket = "SOC-001", field, value })).GetProperty("customFields").EnumerateArray()
+            .Where(f => string.Equals(f.GetProperty("name").GetString(), field, StringComparison.OrdinalIgnoreCase)).Select(f => f.GetProperty("value").GetString()).SingleOrDefault();
+        Assert.Equal("Newsletter", await Set("channel", "newsletter"));
+        Assert.Equal("1250.5", await Set("Budget", "1250.50"));
+        Assert.Equal("Yes", await Set("Approved", "yes"));
+        Assert.Null(await Set("Approved", "no"));
+        Assert.Equal("2026-12-31", await Set("Live on", "2026-12-31"));
+        Assert.Equal("Buy <now>", await Set("Slogan", " Buy <now> "));
+        Assert.Null(await Set("Slogan", ""));
+
+        foreach (var (field, value, says) in new[] { ("Channel", "Radio", "Web shop, Newsletter"), ("Budget", "a lot", "number"), ("Approved", "maybe", "yes or no"), ("Live on", "31/12/2026", "2026-12-31"), ("Priority", "High", "Channel") })
+            Assert.Contains(says, await ErrorAsync(client, "set_field", new { ticket = "SOC-001", field, value }));
+        Assert.Equal(7, (await ActivityOfAsync(_ann)).Count(t => t == TicketActivityType.FieldChanged));
+    }
+
+    [Fact]
+    public async Task A_comment_is_changed_only_by_its_author_and_on_its_own_ticket()
+    {
+        await SetUpAsync();
+        await TicketAsync(_soc, "Launch");
+        await TicketAsync(_soc, "Other");
+        await using var ann = await OpenAsync((await ConnectAsync(_ann)).Access);
+        await using var bob = await OpenAsync((await ConnectAsync(_bob)).Access);
+        await OkAsync(ann, "add_comment", new { ticket = "SOC-001", text = "Ready at 3" });
+        var commentId = Assert.Single((await OkAsync(ann, "get_ticket", new { ticket = "SOC-001" })).GetProperty("comments").EnumerateArray()).GetProperty("id").GetString();
+
+        Assert.Contains("Only its author", await ErrorAsync(bob, "edit_comment", new { ticket = "SOC-001", commentId, text = "Never" }));
+        Assert.Contains("no such comment", await ErrorAsync(ann, "edit_comment", new { ticket = "SOC-002", commentId, text = "Never" }));
+        Assert.Contains("no such comment", await ErrorAsync(ann, "edit_comment", new { ticket = "SOC-001", commentId = "1", text = "Never" }));
+        Assert.Equal("<p>Ready at 3</p>", (await NewContext().Comments.SingleAsync()).Body);
+
+        Assert.Equal("<p>Ready at 4 &lt;sharp&gt;</p>", (await OkAsync(ann, "edit_comment", new { ticket = "SOC-001", commentId, text = "Ready at 4 <sharp>" })).GetProperty("html").GetString());
+        Assert.NotNull((await NewContext().Comments.SingleAsync()).EditedAt);
+    }
+
+    [Fact]
+    public async Task Watching_is_only_for_yourself_and_tells_nobody()
+    {
+        await SetUpAsync();
+        await TicketAsync(_soc, "Launch");
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        Task<List<Guid>> Watchers() => NewContext().TicketWatchers.Select(w => w.UserId).ToListAsync();
+        foreach (var tool in (await client.ListToolsAsync()).Where(t => t.Name is "watch_ticket" or "unwatch_ticket"))
+            Assert.Equal("ticket", Assert.Single(tool.JsonSchema.GetProperty("properties").EnumerateObject()).Name); // no way to name someone else
+
+        Assert.False((await OkAsync(client, "get_ticket", new { ticket = "SOC-001" })).GetProperty("youWatch").GetBoolean());
+        Assert.True((await OkAsync(client, "watch_ticket", new { ticket = "SOC-001" })).GetProperty("youWatch").GetBoolean());
+        Assert.Equal(new[] { _admin.Id, _ann.Id }.Order(), (await Watchers()).Order());
+        Assert.False((await OkAsync(client, "unwatch_ticket", new { ticket = "SOC-001" })).GetProperty("youWatch").GetBoolean());
+        Assert.Equal([_admin.Id], await Watchers());
+
+        Assert.Empty(await ActivityOfAsync(_ann));
+        Assert.Empty(await NewContext().InboxItems.ToListAsync());
+    }
+
+    [Fact]
+    public async Task What_replaces_or_hides_something_says_so_and_the_rest_does_not()
+    {
+        await SetUpAsync();
+        await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
+        Assert.Equal(["archive_ticket", "edit_comment", "set_field", "update_ticket"], (await client.ListToolsAsync())
+            .Where(t => t.ProtocolTool.Annotations is { ReadOnlyHint: not true, DestructiveHint: not false }).Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]
