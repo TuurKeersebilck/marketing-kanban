@@ -185,12 +185,13 @@ export const TypedLinks = Extension.create({
         },
       },
       props: {
-        // Plain text pasted behind a link isn't part of it. ProseMirror gives it the link, and then an address in it that
+        // Plain text pasted (or dropped) behind a link isn't part of it. ProseMirror gives it the link, and then an address in it that
         // ends the same as the one before is only half recognised.
         clipboardTextParser(text, $context, _plain, view) {
           const { $from, $to } = view.state.selection;
-          const link = $from.nodeBefore?.marks.find((m) => m.type.name === "link");
-          if (!link || link.isInSet($to.nodeAfter?.marks ?? [])) return null as unknown as Slice; // ProseMirror's own way
+          const link = $context.nodeBefore?.marks.find((m) => m.type.name === "link");
+          const $end = $context.pos === $from.pos ? $to : $context; // dropped text goes somewhere else than the cursor
+          if (!link || link.isInSet($end.nodeAfter?.marks ?? [])) return null as unknown as Slice; // ProseMirror's own way
           const { schema } = view.state;
           const marks = link.removeFromSet($context.marks());
           const lines = text.split(/[\r\n]+/).map((line) => schema.nodes.paragraph!.create(null, line ? schema.text(line, marks) : null));

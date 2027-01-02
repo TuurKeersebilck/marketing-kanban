@@ -137,6 +137,7 @@ const linkHref = ref("");
 const linkInput = ref<InstanceType<typeof Input> | null>(null);
 
 function openLink() {
+  if (editor.value) finishLinks(editor.value.view); // or it shows the address from before the last words
   linkHref.value = editor.value?.getAttributes("link").href ?? "";
   linkOpen.value = true;
   void nextTick(() => (linkInput.value?.$el as HTMLInputElement | undefined)?.focus());

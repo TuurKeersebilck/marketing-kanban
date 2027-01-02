@@ -370,6 +370,23 @@ describe("links in the text editors (#286)", () => {
       );
     });
 
+    it("text dropped inside a link stays in it, wherever the cursor is", async () => {
+      const { editor } = await open("description", `<p>${A("https://example.com/b", "Our plan")}</p><p>${A("https://example.com/c", "Brief")}</p>`);
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1); // right behind the other link
+      const drop = (pos: number) => editor.view.someProp("clipboardTextParser", (f) => f("new", editor.state.doc.resolve(pos), false, editor.view));
+      expect(drop(4)).toBeFalsy(); // ProseMirror's own way: with the link
+      expect(drop(9)?.content.firstChild?.firstChild?.marks).toEqual([]);
+    });
+
+    it.each(KINDS)("the link button shows what the link says now (%s)", async (kind) => {
+      const { wrapper, editor } = await open(kind, `<p>${A("https://example.com/")}</p>`);
+      behind(editor);
+      each(editor, "campaign");
+      await wrapper.get("button[aria-label='Link']").trigger("click");
+      await flushPromises();
+      expect(wrapper.findAll("input").map((i) => (i.element as HTMLInputElement).value)).toContain("https://example.com/campaign");
+    });
+
     it("half an address that is clicked opens nothing", async () => {
       const { editor, dom } = await open("description", `<p>${A("https://example.com/a")}</p>`);
       editor.commands.deleteRange({ from: 9, to: 22 });
