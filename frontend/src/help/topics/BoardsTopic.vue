@@ -23,11 +23,12 @@ import HelpLink from "../HelpLink.vue";
   </ul>
 
   <h3>Opening the board settings</h3>
-  <p><strong>Board settings</strong> is at the top right of the board (on a phone only its gear shows). Board Admins and Workspace Admins see it. It has the board's name, columns, labels, fields, description templates, auto-archive and members. Who can change what is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
+  <p><strong>Board settings</strong> is at the top right of the board (on a phone only its gear shows). Board Admins and Workspace Admins see it; on an archived board only Workspace Admins do. It has the board's name, columns, labels, fields, description templates, auto-archive and members. Who can change what is on <HelpLink to="roles">Roles and permissions</HelpLink>.</p>
 
   <h3>Members, and leaving a board</h3>
   <p><strong>Board settings → Members</strong> shows who is on the board. Board Admins add people there, choose whether each is a Member or an Admin of the board, and take people off it with the button at the end of their row.</p>
   <p>To leave a board, a Board Admin uses that button on their own row. The only Board Admin makes someone else Board Admin first. Are you a Board Member? Then ask a Board Admin to take you off. Whoever leaves is no longer assigned to the board's tickets and stops watching them.</p>
+  <p>A Workspace Admin can always leave, but still sees every board. That is why they stay assigned to its tickets and keep watching them.</p>
 
   <h3>Columns and their categories</h3>
   <p>Columns show where a ticket stands. A new board starts with <strong>Backlog, To Do, In Progress, Review</strong> and <strong>Done</strong>. Board Admins change them right on the board: the <strong>⋯</strong> menu on a column header (it appears when you point at the column; on a phone it is always there) renames it, changes its category, moves it left or right, or deletes it; <strong>+ Add column</strong> after the last column adds one; and dragging a column header moves the column. <strong>Board settings → Columns</strong> does the same in a list, and is where the Backlog column is renamed.</p>
