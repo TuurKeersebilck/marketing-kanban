@@ -260,4 +260,79 @@ describe("links in the text editors (#286)", () => {
     expect(last()).toContain(A("https://example.com/a"));
     expect(last()).toContain("www.example.com</a>");
   });
+
+  describe("typing right next to a link (#292)", () => {
+    const LONG = "https://docs.example.com/document/d/1AbCdEf/edit";
+    const behind = (editor: Editor) => editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    const each = (editor: Editor, text: string) => [...text].forEach((c) => type(editor, c));
+
+    it.each([
+      ["a shortened address", LONG, "https://docs.example.com/document/d/1Ab…"],
+      ["a tracking link", "https://track.example.com/x?to=1", "https://example.com"],
+    ])("keeps where %s goes", async (_, href, text) => {
+      const { editor, dom } = await open("description", `<p>${A(href, text)}</p>`);
+      behind(editor);
+      each(editor, ".");
+      blur(dom);
+      const links = dom.querySelectorAll("a");
+      expect([links.length, links[0]!.getAttribute("href")]).toEqual([1, href]);
+    });
+
+    it("but follows when the address it shows is changed itself", async () => {
+      const { editor, dom } = await open("description", `<p>${A("https://track.example.com/x?to=1", "https://example.com/a")}</p>`);
+      editor.commands.insertContentAt({ from: 9, to: 16 }, "other");
+      blur(dom);
+      expect(editor.getHTML()).toBe(`<p>${A("https://other.com/a")}</p>`);
+    });
+
+    it.each([
+      ["words glued in front", `URL:${A("https://example.com/page")}`, ".", `URL:${A("https://example.com/page")}.`],
+      ["the same, typed on", `URL:${A("https://example.com/page")}`, "/2", `URL:${A("https://example.com/page/2")}`],
+      ["a possessive", A("https://example.com", "example.com"), "'s plan", `${A("https://example.com", "example.com")}'s plan`],
+      ["letters that make it no address", A("https://example.com", "example.com"), "mm", `${A("https://example.com", "example.com")}mm`],
+      ["letters that make it another one", A("https://example.co", "example.co"), "m", A("https://example.com", "example.com")],
+    ])("keeps the link: %s", async (_, html, typed, expected) => {
+      const { editor, dom } = await open("description", `<p>${html}</p>`);
+      behind(editor);
+      each(editor, typed);
+      blur(dom);
+      expect(editor.getHTML()).toBe(`<p>${expected}</p>`);
+    });
+
+    it.each([
+      ["an email over an email", A("mailto:old@example.com", "old@example.com"), "new@example.com", A("mailto:new@example.com", "new@example.com")],
+      ["a site over a site", A("https://example.com", "example.com"), "other.com", A("https://other.com", "other.com")],
+      ["an email over a web address", A("https://example.com/a"), "new@example.com", A("mailto:new@example.com", "new@example.com")],
+      // A name for the page: .zip and .md are sites too, and a link must not go to a file's name.
+      ["a file's name over a web address", A("https://example.com/a"), "spring.zip", A("https://example.com/a", "spring.zip")],
+      ["a word over a site", A("https://example.com", "example.com"), "Brief", A("https://example.com", "Brief")],
+    ])("typed over a link, %s", async (_, html, typed, expected) => {
+      const { editor, dom } = await open("description", `<p>Ask ${html} now</p>`);
+      const from = 5;
+      // As in a browser: what is typed over a link's text is in the link.
+      const link = editor.state.doc.nodeAt(from)!;
+      const [first, ...rest] = typed;
+      editor.view.dispatch(editor.state.tr.replaceWith(from, from + link.nodeSize, editor.schema.text(first!, link.marks)));
+      editor.commands.setTextSelection(from + 1);
+      each(editor, rest.join(""));
+      blur(dom);
+      expect(editor.getHTML()).toBe(`<p>Ask ${expected} now</p>`);
+    });
+
+    it("a removed link stays removed when the sentence ends behind it, and another address there is still found", async () => {
+      const { editor, dom } = await open("description");
+      each(editor, "booking.com");
+      blur(dom);
+      expect(editor.getHTML()).toContain("<a ");
+      editor.chain().extendMarkRange("link").unsetLink().run();
+      behind(editor);
+      each(editor, ".");
+      blur(dom);
+      expect(editor.getHTML()).toBe("<p>booking.com.</p>");
+      each(editor, " See https://example.com/a");
+      blur(dom);
+      expect(editor.getHTML()).toContain(`See ${A("https://example.com/a")}</p>`);
+      expect(dom.querySelectorAll("a")).toHaveLength(1);
+    });
+  });
 });
