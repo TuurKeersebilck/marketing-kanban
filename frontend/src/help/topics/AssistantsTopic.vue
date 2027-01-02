@@ -22,7 +22,7 @@ import HelpLink from "../HelpLink.vue";
     <li>Read: list boards, columns, labels and people; list and search tickets; open a ticket with its comments; show your tasks.</li>
     <li>Answer questions about the app itself, such as "how do I archive a ticket?" or "why can't I delete this board?": it can read these help pages and see what you may do.</li>
     <li>With changes allowed: create, edit, move, assign, duplicate, archive and restore tickets; change the labels, the reporter and the board's own fields; add comments and change your own; watch a ticket or stop watching it, for yourself; and report a problem with the app or a wish for it.</li>
-    <li>Never: delete anything, open attachments, make someone else watch a ticket, or touch boards' settings, members or users.</li>
+    <li>Never: delete anything, open attachments, add or remove other people as watchers, or touch boards' settings, members or users.</li>
   </ul>
 
   <h3>Reporting a problem or a wish</h3>

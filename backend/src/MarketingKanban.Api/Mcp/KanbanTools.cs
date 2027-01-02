@@ -38,9 +38,10 @@ public sealed record McpPermissions(string User, string WorkspaceRole, string? B
 /// <summary>
 /// What an AI assistant can do (#156). Thin on purpose: names and keys are looked up among what the caller can
 /// see, then the app's own services do the work, with their permission checks, activity and notifications.
-/// No tool deletes anything, and none names someone else as a watcher (#284): what a tool does, the user must be able to
-/// put right. One that replaces or hides something says <c>Destructive = true</c>, so the assistant can ask first. Every
-/// tool that only reads must say <c>ReadOnly = true</c>: all others are refused on a read-only connection.
+/// No tool deletes anything, and none adds or removes someone else as a watcher (#284; who is assigned or becomes the
+/// reporter does start watching, as in the app). One that hides something, or replaces what may not come back, says
+/// <c>Destructive = true</c>, so the assistant can ask first. Every tool that only reads must say <c>ReadOnly = true</c>:
+/// all others are refused on a read-only connection.
 /// </summary>
 [McpServerToolType]
 public sealed partial class KanbanTools(
@@ -207,8 +208,8 @@ public sealed partial class KanbanTools(
         return await DetailsAsync(b, await tickets.UnassignAsync(b.Id, t.Id, Person(t.Assignees.Select(a => (a.Id, a.DisplayName)), person), ct), ct);
     }
 
-    [McpServerTool(Name = "set_reporter", Title = "Change who asked for a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Sets the reporter: who asked for the work. They start watching the ticket.")]
+    [McpServerTool(Name = "set_reporter", Title = "Change who asked for a ticket", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Sets the reporter, who asked for the work, in place of the one it had. They start watching the ticket. Someone who left the board can't be set again.")]
     public async Task<McpTicket> SetReporter([Description("Key, such as MKT-012")] string ticket, [Description("Name as get_board gives it, or me")] string person, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
@@ -237,14 +238,14 @@ public sealed partial class KanbanTools(
     public async Task<McpTicket> SetField(
         [Description("Key, such as MKT-012")] string ticket,
         [Description("Name as get_board gives it")] string field,
-        [Description("Empty to clear it. Number: 1250.5. Date: yyyy-MM-dd. Dropdown: the name of an option. Checkbox: yes or no")] string value,
+        [Description("Empty to clear it. Number: 1250.5. Date: yyyy-MM-dd. Dropdown: the name of an option. Checkbox: yes or no")] string? value,
         CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);
         var own = OwnFields(b).ToList();
         var f = own.FirstOrDefault(x => Same(x.Name!, field.Trim()))
             ?? throw new NotFoundException("FIELD_NOT_FOUND", own.Count == 0 ? "This board has no fields of its own." : $"Field not found. This board has: {string.Join(", ", own.Select(x => x.Name))}.");
-        value = value.Trim();
+        value = value?.Trim() ?? "";
         var stored = f.Type switch
         {
             _ when value.Length == 0 => null,
@@ -290,7 +291,7 @@ public sealed partial class KanbanTools(
     }
 
     [McpServerTool(Name = "unwatch_ticket", Title = "Stop watching a ticket", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The user no longer watches this ticket. Someone assigned to it still hears about it. Only for the user, not for someone else.")]
+    [Description("The user no longer hears about moves, due date changes and comments on this ticket, also when it is assigned to them: an assignee then only gets the reminders about its due date. Only for the user, not for someone else.")]
     public async Task<McpTicket> UnwatchTicket([Description("Key, such as MKT-012")] string ticket, CancellationToken ct)
     {
         var (b, t) = await TicketAsync(ticket, ct);

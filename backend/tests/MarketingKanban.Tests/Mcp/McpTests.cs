@@ -830,7 +830,7 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal("Dropdown", fields["Channel"].GetProperty("type").GetString());
         Assert.Equal(["Web shop", "Newsletter"], fields["Channel"].GetProperty("options").EnumerateArray().Select(o => o.GetString()));
 
-        async Task<string?> Set(string field, string value) => (await OkAsync(client, "set_field", new { ticket = "SOC-001", field, value })).GetProperty("customFields").EnumerateArray()
+        async Task<string?> Set(string field, string? value) => (await OkAsync(client, "set_field", new { ticket = "SOC-001", field, value })).GetProperty("customFields").EnumerateArray()
             .Where(f => string.Equals(f.GetProperty("name").GetString(), field, StringComparison.OrdinalIgnoreCase)).Select(f => f.GetProperty("value").GetString()).SingleOrDefault();
         Assert.Equal("Newsletter", await Set("channel", "newsletter"));
         Assert.Equal("1250.5", await Set("Budget", "1250.50"));
@@ -839,10 +839,11 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
         Assert.Equal("2026-12-31", await Set("Live on", "2026-12-31"));
         Assert.Equal("Buy <now>", await Set("Slogan", " Buy <now> "));
         Assert.Null(await Set("Slogan", ""));
+        Assert.Null(await Set("Budget", null));
 
         foreach (var (field, value, says) in new[] { ("Channel", "Radio", "Web shop, Newsletter"), ("Budget", "a lot", "number"), ("Approved", "maybe", "yes or no"), ("Live on", "31/12/2026", "2026-12-31"), ("Priority", "High", "Channel") })
             Assert.Contains(says, await ErrorAsync(client, "set_field", new { ticket = "SOC-001", field, value }));
-        Assert.Equal(7, (await ActivityOfAsync(_ann)).Count(t => t == TicketActivityType.FieldChanged));
+        Assert.Equal(8, (await ActivityOfAsync(_ann)).Count(t => t == TicketActivityType.FieldChanged));
     }
 
     [Fact]
@@ -890,7 +891,7 @@ public class McpTests(PostgresFixture fixture) : DatabaseTestBase(fixture)
     {
         await SetUpAsync();
         await using var client = await OpenAsync((await ConnectAsync(_ann)).Access);
-        Assert.Equal(["archive_ticket", "edit_comment", "set_field", "update_ticket"], (await client.ListToolsAsync())
+        Assert.Equal(["archive_ticket", "edit_comment", "set_field", "set_reporter", "update_ticket"], (await client.ListToolsAsync())
             .Where(t => t.ProtocolTool.Annotations is { ReadOnlyHint: not true, DestructiveHint: not false }).Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 
