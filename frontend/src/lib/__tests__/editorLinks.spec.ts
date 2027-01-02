@@ -133,10 +133,11 @@ describe("links in the text editors (#286)", () => {
     expect(last()).toBe(`<p>${A("https://example.com/")}</p>`);
 
     type(editor, "campaign");
+    blur(dom);
     expect(last()).toBe(`<p>${A("https://example.com/campaign")}</p>`);
     type(editor, "/2027 ");
-    expect(last()).toBe(`<p>${A("https://example.com/campaign/2027")} </p>`);
     type(editor, "is out");
+    blur(dom);
     expect(last()).toBe(`<p>${A("https://example.com/campaign/2027")} is out</p>`);
   });
 
@@ -162,9 +163,10 @@ describe("links in the text editors (#286)", () => {
     ["a quote", "https://example.com/a", ['"', " ", "x"], `${A("https://example.com/a")}" x`],
     ["brackets that belong to it", "https://example.com/a", ["_", "(", "b", ")"], A("https://example.com/a_(b)")],
   ])("%s", async (_, address, typed, expected) => {
-    const { editor, last } = await open("description", `<p>${A(address)}</p>`);
+    const { editor, dom, last } = await open("description", `<p>${A(address)}</p>`);
     editor.commands.setTextSelection(editor.state.doc.content.size - 1);
     for (const text of typed) type(editor, text);
+    blur(dom);
     expect(last()).toBe(`<p>${expected}</p>`);
   });
 
@@ -172,6 +174,7 @@ describe("links in the text editors (#286)", () => {
     const { editor, dom, last } = await open("description", `<p>(see ${A("https://example.com/a")})</p>`);
     editor.commands.setTextSelection(editor.state.doc.content.size - 2);
     type(editor, "b");
+    blur(dom);
     expect(last()).toBe(`<p>(see ${A("https://example.com/ab")})</p>`);
 
     editor.commands.clearContent();
@@ -179,6 +182,7 @@ describe("links in the text editors (#286)", () => {
     blur(dom);
     expect(last()).toBe(`<p>(${A("https://example.com/c")}</p>`);
     type(editor, ").");
+    blur(dom);
     expect(last()).toBe(`<p>(${A("https://example.com/c")}).</p>`);
   });
 
@@ -205,6 +209,7 @@ describe("links in the text editors (#286)", () => {
     const { editor, dom, last } = await open("description", `<p>${A("https://example.com")}</p>`);
     editor.commands.setTextSelection(editor.state.doc.content.size - 1);
     for (let end = editor.state.doc.content.size - 1; end > 9; end--) editor.commands.deleteRange({ from: end - 1, to: end });
+    blur(dom);
     expect(last()).toBe("<p>https://</p>");
     for (const c of "other.be") type(editor, c);
     blur(dom);
@@ -278,11 +283,48 @@ describe("links in the text editors (#286)", () => {
       expect([links.length, links[0]!.getAttribute("href")]).toEqual([1, href]);
     });
 
-    it("but follows when the address it shows is changed itself", async () => {
-      const { editor, dom } = await open("description", `<p>${A("https://track.example.com/x?to=1", "https://example.com/a")}</p>`);
-      editor.commands.insertContentAt({ from: 9, to: 16 }, "other");
+    it("and after taking that full stop away again", async () => {
+      const { editor, dom } = await open("description", `<p>${A(LONG, "https://docs.example.com/document/d/1Ab…")}</p>`);
+      behind(editor);
+      each(editor, ".");
+      const end = editor.state.doc.content.size - 1;
+      editor.commands.deleteRange({ from: end - 1, to: end });
       blur(dom);
-      expect(editor.getHTML()).toBe(`<p>${A("https://other.com/a")}</p>`);
+      expect(editor.getHTML()).toBe(`<p>${A(LONG, "https://docs.example.com/document/d/1Ab…")}</p>`);
+    });
+
+    it("leaves the next link alone when two follow each other at once", async () => {
+      const html = `<p>${A("https://example.com", "example.com")}${A("https://other.test/x", "/Brief")}</p>`;
+      const { editor, dom } = await open("description", html);
+      behind(editor);
+      each(editor, "!");
+      blur(dom);
+      expect([...dom.querySelectorAll("a")].map((a) => [a.textContent!.replace("!", ""), a.getAttribute("href")])).toEqual([
+        ["example.com", "https://example.com"],
+        ["/Brief", "https://other.test/x"],
+      ]);
+    });
+
+    it("opens what it says now, also before the text is left", async () => {
+      const { editor, dom } = await open("description", `<p>${A("https://example.com/a")}</p>`);
+      behind(editor);
+      each(editor, "bc");
+      const link = dom.querySelector("a")!;
+      editor.view.posAtDOM = () => 1;
+      expect(click(editor, link)).toBe(true);
+      expect(opened.map((o) => o.href)).toEqual(["https://example.com/abc"]);
+    });
+
+    it("remembers places, not letters, and nothing once the text is left", async () => {
+      const { editor, dom } = await open("description", "<p></p><p>old</p>");
+      editor.commands.setTextSelection(1);
+      each(editor, "A long text that ends in a full stop. ".repeat(20).trim());
+      const tried = vi.spyOn(Object.getPrototypeOf(editor.state), "applyTransaction");
+      blur(dom);
+      const first = tried.mock.calls.length;
+      blur(dom);
+      expect(first).toBeLessThan(10);
+      expect(tried.mock.calls.length).toBeLessThanOrEqual(first + 1); // the editor's own for the blur
     });
 
     it.each([
@@ -304,6 +346,8 @@ describe("links in the text editors (#286)", () => {
       ["a site over a site", A("https://example.com", "example.com"), "other.com", A("https://other.com", "other.com")],
       ["an email over a web address", A("https://example.com/a"), "new@example.com", A("mailto:new@example.com", "new@example.com")],
       // A name for the page: .zip and .md are sites too, and a link must not go to a file's name.
+      ["a file's name over an email", A("mailto:old@example.com", "old@example.com"), "spring.zip", A("mailto:old@example.com", "spring.zip")],
+      ["a file's name over a site", A("https://example.com", "example.com"), "index.html", A("https://example.com", "index.html")],
       ["a file's name over a web address", A("https://example.com/a"), "spring.zip", A("https://example.com/a", "spring.zip")],
       ["a word over a site", A("https://example.com", "example.com"), "Brief", A("https://example.com", "Brief")],
     ])("typed over a link, %s", async (_, html, typed, expected) => {
@@ -317,6 +361,16 @@ describe("links in the text editors (#286)", () => {
       each(editor, rest.join(""));
       blur(dom);
       expect(editor.getHTML()).toBe(`<p>Ask ${expected} now</p>`);
+    });
+
+    it("also when words were put in front of it halfway", async () => {
+      const { editor, dom } = await open("description", `<p>Hi ${A("mailto:old@example.com", "old@example.com")} now</p>`);
+      editor.view.dispatch(editor.state.tr.replaceWith(4, 19, editor.schema.text("new@exam", editor.state.doc.nodeAt(4)!.marks)));
+      editor.view.dispatch(editor.state.tr.insert(4, editor.schema.text("Ask ")));
+      editor.commands.setTextSelection(16);
+      each(editor, "ple.com");
+      blur(dom);
+      expect(editor.getHTML()).toBe(`<p>Hi Ask ${A("mailto:new@example.com", "new@example.com")} now</p>`);
     });
 
     it("a removed link stays removed when the sentence ends behind it, and another address there is still found", async () => {

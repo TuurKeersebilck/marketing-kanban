@@ -85,7 +85,7 @@ const editor = useEditor({
   },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
   onBlur: ({ editor }) => {
-    finishLinks(editor); // first: the blur saves
+    finishLinks(editor.view); // first: the blur saves
     emit("blur");
   },
 });
@@ -121,7 +121,7 @@ watch(
 );
 onBeforeUnmount(() => editor.value?.destroy());
 /** For a parent that saves while the cursor is still in the text, so before a blur. */
-defineExpose({ finish: () => editor.value && finishLinks(editor.value) });
+defineExpose({ finish: () => editor.value && finishLinks(editor.value.view) });
 
 /** Only while empty, and with no image on its way into it, so a template never replaces or mixes with what someone put in. */
 const offered = computed(() => (props.editable && !uploading.value && editor.value?.isEmpty ? (props.templates ?? []) : []));

@@ -135,7 +135,7 @@ const editor = useEditor({
     attributes: { class: "rich-text min-h-14 px-3 pt-2.5 pb-1 outline-none", "data-testid": props.testid },
     handleKeyDown: (_view, event) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-        if (editor.value) finishLinks(editor.value);
+        if (editor.value) finishLinks(editor.value.view);
         emit("submit");
         return true;
       }
@@ -155,7 +155,7 @@ const editor = useEditor({
     },
   },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
-  onBlur: ({ editor }) => finishLinks(editor), // also on the way to the Post button
+  onBlur: ({ editor }) => finishLinks(editor.view), // also on the way to the Post button
 });
 onBeforeUnmount(() => editor.value?.destroy());
 
