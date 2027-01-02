@@ -7,6 +7,7 @@ import { Placeholder } from "@tiptap/extensions";
 import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
 import type { Editor } from "@tiptap/core";
+import { LINK_OPTIONS, createLinkFinisher, openLinkOnClick } from "@/lib/editorLinks";
 import { tablesToLines } from "@/lib/pastedTables";
 import { INLINE_IMAGE_TYPES } from "@/services/attachments";
 import type { DescriptionTemplate } from "@/services/descriptionTemplates";
@@ -55,20 +56,14 @@ const emit = defineEmits<{
   files: [files: File[]];
 }>();
 
+const links = createLinkFinisher();
 const editor = useEditor({
   content: props.content ?? "",
   editable: props.editable,
   extensions: [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
-      // The same attributes the server sets, so its copy and ours agree (security#Rich text).
-      link: {
-        openOnClick: false,
-        autolink: true,
-        defaultProtocol: "https",
-        protocols: ["mailto"],
-        HTMLAttributes: { rel: "noopener noreferrer", target: "_blank", class: null },
-      },
+      link: LINK_OPTIONS,
     }),
     Placeholder.configure({ placeholder: props.placeholder ?? "Add a description…" }),
     ...(props.basic
@@ -84,9 +79,13 @@ const editor = useEditor({
           }),
         ]),
   ],
-  editorProps: { transformPastedHTML: (html) => (props.basic ? tablesToLines(html) : html), attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }) },
+  editorProps: { handleClick: openLinkOnClick, transformPastedHTML: (html) => (props.basic ? tablesToLines(html) : html), attributes: () => ({ class: "rich-text min-h-20 px-3 pt-2.5 pb-1 outline-none [&:not(:focus)>p:not(:first-child):last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden", "data-testid": "description-editor", role: "textbox", "aria-multiline": "true", "aria-label": props.label ?? "Description", "aria-readonly": String(!props.editable) }) },
   onUpdate: ({ editor }) => emit("update:content", editor.isEmpty ? null : editor.getHTML()),
-  onBlur: () => emit("blur"),
+  onTransaction: links.onTransaction,
+  onBlur: ({ editor }) => {
+    links.finish(editor); // first: the blur saves
+    emit("blur");
+  },
 });
 
 /** Images on their way into the text. */
